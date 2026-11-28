@@ -1,5 +1,9 @@
 # Task registry
 
+## Phase 20 · Recover interrupted edits to completed receipts
+
+P20-01 · The edit interruption audit is complete in Simulator. P20-02 · Implement a local encrypted working copy and a Continue editing action in receipt detail. P20-03 · Verify save, discard, existing splits, and the iPhone walkthrough. [Audit and scope](docs/PHASE20_EDIT_RECOVERY.md).
+
 ## Phase 19 · Finish drafts and recover searches · Closed in Simulator
 
 P19-01 · Saved-draft resumption and empty filtered search baselines are complete in Simulator. P19-02 · The Needs review shortcut is complete in Simulator. P19-03 · One-tap purchase-filter recovery is complete in Simulator. P19-04 · Combined verification passed in Simulator with the same fictional fixtures and both measured shortcuts. [Roadmap and results](docs/PHASE19_EVERYDAY_WORKFLOWS.md).
