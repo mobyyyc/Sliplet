@@ -1,0 +1,121 @@
+import XCTest
+import UserNotifications
+@testable import Sliplet
+
+@MainActor final class ReceiptReturnReminderTests: XCTestCase {
+    private struct Key: ReceiptStoreKeyProvider {
+        func loadKey() -> Data? { Data(repeating: 0x73, count: 32) }
+        func createKey() -> Data { Data(repeating: 0x73, count: 32) }
+    }
+
+    private actor Notifications: ReceiptReturnNotificationScheduling {
+        private(set) var reminders: [ReceiptReturnReminder] = []
+        private(set) var prompts = 0
+        func reconcile(_ reminders: [ReceiptReturnReminder], requestPermission: Bool) async -> Set<UUID> {
+            self.reminders = reminders
+            if requestPermission { prompts += 1 }
+            // Model a device that declines notification permission.
+            return []
+        }
+    }
+
+    func testReminderUsesConfirmedCivilDayAndAvailableMorning() throws {
+        let day = try ReceiptDate(year: 2026, month: 11, day: 2)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Toronto"))
+        func date(_ day: Int, hour: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour)))
+        }
+        XCTAssertEqual(ReceiptReturnReminder.notificationDate(for: day, now: try date(1, hour: 8), calendar: calendar),
+                       try date(1, hour: 9))
+        XCTAssertEqual(ReceiptReturnReminder.notificationDate(for: day, now: try date(1, hour: 16), calendar: calendar),
+                       try date(2, hour: 9))
+        XCTAssertNil(ReceiptReturnReminder.notificationDate(for: day, now: try date(2, hour: 10), calendar: calendar))
+    }
+
+    func testSystemNotificationUsesAnOpaqueTokenAndGenericCopy() throws {
+        let token = UUID()
+        let date = Date(timeIntervalSince1970: 1_900_123_456)
+        let request = ReceiptReturnNotifications.request(token: token, at: date)
+        XCTAssertEqual(ReceiptReturnNotifications.token(from: request.identifier), token)
+        XCTAssertNil(ReceiptReturnNotifications.token(from: token.uuidString))
+        XCTAssertEqual(request.content.title, "Return reminder")
+        XCTAssertEqual(request.content.body, "Open Sliplet to view your receipt.")
+        XCTAssertTrue(request.content.userInfo.isEmpty)
+        let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
+        XCTAssertFalse(trigger.repeats)
+        XCTAssertEqual(trigger.dateComponents.date, date)
+    }
+
+    func testDateSurvivesNotificationDenialAndRouteWaitsForAccess() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReceiptStore(directory: url, keyProvider: Key())
+        let fixture = SplitFixture.record(amounts: [1234], adjustments: [])
+        let saved = try await store.create(extraction: fixture.original, originalImage: SyntheticFixture.imageData(),
+                                           mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
+        try await store.close()
+        let scheduler = Notifications()
+        let workspace = ReceiptWorkspace(directory: url, keyProvider: Key(), returnNotifications: scheduler)
+        workspace.activate(protectedDataAvailable: true)
+        try await wait { workspace.availability == .ready }
+        workspace.open(saved)
+        try await wait { workspace.image != nil }
+        let deadline = try ReceiptDate(year: 2030, month: 3, day: 5)
+        let original = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: .now.addingTimeInterval(3_600))
+        let scheduled = try await workspace.saveReturnReminder(original, receiptID: saved.id)
+        XCTAssertFalse(scheduled)
+        XCTAssertEqual(workspace.returnReminders?[saved.id], original)
+        XCTAssertEqual(workspace.selected, saved)
+        let prompts = await scheduler.prompts
+        XCTAssertEqual(prompts, 1)
+
+        workspace.suspend()
+        XCTAssertNil(workspace.returnReminders)
+        workspace.openReturnReminder(original.token)
+        XCTAssertNil(workspace.selected)
+        workspace.activate(protectedDataAvailable: true)
+        try await wait { workspace.availability == .ready }
+        XCTAssertEqual(workspace.returnReminders?[saved.id], original)
+        workspace.privacyCovered = true
+        workspace.openReturnReminder(original.token)
+        XCTAssertNil(workspace.selected)
+        workspace.privacyCovered = false
+        workspace.openReturnReminder(original.token)
+        try await wait { workspace.image != nil }
+        XCTAssertEqual(workspace.selected, saved)
+
+        let edited = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: nil)
+        _ = try await workspace.saveReturnReminder(edited, receiptID: saved.id)
+        workspace.backToWallet()
+        workspace.openReturnReminder(original.token)
+        XCTAssertNil(workspace.selected)
+        workspace.openReturnReminder(edited.token)
+        try await wait { workspace.image != nil }
+        workspace.deleteReceipt(saved)
+        try await wait { workspace.receipts.isEmpty && !workspace.saving }
+        XCTAssertTrue(workspace.returnReminders?.isEmpty == true)
+        workspace.suspend()
+        workspace.activate(protectedDataAvailable: true)
+        try await wait { workspace.availability == .ready }
+        XCTAssertTrue(workspace.returnReminders?.isEmpty == true)
+        try await waitForEmptyNotifications(scheduler)
+        workspace.suspend()
+    }
+
+    private func wait(_ condition: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Workspace did not reach the expected state")
+    }
+
+    private func waitForEmptyNotifications(_ scheduler: Notifications) async throws {
+        for _ in 0..<200 {
+            if await scheduler.reminders.isEmpty { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("The removed reminder remained in the scheduler")
+    }
+}

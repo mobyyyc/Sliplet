@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 struct ReceiptHome: View {
     @Bindable var workspace: ReceiptWorkspace
     @Binding var hapticFeedbackEnabled: Bool
+    let returnReminderRoute: ReceiptReturnReminderRoute
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showingReturnReminder = false
     @State private var importChoices = false
     @State private var photos = false
     @State private var camera = false
@@ -62,6 +65,17 @@ struct ReceiptHome: View {
         Button("Take a photo") { selectingReplacement = replacing; camera = true }
         Button("Photo library") { selectingReplacement = replacing; photos = true }
         Button("Files") { selectingReplacement = replacing; files = true }
+    }
+
+    private var readyReturnReminder: UUID? {
+        guard scenePhase == .active, workspace.active, !workspace.privacyCovered,
+              workspace.availability == .ready, !workspace.saving,
+              workspace.flow == .wallet || workspace.flow == .detail,
+              !showingReturnReminder, !settings, !sharingReceipt, !walletInformation,
+              !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
+              !workspace.searchFiltersExpanded, !showingSavedDrafts, presentedPurchaseOverview == nil,
+              !camera, !photos, !files, !delete, !importChoices else { return nil }
+        return returnReminderRoute.pending
     }
 
     var body: some View {
@@ -152,6 +166,11 @@ struct ReceiptHome: View {
         .sheet(isPresented: $sharingReceipt) {
             if let id = workspace.selected?.id { ReceiptShareView(workspace: workspace, receiptID: id) }
         }
+        .sheet(isPresented: $showingReturnReminder) {
+            if let receiptID = workspace.selected?.id {
+                ReceiptReturnReminderView(workspace: workspace, receiptID: receiptID)
+            }
+        }
         .sheet(isPresented: $workspace.splitVisible) { ReceiptSplitView(workspace: workspace) }
         .sheet(isPresented: $workspace.sourceVisible) { ReceiptSourceView(workspace: workspace) }
         .sheet(isPresented: $workspace.searchFiltersExpanded) { ReceiptBrowseFiltersView(workspace: workspace) }
@@ -203,6 +222,11 @@ struct ReceiptHome: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             workspace.refreshCalendarGrouping()
         }
+        .onChange(of: readyReturnReminder, initial: true) { _, token in
+            guard let token else { return }
+            returnReminderRoute.pending = nil
+            workspace.openReturnReminder(token)
+        }
         .onChange(of: workspace.flow) { _, flow in
             if flow != .wallet { searchFocused = false }
             if flow == .wallet && overviewReceiptID != nil {
@@ -240,6 +264,10 @@ struct ReceiptHome: View {
         .safeAreaBar(edge: .top, spacing: 0) {
             if isSearchRoute && screenFlow == .wallet && workspace.hasBrowseFilters && !workspace.privacyCovered {
                 ReceiptActiveFiltersBar(workspace: workspace)
+            }
+            if screenFlow == .detail && !workspace.privacyCovered, let record = workspace.selected,
+               let reminder = workspace.returnReminders?[record.id] {
+                returnReminderBanner(reminder)
             }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -340,6 +368,20 @@ struct ReceiptHome: View {
         }
     }
 
+    private func returnReminderBanner(_ reminder: ReceiptReturnReminder) -> some View {
+        let date = ReceiptDateSelection.date(ExactInput.dateText(reminder.returnBy))
+        let label = date.map { "Return by " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "Return reminder"
+        return Button { showingReturnReminder = true } label: {
+            Label(label, systemImage: workspace.scheduledReturnReminders.contains(reminder.token) ? "bell" : "calendar")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .accessibilityIdentifier("returnReminderBanner")
+    }
+
     @ToolbarContentBuilder private func detailToolbar(_ screenFlow: ReceiptWorkspace.Flow) -> some ToolbarContent {
         if screenFlow == .detail {
             if workspace.selected != nil {
@@ -350,6 +392,11 @@ struct ReceiptHome: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let record = workspace.selected {
+                        if let reminders = workspace.returnReminders {
+                            Button(reminders[record.id] == nil ? "Set return reminder" : "Edit return reminder",
+                                   systemImage: "bell") { showingReturnReminder = true }
+                                .accessibilityIdentifier("openReturnReminder")
+                        }
                         Button(record.isStarred ? "Unstar receipt" : "Star receipt", systemImage: record.isStarred ? "star.fill" : "star") { workspace.organize(record, action: .star) }
                         Button(record.isArchived ? "Unarchive receipt" : "Archive receipt", systemImage: "archivebox") { workspace.organize(record, action: .archive) }
                     }

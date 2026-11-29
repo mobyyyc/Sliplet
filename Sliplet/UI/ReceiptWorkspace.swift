@@ -81,6 +81,11 @@ final class ReceiptWorkspace {
     var includeArchived = false { didSet { if includeArchived != oldValue { refreshBrowsing(resetAnchor: true) } } }
     var searchMatch: ReceiptSearchIndex.Match?
     var selected: ReceiptRecord?
+    private(set) var returnReminders: [UUID: ReceiptReturnReminder]?
+    private(set) var scheduledReturnReminders: Set<UUID> = []
+    @ObservationIgnored private let returnNotifications: any ReceiptReturnNotificationScheduling
+    @ObservationIgnored private var returnNotificationQueue: Task<Set<UUID>, Never>?
+
     var draft = ReceiptReviewDraft() {
         didSet {
             guard flow == .review, draft != oldValue else { return }
@@ -229,8 +234,14 @@ final class ReceiptWorkspace {
     @ObservationIgnored private let keyProvider: (any ReceiptStoreKeyProvider)?
 
     init(directory: URL? = nil, keyProvider: (any ReceiptStoreKeyProvider)? = nil,
-         aiConnection: ReceiptAIConnection? = nil, aiTransport: GeminiReceiptTransport = .init()) {
+         aiConnection: ReceiptAIConnection? = nil, aiTransport: GeminiReceiptTransport = .init(),
+         returnNotifications: (any ReceiptReturnNotificationScheduling)? = nil) {
         self.directory = directory; self.keyProvider = keyProvider
+        #if DEBUG
+        self.returnNotifications = returnNotifications ?? (directory == nil ? ReceiptReturnNotifications() : FictionalReceiptReturnNotifications())
+        #else
+        self.returnNotifications = returnNotifications ?? ReceiptReturnNotifications()
+        #endif
         #if DEBUG
         self.aiTransport = ReceiptUploadFixture.enabled ? ReceiptUploadFixture.transport : aiTransport
         #else
@@ -269,13 +280,16 @@ final class ReceiptWorkspace {
                 }
                 #endif
                 let pending = try await opened.hasPendingImport()
+                let reminders = try? await opened.returnReminders()
                 let indexing = Task.detached(priority: .userInitiated) { ReceiptSearchIndex(records) }
                 let index = await withTaskCancellationHandler { await indexing.value } onCancel: { indexing.cancel() }
                 try lease.check()
                 guard self.isCurrent(session) else { return }
                 self.preparedSearchIndex = index
                 self.hasPendingImport = pending
+                self.returnReminders = reminders
                 self.receipts = records; self.walletSettings = settings; self.availability = .ready
+                self.reconcileReturnNotifications()
             } catch is CancellationError { }
             catch { if self.isCurrent(session) { self.availability = .failed(Self.storageMessage(error)) } }
         }
@@ -305,6 +319,7 @@ final class ReceiptWorkspace {
             try? await closing?.close()
         }
         preparedSearchIndex = nil; receipts = []; selected = nil; image = nil; extraction = nil
+        returnReminders = nil; scheduledReturnReminders = []
         readerInput = nil; readerRevisionID = nil
         draft = ReceiptReviewDraft(); reviewBaseline = nil; sourceVisible = false; detailLine = nil; splitVisible = false; sourceLineIDs = []
         savedDraftNavigation = nil; savedDraftOpenError = nil
@@ -1068,6 +1083,48 @@ final class ReceiptWorkspace {
             }
         }
     }
+    @discardableResult
+    func saveReturnReminder(_ reminder: ReceiptReturnReminder?, receiptID: UUID) async throws -> Bool {
+        guard active, !privacyCovered, flow == .detail, selected?.id == receiptID,
+              !saving, let store, returnReminders != nil else { throw ReceiptStoreError.closed }
+        let session = sessionID, lease = permit
+        saving = true
+        defer { if isCurrent(session) { saving = false } }
+        try await store.setReturnReminder(reminder, for: receiptID, permit: lease)
+        guard isCurrent(session) else { throw CancellationError() }
+        returnReminders?[receiptID] = reminder
+        let synchronization = reconcileReturnNotifications(requestPermission: reminder?.notifyAt != nil)
+        let scheduled = await synchronization?.value ?? []
+        guard isCurrent(session) else { throw CancellationError() }
+        return reminder.map { scheduled.contains($0.token) } ?? false
+    }
+
+    @discardableResult
+    private func reconcileReturnNotifications(requestPermission: Bool = false) -> Task<Set<UUID>, Never>? {
+        guard let returnReminders else { return nil }
+        let reminders = Array(returnReminders.values)
+        let previous = returnNotificationQueue, scheduler = returnNotifications, session = sessionID
+        let update = Task { [weak self] in
+            await previous?.value
+            let scheduled = await scheduler.reconcile(reminders, requestPermission: requestPermission)
+            if let self, self.isCurrent(session) { self.scheduledReturnReminders = scheduled }
+            return scheduled
+        }
+        returnNotificationQueue = update
+        return update
+    }
+
+    func openReturnReminder(_ token: UUID) {
+        guard active, !privacyCovered, availability == .ready, !saving, flow == .wallet || flow == .detail else { return }
+        guard let id = returnReminders?.first(where: { $0.value.token == token })?.key,
+              let record = receipts.first(where: { $0.id == id }) else {
+            return
+        }
+        if flow == .detail && selected?.id == id { return }
+        endSearch()
+        open(record)
+    }
+
     func deleteSelected() { if let selected { deleteReceipt(selected) } }
     func deleteReceipt(_ record: ReceiptRecord) {
         guard active, !saving, let store else { return }
@@ -1087,6 +1144,9 @@ final class ReceiptWorkspace {
                 self.readerInput = nil; self.readerRevisionID = nil
                 self.sourceVisible = false; self.sourceLineIDs = []; self.searchMatch = nil; self.flow = .wallet
                 self.receipts.removeAll { $0.id == selected.id }
+                if self.returnReminders?.removeValue(forKey: selected.id) != nil {
+                    self.reconcileReturnNotifications()
+                }
                 self.notice = "Receipt and original deleted from this app."
                 let records = try await self.refreshedList(store)
                 guard self.isCurrent(session) else { return }

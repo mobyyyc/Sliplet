@@ -335,6 +335,38 @@ actor ReceiptStore {
         try database.run("DELETE FROM metadata WHERE name IN ('pending-import', 'pending-import-photo')")
     }
 
+    private static let returnReminderPrefix = "receipt-return/"
+    private static let returnReminderContext = "Sliplet/receipt-return/v1/"
+
+    func returnReminders() throws -> [UUID: ReceiptReturnReminder] {
+        var reminders: [UUID: ReceiptReturnReminder] = [:]
+        for row in try database.run("SELECT name, value FROM metadata WHERE name GLOB ?", [.text(Self.returnReminderPrefix + "*")]) {
+            guard case .text(let name) = row[0], case .blob(let sealed) = row[1],
+                  let id = UUID(uuidString: String(name.dropFirst(Self.returnReminderPrefix.count))) else {
+                throw ReceiptStoreError.corruptStore
+            }
+            let data = try cipher.open(sealed, context: Self.returnReminderContext + id.uuidString)
+            reminders[id] = try JSONDecoder().decode(ReceiptReturnReminder.self, from: data)
+        }
+        return reminders
+    }
+
+    func setReturnReminder(_ reminder: ReceiptReturnReminder?, for receiptID: UUID,
+                           permit: ReceiptOperationPermit? = nil) throws {
+        try database.transaction(permit: permit) {
+            guard try load(receiptID) != nil else { throw ReceiptStoreError.notFound }
+            let key = Self.returnReminderPrefix + receiptID.uuidString
+            if let reminder {
+                let payload = try cipher.seal(JSONEncoder().encode(reminder),
+                                              context: Self.returnReminderContext + receiptID.uuidString)
+                try database.run("INSERT INTO metadata(name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                                 [.text(key), .blob(payload)])
+            } else {
+                try database.run("DELETE FROM metadata WHERE name = ?", [.text(key)])
+            }
+        }
+    }
+
     private static let savedEditPrefix = "receipt-edit/"
     private static let savedEditContext = "Sliplet/receipt-edit/v1/"
 
@@ -526,6 +558,7 @@ actor ReceiptStore {
             try permit?.check()
             _ = try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + id.uuidString)])
+            try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.returnReminderPrefix + id.uuidString)])
             #if DEBUG
             try fault?(.afterDelete)
             try fault?(.beforeCommit)
@@ -539,6 +572,7 @@ actor ReceiptStore {
         try database.transaction {
             try database.run("DELETE FROM receipts")
             try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.savedEditPrefix + "*")])
+            try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.returnReminderPrefix + "*")])
         }
     }
 

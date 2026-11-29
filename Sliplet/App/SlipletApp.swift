@@ -4,11 +4,12 @@ import SwiftUI
 struct SlipletApp: App {
     @UIApplicationDelegateAdaptor(ReceiptPrivacyDelegate.self) private var privacyDelegate
     var body: some Scene {
-        WindowGroup { ReceiptSessionView() }
+        WindowGroup { ReceiptSessionView(returnReminderRoute: privacyDelegate.returnReminderRoute) }
     }
 }
 
 struct ReceiptSessionView: View {
+    let returnReminderRoute: ReceiptReturnReminderRoute
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var systemTypeSize
     @AppStorage("sliplet.hapticFeedbackEnabled") private var hapticFeedbackEnabled = true
@@ -17,14 +18,16 @@ struct ReceiptSessionView: View {
         if SyntheticNativePreview.enabled {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             let workspace = ReceiptWorkspace(directory: base.appendingPathComponent("T05SyntheticPreviewStore"),
-                keyProvider: KeychainReceiptStoreKey(service: "com.mobyyyc.RcpLens.T05-synthetic-preview", account: "v1"))
+                keyProvider: KeychainReceiptStoreKey(service: "com.mobyyyc.RcpLens.T05-synthetic-preview", account: "v1"),
+                returnNotifications: FictionalReceiptReturnNotifications())
             workspace.resetFictionalImportOnNextOpen = SyntheticNativePreview.mode != "resume"
             return workspace
         }
         if WorkflowTestInput.enabled {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             return ReceiptWorkspace(directory: base.appendingPathComponent("T05WorkflowTestStore"),
-                keyProvider: KeychainReceiptStoreKey(service: "com.mobyyyc.RcpLens.T05-local-test", account: "v1"))
+                keyProvider: KeychainReceiptStoreKey(service: "com.mobyyyc.RcpLens.T05-local-test", account: "v1"),
+                returnNotifications: FictionalReceiptReturnNotifications())
         }
         #endif
         return ReceiptWorkspace()
@@ -38,7 +41,8 @@ struct ReceiptSessionView: View {
     var body: some View {
         Group {
             if appLock.unlocked {
-                ReceiptHome(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled)
+                ReceiptHome(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled,
+                            returnReminderRoute: returnReminderRoute)
                     .id(workspace.sessionID)
             }
             else { ReceiptLockScreen(lock: appLock) }

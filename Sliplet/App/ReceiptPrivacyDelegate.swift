@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// Scene notifications are used explicitly: scene-based apps need not call legacy app callbacks.
 @MainActor enum ReceiptPrivacyCover {
@@ -24,9 +25,11 @@ import UIKit
     static func hide() { covers.forEach { $0.view.removeFromSuperview() }; covers = [] }
 }
 
-@MainActor final class ReceiptPrivacyDelegate: NSObject, UIApplicationDelegate {
+@MainActor final class ReceiptPrivacyDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    let returnReminderRoute = ReceiptReturnReminderRoute()
     private var tokens: [NSObjectProtocol] = []
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         tokens = [UIScene.willDeactivateNotification, UIApplication.protectedDataWillBecomeUnavailableNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
@@ -44,6 +47,17 @@ import UIKit
         })
         return true
     }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        ReceiptReturnNotifications.token(from: notification.request.identifier) == nil ? [] : [.banner, .list]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let token = ReceiptReturnNotifications.token(from: response.notification.request.identifier) else { return }
+        await MainActor.run { returnReminderRoute.pending = token }
+    }
+
     func applicationWillResignActive(_ application: UIApplication) { ReceiptPrivacyCover.show(application) }
     func applicationDidBecomeActive(_ application: UIApplication) { if application.isProtectedDataAvailable { ReceiptPrivacyCover.hide() } }
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {

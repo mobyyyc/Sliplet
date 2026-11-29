@@ -53,6 +53,47 @@ import XCTest
         XCTAssertEqual(toggle.value as? String, "1")
     }
 
+    func testReturnReminderSavesWithoutNotificationAndCanBeRemoved() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "detail", "--t05-light", "--t05-reduce-motion"]
+        app.launch()
+        let options = app.buttons["receiptOptions"]
+        XCTAssertTrue(options.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["returnReminderBanner"].exists)
+        options.tap()
+        app.buttons["openReturnReminder"].tap()
+        let notify = app.switches["returnNotifyToggle"]
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        XCTAssertEqual(notify.value as? String, "1")
+        XCTAssertTrue(app.descendants(matching: .any)["returnByDate"].firstMatch.exists)
+        notify.coordinate(withNormalizedOffset: .init(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(notify.value as? String, "0")
+        app.buttons["saveReturnReminder"].tap()
+        let banner = app.buttons["returnReminderBanner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertTrue(banner.label.contains("Return by"))
+
+        app.buttons["original"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sourceRaster"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["sourceDone"].tap()
+        banner.tap()
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        XCTAssertEqual(notify.value as? String, "0")
+        notify.coordinate(withNormalizedOffset: .init(dx: 0.92, dy: 0.5)).tap()
+        app.buttons["saveReturnReminder"].tap()
+        let savedDate = app.alerts["Date saved"]
+        XCTAssertTrue(savedDate.waitForExistence(timeout: 10))
+        savedDate.buttons["Done"].tap()
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        banner.tap()
+        XCTAssertTrue(app.buttons["removeReturnReminder"].waitForExistence(timeout: 10))
+        app.buttons["removeReturnReminder"].tap()
+        app.buttons["confirmRemoveReturnReminder"].firstMatch.tap()
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["original"].isHittable)
+    }
+
     func testSearchKeepsToolbarAndReturnsToMatchingReceipt() {
         let app = launch(true)
         app.buttons["receiptSearch"].tap()
