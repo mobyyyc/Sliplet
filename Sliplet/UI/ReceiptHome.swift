@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ReceiptHome: View {
     @Bindable var workspace: ReceiptWorkspace
+    @Binding var hapticFeedbackEnabled: Bool
     @State private var importChoices = false
     @State private var photos = false
     @State private var camera = false
@@ -155,7 +156,9 @@ struct ReceiptHome: View {
         .sheet(isPresented: $workspace.sourceVisible) { ReceiptSourceView(workspace: workspace) }
         .sheet(isPresented: $workspace.searchFiltersExpanded) { ReceiptBrowseFiltersView(workspace: workspace) }
         .sheet(isPresented: $walletInformation) { WalletInformationView() }
-        .sheet(isPresented: $settings) { ReceiptWalletSettingsView(workspace: workspace) }
+        .sheet(isPresented: $settings) {
+            ReceiptWalletSettingsView(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled)
+        }
         .sheet(isPresented: $showingSavedDrafts, onDismiss: {
             let id = chosenSavedDraft
             chosenSavedDraft = nil

@@ -652,6 +652,7 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.draft = draft(); model.failNextListRefresh = true; model.save(asDraft: false)
         try await wait { model.flow == .detail && !model.saving }
         let committedID = try XCTUnwrap(model.selected?.id)
+        XCTAssertEqual(model.completionFeedback, 1)
         XCTAssertNotNil(model.errorMessage)
         XCTAssertEqual(model.receipts.map(\.id), [committedID], "A committed receipt is reopenable even before a successful list refresh")
         model.backToWallet(); model.open(try XCTUnwrap(model.receipts.first))
@@ -662,13 +663,19 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(model.receipts.count, 1)
         XCTAssertEqual(model.receipts.first?.current.fields.merchant, "SYNTHETIC REVISED STORE")
         XCTAssertEqual(model.receipts.first?.current.id, model.selected?.current.id)
+        XCTAssertEqual(model.completionFeedback, 2)
         model.edit(); model.draft = draft(); model.save(asDraft: false)
         try await wait { model.flow == .detail && !model.saving }
         XCTAssertEqual(model.receipts.count, 1); XCTAssertEqual(model.selected?.id, committedID)
+        XCTAssertEqual(model.completionFeedback, 3)
+        model.edit(); model.save(asDraft: false)
+        try await wait { model.flow == .detail && !model.saving }
+        XCTAssertEqual(model.completionFeedback, 3)
         model.failNextListRefresh = true; model.deleteSelected()
         try await wait { model.flow == .wallet && !model.saving }
         XCTAssertNil(model.selected); XCTAssertNil(model.image); XCTAssertNil(model.extraction)
         XCTAssertFalse(model.sourceVisible); XCTAssertTrue(model.receipts.isEmpty)
+        XCTAssertEqual(model.completionFeedback, 3)
         model.suspend(); model.activate(protectedDataAvailable: true); try await wait { model.availability == .ready }
         XCTAssertTrue(model.receipts.isEmpty); model.suspend()
     }

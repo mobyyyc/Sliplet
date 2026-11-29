@@ -1062,6 +1062,7 @@ struct PaperRule: Shape {
 
 struct ReceiptWalletSettingsView: View {
     @Bindable var workspace: ReceiptWorkspace
+    @Binding var hapticFeedbackEnabled: Bool
     @State private var backupMode: ReceiptBackupMode?
     @State private var information = false
     @Environment(\.dismiss) private var dismiss
@@ -1082,6 +1083,10 @@ struct ReceiptWalletSettingsView: View {
                     } label: {
                         LabeledContent("AI recognition", value: workspace.aiConnection.settingsSummary)
                     }.accessibilityIdentifier("aiRecognitionSettings")
+                }
+                Section("Feedback") {
+                    Toggle("Haptic feedback", isOn: $hapticFeedbackEnabled)
+                        .accessibilityIdentifier("hapticFeedbackSetting")
                 }
                 ReceiptAppLockSettings()
                 ReceiptBackupSettingsSection(workspace: workspace, mode: $backupMode)

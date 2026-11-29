@@ -194,6 +194,7 @@ final class ReceiptWorkspace {
     var sourceLineIDs: [UUID] = []
     var errorMessage: String?
     var notice: String?
+    private(set) var completionFeedback = 0
     var saving = false
     var backupBusy = false
     var backupPreview: ReceiptBackupPreview?
@@ -1043,6 +1044,7 @@ final class ReceiptWorkspace {
                 self.savedDraftNavigation?.returnsFromReviewToWallet = false
                 if resolvingEdit != nil { self.resetSavedEdit() }
                 self.flow = .detail; self.draft = ReceiptReviewDraft()
+                if !asDraft { self.completionFeedback &+= 1 }
                 if let index = self.receipts.firstIndex(where: { $0.id == saved.id }) { self.receipts[index] = saved }
                 else {
                     self.receipts.append(saved)
@@ -1187,6 +1189,7 @@ final class ReceiptWorkspace {
                 self.selected = saved
                 if let index = self.receipts.firstIndex(where: { $0.id == saved.id }) { self.receipts[index] = saved }
                 self.saving = false; self.notice = finalize ? "Split finalized." : "Split choices saved."
+                if finalize { self.completionFeedback &+= 1 }
             } catch is CancellationError { }
             catch {
                 guard let self, self.isCurrent(session) else { return }

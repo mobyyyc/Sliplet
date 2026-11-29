@@ -11,6 +11,7 @@ struct SlipletApp: App {
 struct ReceiptSessionView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var systemTypeSize
+    @AppStorage("sliplet.hapticFeedbackEnabled") private var hapticFeedbackEnabled = true
     @State private var workspace: ReceiptWorkspace = {
         #if DEBUG
         if SyntheticNativePreview.enabled {
@@ -36,9 +37,17 @@ struct ReceiptSessionView: View {
     }()
     var body: some View {
         Group {
-            if appLock.unlocked { ReceiptHome(workspace: workspace).id(workspace.sessionID) }
+            if appLock.unlocked {
+                ReceiptHome(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled)
+                    .id(workspace.sessionID)
+            }
             else { ReceiptLockScreen(lock: appLock) }
         }.environment(appLock)
+            .sensoryFeedback(trigger: workspace.completionFeedback) { _, _ in
+                guard hapticFeedbackEnabled, scenePhase == .active, appLock.unlocked,
+                      workspace.active, !workspace.privacyCovered else { return nil }
+                return .impact(flexibility: .soft, intensity: 0.5)
+            }
             #if DEBUG
             .dynamicTypeSize(SyntheticNativePreview.enabled && ProcessInfo.processInfo.arguments.contains("--t05-large-text") ? .accessibility5 : systemTypeSize)
             .preferredColorScheme(SyntheticNativePreview.enabled ? (ProcessInfo.processInfo.arguments.contains("--t05-light") ? .light : .dark) : nil)

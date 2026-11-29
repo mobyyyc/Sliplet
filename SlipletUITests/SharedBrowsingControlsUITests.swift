@@ -32,6 +32,27 @@ import XCTest
         XCTAssertTrue(app.staticTexts["30 saved"].waitForExistence(timeout: 10))
         capture(app, "wallet-remains-home"); app.terminate()
     }
+    func testHapticPreferencePersistsAcrossRelaunch() {
+        let app = launch()
+        app.buttons["walletSettings"].tap()
+        let toggle = app.switches["hapticFeedbackSetting"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light"]
+        app.launch()
+        let settings = app.buttons["walletSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 25))
+        settings.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+    }
+
     func testSearchKeepsToolbarAndReturnsToMatchingReceipt() {
         let app = launch(true)
         app.buttons["receiptSearch"].tap()
