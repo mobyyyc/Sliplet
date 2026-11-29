@@ -10,6 +10,7 @@ struct ReceiptHome: View {
     @State private var cameraResult: ReceiptCameraResult?
     @State private var files = false
     @State private var discard = false
+    @State private var discardStaleEdit = false
     @State private var discardPending = false
     @State private var selectingReplacement = false
     @State private var confirmReplacement = false
@@ -107,6 +108,12 @@ struct ReceiptHome: View {
         .confirmationDialog("Discard unsaved changes?", isPresented: $discard, titleVisibility: .visible) {
             Button("Discard changes", role: .destructive) { workspace.finishEditing() }
         } message: { Text("Only receipts you explicitly saved are kept.") }
+        .alert("This receipt has changed", isPresented: $discardStaleEdit) {
+            Button("Keep old edits", role: .cancel) {}
+            Button("Discard old edits", role: .destructive, action: workspace.discardStaleSavedEdit)
+        } message: {
+            Text("The unfinished edit is based on an earlier version. Discard it to edit the current receipt.")
+        }
         .confirmationDialog("Discard unfinished import?", isPresented: $discardPending, titleVisibility: .visible) {
             Button("Discard import", role: .destructive, action: workspace.discardPendingImport)
                 .accessibilityIdentifier("discardPendingImportConfirm")
@@ -539,9 +546,14 @@ struct ReceiptHome: View {
         }
     }
     private var editAction: some View {
-        Button { workspace.edit() } label: {
-            Label(workspace.selected.map(ReceiptCompletion.isComplete) == false ? "Continue review" : "Edit receipt",
-                  systemImage: "pencil")
+        let label = workspace.savedEditIsStale ? "Review unsaved changes"
+            : workspace.hasSavedEdit ? "Continue editing"
+            : workspace.selected.map(ReceiptCompletion.isComplete) == false ? "Continue review" : "Edit receipt"
+        return Button {
+            if workspace.savedEditIsStale { discardStaleEdit = true }
+            else { workspace.edit() }
+        } label: {
+            Label(label, systemImage: "pencil")
         }.buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("edit")
             .disabled(workspace.saving || workspace.image == nil)
     }

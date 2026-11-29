@@ -140,6 +140,118 @@ import Foundation
         XCTAssertEqual(workspace.availability, .ready); XCTAssertNil(workspace.receipts.first?.splitPlan)
         workspace.suspend()
     }
+    func testInterruptedReceiptEditRetainsSavedReceiptAndSplitUntilCommit() async throws {
+        let url = directory(); defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReceiptStore(directory: url, keyProvider: Key())
+        let record = try await create(store)
+        let saved = try await store.saveSplit(id: record.id, expectedRevision: record.current.id, expectedPlan: nil,
+                                              plan: SplitFixture.plan(record), finalize: true)
+        let original = try await store.originalImage(receiptID: record.id)
+        let incomplete = try await create(store, review: .draft)
+        let pending = ReceiptImportCheckpoint(id: UUID(), fromCamera: false, adjustment: .init(),
+                                              step: 0, useAI: false, covers: [], review: nil)
+        try await store.writePendingImport(pending, original: original)
+        try await store.close()
+        let workspace = ReceiptWorkspace(directory: url, keyProvider: Key())
+        func wait(_ condition: () -> Bool) async throws {
+            for _ in 0..<200 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("Workspace did not reach the expected state")
+        }
+        func openCurrentReceipt() async throws {
+            workspace.activate(protectedDataAvailable: true)
+            try await wait { workspace.availability == .ready }
+            XCTAssertTrue(workspace.hasPendingImport)
+            XCTAssertEqual(workspace.activeSavedDrafts.map(\.id), [incomplete.id])
+            workspace.open(try XCTUnwrap(workspace.receipts.first { $0.id == record.id }))
+            try await wait { workspace.image != nil }
+        }
+        try await openCurrentReceipt()
+        workspace.edit()
+        workspace.updateDraft { $0.merchant = "FICTIONAL INTERRUPTED MERCHANT"; $0.lines[0].name = "FICTIONAL INTERRUPTED LINE" }
+        workspace.suspend()
+        XCTAssertTrue(workspace.draft.merchant.isEmpty)
+        try await openCurrentReceipt()
+        XCTAssertTrue(workspace.hasSavedEdit)
+        XCTAssertEqual(workspace.selected, saved)
+        XCTAssertEqual(workspace.image?.bytes, original)
+        workspace.edit()
+        XCTAssertEqual(workspace.draft.merchant, "FICTIONAL INTERRUPTED MERCHANT")
+        XCTAssertEqual(workspace.draft.lines[0].name, "FICTIONAL INTERRUPTED LINE")
+        XCTAssertEqual(workspace.takeResumedEditTarget(), .line(record.current.fields.items[0].id))
+        XCTAssertFalse(workspace.draft.sourceChecked)
+        workspace.finishEditing()
+        try await wait { workspace.flow == .detail && !workspace.saving }
+        XCTAssertFalse(workspace.hasSavedEdit)
+        XCTAssertEqual(workspace.selected, saved)
+        workspace.edit()
+        workspace.updateDraft { $0.merchant = "FICTIONAL COMMITTED MERCHANT" }
+        workspace.save(asDraft: false)
+        try await wait { workspace.flow == .detail && !workspace.saving }
+        XCTAssertEqual(workspace.selected?.current.fields.merchant, "FICTIONAL COMMITTED MERCHANT")
+        XCTAssertNil(workspace.selected?.splitPlan?.finalizedRevision)
+        workspace.suspend()
+        try await openCurrentReceipt()
+        XCTAssertFalse(workspace.hasSavedEdit)
+        XCTAssertEqual(workspace.receipts.count, 2)
+        XCTAssertEqual(workspace.selected?.revisions.count, saved.revisions.count + 1)
+        workspace.suspend()
+    }
+
+    func testEditCheckpointUsesEncryptedStorageAndSurvivesFailedRevision() async throws {
+        let url = directory(); defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReceiptStore(directory: url, keyProvider: Key())
+        let record = try await create(store)
+        var draft = ReceiptReviewDraft(fields: record.current.fields)
+        draft.lines[0].name = "FICTIONAL PRIVATE EDIT MARKER"
+        let edit = ReceiptEditCheckpoint(id: UUID(), baseRevision: record.current.id, draft: draft, target: .line(draft.lines[0].id))
+        try await store.writeSavedEdit(edit, for: record.id)
+        try await store.close()
+        let raw = try Data(contentsOf: url.appendingPathComponent("receipts.sqlite"))
+        XCTAssertNil(raw.range(of: Data(draft.lines[0].name.utf8)))
+        let faulty = try ReceiptStore(directory: url, keyProvider: Key(), fault: { point in
+            if point == .beforeCommit { throw ReceiptStoreError.injectedFailure }
+        })
+        do {
+            _ = try await faulty.revise(id: record.id, expectedRevision: record.current.id, fields: draft.fields,
+                                        review: .sourceReviewed, resolvingEdit: edit.id)
+            XCTFail("The injected failure must roll back the revision and edit cleanup")
+        } catch { XCTAssertEqual(error as? ReceiptStoreError, .injectedFailure) }
+        let current = try await faulty.receipt(id: record.id)
+        let checkpoint = try await faulty.savedEdit(for: record.id)
+        XCTAssertEqual(current, record)
+        XCTAssertEqual(checkpoint, edit)
+        try await faulty.close()
+    }
+
+    func testStaleEditRequiresExplicitDiscardAndReceiptDeletionRemovesItsCheckpoint() async throws {
+        let url = directory(); defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReceiptStore(directory: url, keyProvider: Key())
+        let record = try await create(store)
+        let draft = ReceiptReviewDraft(fields: record.current.fields)
+        let edit = ReceiptEditCheckpoint(id: UUID(), baseRevision: record.current.id, draft: draft, target: nil)
+        try await store.writeSavedEdit(edit, for: record.id)
+        let revision = try await store.revise(id: record.id, expectedRevision: record.current.id,
+                                              fields: record.current.fields, review: .sourceReviewed)
+        do {
+            try await store.writeSavedEdit(edit, for: record.id)
+            XCTFail("An editor based on an older revision must use conflict recovery")
+        } catch { XCTAssertEqual(error as? ReceiptStoreError, .editConflict) }
+        let stale = try await store.savedEdit(for: record.id)
+        XCTAssertEqual(stale, edit)
+        try await store.discardSavedEdit(for: record.id, matching: edit.id)
+        let discarded = try await store.savedEdit(for: record.id)
+        XCTAssertNil(discarded)
+        let retried = ReceiptEditCheckpoint(id: UUID(), baseRevision: revision.current.id, draft: draft, target: nil)
+        try await store.writeSavedEdit(retried, for: record.id)
+        try await store.delete(id: record.id)
+        let removed = try await store.savedEdit(for: record.id)
+        XCTAssertNil(removed)
+        try await store.close()
+    }
+
     func testInvalidEncryptedPlanStructureFailsClosed() async throws {
         let url = directory(); defer { try? FileManager.default.removeItem(at: url) }
         let store = try ReceiptStore(directory: url, keyProvider: Key())

@@ -335,11 +335,45 @@ actor ReceiptStore {
         try database.run("DELETE FROM metadata WHERE name IN ('pending-import', 'pending-import-photo')")
     }
 
+    private static let savedEditPrefix = "receipt-edit/"
+    private static let savedEditContext = "Sliplet/receipt-edit/v1/"
+
+    func savedEdit(for receiptID: UUID) throws -> ReceiptEditCheckpoint? {
+        let name = Self.savedEditPrefix + receiptID.uuidString
+        guard let row = try database.run("SELECT value FROM metadata WHERE name = ?", [.text(name)]).first else { return nil }
+        guard case .blob(let sealed) = row[0] else { throw ReceiptStoreError.corruptStore }
+        let data = try cipher.open(sealed, context: Self.savedEditContext + receiptID.uuidString)
+        return try JSONDecoder().decode(ReceiptEditCheckpoint.self, from: data)
+    }
+
+    func writeSavedEdit(_ edit: ReceiptEditCheckpoint, for receiptID: UUID) throws {
+        let data = try JSONEncoder().encode(edit)
+        guard data.count <= Self.maximumRecordBytes else { throw ReceiptStoreError.sizeLimit }
+        let sealed = try cipher.seal(data, context: Self.savedEditContext + receiptID.uuidString)
+        try database.transaction {
+            guard let record = try load(receiptID) else { throw ReceiptStoreError.notFound }
+            guard record.current.id == edit.baseRevision, ReceiptCompletion.isComplete(record) else { throw ReceiptStoreError.editConflict }
+            if let existing = try savedEdit(for: receiptID), existing.id != edit.id { throw ReceiptStoreError.editConflict }
+            try database.run("INSERT INTO metadata(name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                [.text(Self.savedEditPrefix + receiptID.uuidString), .blob(sealed)])
+        }
+    }
+
+    func discardSavedEdit(for receiptID: UUID, matching editID: UUID, permit: ReceiptOperationPermit? = nil) throws {
+        try database.transaction(permit: permit) { try removeSavedEdit(for: receiptID, matching: editID) }
+    }
+
+    private func removeSavedEdit(for receiptID: UUID, matching editID: UUID) throws {
+        guard let existing = try savedEdit(for: receiptID) else { return }
+        guard existing.id == editID else { throw ReceiptStoreError.editConflict }
+        try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + receiptID.uuidString)])
+    }
+
     /// Append-only corrections. expectedRevision rejects stale editors instead of overwriting work.
     @discardableResult
     func revise(id: UUID, expectedRevision: UUID, fields: ReceiptFields,
                 review: ReceiptRevision.Review = .draft, now: Date = Date(), reviewInput: Data? = nil,
-                permit: ReceiptOperationPermit? = nil) throws -> ReceiptRecord {
+                permit: ReceiptOperationPermit? = nil, resolvingEdit: UUID? = nil) throws -> ReceiptRecord {
         try permit?.check()
         return try database.transaction(permit: permit) {
             try permit?.check()
@@ -352,6 +386,7 @@ actor ReceiptStore {
                 organization: old.organization, splitPlan: old.splitPlan?.rebased(to: fields), purchaseLinks: old.purchaseLinks)
             try database.run("UPDATE receipts SET payload = ?, updated_at = ? WHERE id = ?",
                              [.blob(try encode(next)), .integer(try Self.milliseconds(now)), .text(id.uuidString)])
+            if let resolvingEdit { try removeSavedEdit(for: id, matching: resolvingEdit) }
             #if DEBUG
             try fault?(.beforeCommit)
             #endif
@@ -490,6 +525,7 @@ actor ReceiptStore {
         try database.transaction(permit: permit) {
             try permit?.check()
             _ = try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
+            try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + id.uuidString)])
             #if DEBUG
             try fault?(.afterDelete)
             try fault?(.beforeCommit)
@@ -500,7 +536,10 @@ actor ReceiptStore {
 
     /// Explicit in-store local purge. Key is retained; no implicit recovery/reset is performed.
     func purgeAllReceipts() throws {
-        try database.transaction { _ = try database.run("DELETE FROM receipts") }
+        try database.transaction {
+            try database.run("DELETE FROM receipts")
+            try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.savedEditPrefix + "*")])
+        }
     }
 
 

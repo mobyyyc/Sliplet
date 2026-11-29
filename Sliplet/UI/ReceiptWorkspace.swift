@@ -83,11 +83,25 @@ final class ReceiptWorkspace {
     var selected: ReceiptRecord?
     var draft = ReceiptReviewDraft() {
         didSet {
-            guard flow == .review, selected == nil, pendingImportID != nil, draft != oldValue else { return }
-            scheduleCheckpoint()
+            guard flow == .review, draft != oldValue else { return }
+            if selected == nil, pendingImportID != nil { scheduleCheckpoint() }
+            if active, !privacyCovered, !saving, savedEditID != nil { scheduleSavedEditCheckpoint() }
         }
     }
     @ObservationIgnored private var reviewBaseline: ReceiptReviewDraft?
+    private var savedEdit: ReceiptEditCheckpoint?
+    private(set) var savedEditReadFailed = false
+    var hasSavedEdit: Bool { savedEdit != nil }
+    var savedEditIsStale: Bool {
+        guard let savedEdit else { return false }
+        return savedEdit.baseRevision != selected?.current.id
+    }
+    @ObservationIgnored private var savedEditID: UUID?
+    @ObservationIgnored private var savedEditTarget: ReceiptReviewSection?
+    @ObservationIgnored private var savedEditDelay: Task<Void, Never>?
+    @ObservationIgnored private var savedEditWrite: Task<Void, Never>?
+    private var resumedEditTarget: ReceiptReviewSection?
+
     var hasUnsavedReviewChanges: Bool {
         guard selected != nil, var baseline = reviewBaseline else { return true }
         var current = draft
@@ -268,8 +282,11 @@ final class ReceiptWorkspace {
     /// Synchronous revocation precedes any actor hop. Queued writes fail or roll back before commit.
     func suspend() {
         flushImportCheckpoint()
+        flushSavedEditCheckpoint()
         checkpointDelay?.cancel(); checkpointDelay = nil
         let lastCheckpoint = checkpointWrite; checkpointWrite = nil
+        let lastSavedEdit = savedEditWrite; savedEditWrite = nil
+        resetSavedEdit()
         pendingImportID = nil; hasPendingImport = false; importCheckpointError = nil
         importReplacement = nil
         importPhotoHash = nil; acceptedDuplicatePhoto = false
@@ -283,6 +300,7 @@ final class ReceiptWorkspace {
         shutdown = Task {
             await previous?.value
             await lastCheckpoint?.value
+            await lastSavedEdit?.value
             try? await closing?.close()
         }
         preparedSearchIndex = nil; receipts = []; selected = nil; image = nil; extraction = nil
@@ -728,6 +746,7 @@ final class ReceiptWorkspace {
 
     private func resetImport() {
         flow = .wallet
+        resetSavedEdit()
         checkpointDelay?.cancel(); checkpointDelay = nil
         pendingImportID = nil
         importReplacement = nil
@@ -768,6 +787,7 @@ final class ReceiptWorkspace {
         }
         savedDraftOpenError = nil
         saving = resumeReview
+        resetSavedEdit()
         selected = record; image = nil; extraction = record.original; searchMatch = match
         readerInput = nil; readerRevisionID = nil
         flow = loadingFlow; errorMessage = nil
@@ -775,6 +795,9 @@ final class ReceiptWorkspace {
             do {
                 guard let current = try await store.receipt(id: record.id) else { throw ReceiptStoreError.notFound }
                 let bytes = try await store.originalImage(receiptID: record.id)
+                let recovery: Result<ReceiptEditCheckpoint?, Error>
+                do { recovery = .success(try await store.savedEdit(for: record.id)) }
+                catch { recovery = .failure(error) }
                 let decode = Task.detached(priority: .userInitiated) {
                     let image = try ReceiptImage.decode(bytes)
                     let input = current.current.reviewInput.flatMap { try? JSONDecoder().decode(ReceiptReviewDraft.self, from: $0) }
@@ -783,6 +806,10 @@ final class ReceiptWorkspace {
                 let (decoded, input) = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
                 guard let self, self.isCurrent(session), self.flow == loadingFlow, self.selected?.id == record.id else { return }
                 self.selected = current; self.readerInput = input; self.readerRevisionID = current.current.id
+                switch recovery {
+                case .success(let checkpoint): self.savedEdit = checkpoint
+                case .failure: self.savedEditReadFailed = true
+                }
                 self.image = decoded; self.extraction = current.original
                 if let index = self.receipts.firstIndex(where: { $0.id == current.id }), self.receipts[index] != current { self.receipts[index] = current }
                 if resumeReview {
@@ -819,24 +846,136 @@ final class ReceiptWorkspace {
     }
     var receiptReviewBlocker: String? { savedReviewDraft?.reconciliation.issues.first }
 
+    private func resetSavedEdit() {
+        savedEditDelay?.cancel()
+        savedEditDelay = nil
+        savedEdit = nil
+        savedEditReadFailed = false
+        savedEditID = nil
+        savedEditTarget = nil
+        resumedEditTarget = nil
+    }
+
+    private func scheduleSavedEditCheckpoint() {
+        guard savedEditDelay == nil else { return }
+        savedEditDelay = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            self?.flushSavedEditCheckpoint()
+        }
+    }
+
+    func flushSavedEditCheckpoint() {
+        guard savedEditDelay != nil else { return }
+        savedEditDelay?.cancel()
+        savedEditDelay = nil
+        guard active, !saving, flow == .review, let store, let selected, let editID = savedEditID else { return }
+        let session = sessionID, receiptID = selected.id, previous = savedEditWrite
+        let checkpoint = hasUnsavedReviewChanges
+            ? ReceiptEditCheckpoint(id: editID, baseRevision: selected.current.id, draft: draft, target: savedEditTarget)
+            : nil
+        savedEditWrite = Task { [weak self] in
+            await previous?.value
+            // The copy was captured while the editor was authorized. The store drains these
+            // encrypted writes before closing and still checks the receipt's current revision.
+            do {
+                if let checkpoint {
+                    try await store.writeSavedEdit(checkpoint, for: receiptID)
+                } else {
+                    try await store.discardSavedEdit(for: receiptID, matching: editID)
+                }
+                guard let self, self.isCurrent(session), self.savedEditID == editID else { return }
+                self.savedEdit = checkpoint
+            } catch {
+                guard let self, self.isCurrent(session), self.savedEditID == editID else { return }
+                self.errorMessage = "Couldn’t preserve editing progress. You can still save your changes while Sliplet is open."
+            }
+        }
+    }
+
     func edit() {
-        guard let input = savedReviewDraft, image != nil, !saving else { return }
-        draft = input
-        reviewBaseline = draft
+        guard active, !privacyCovered, let input = savedReviewDraft, let selected,
+              image != nil, !saving, !savedEditIsStale else { return }
+        guard !savedEditReadFailed else {
+            errorMessage = "Couldn’t open the editing copy. Reopen this receipt to try again."
+            return
+        }
+        reviewBaseline = input
+        if ReceiptCompletion.isComplete(selected) { savedEditID = savedEdit?.id ?? UUID() }
+        savedEditTarget = savedEdit?.target
+        resumedEditTarget = savedEditTarget
+        draft = savedEdit?.draft ?? input
         flow = .review; errorMessage = nil
     }
+
+    func takeResumedEditTarget() -> ReceiptReviewSection? {
+        defer { resumedEditTarget = nil }
+        if case .line(let id) = resumedEditTarget, !draft.lines.contains(where: { $0.id == id }) { return nil }
+        return resumedEditTarget
+    }
+
+    func discardStaleSavedEdit() {
+        guard flow == .detail, savedEditIsStale, let id = savedEdit?.id else { return }
+        discardSavedEdit(id, leavingEditor: false)
+    }
+
+    private func discardSavedEdit(_ id: UUID, leavingEditor: Bool) {
+        guard active, !privacyCovered, !saving, let store, let receiptID = selected?.id else { return }
+        savedEditDelay?.cancel()
+        savedEditDelay = nil
+        let previous = savedEditWrite, session = sessionID, lease = permit
+        saving = true
+        task = Task { [weak self] in
+            await previous?.value
+            do {
+                try await store.discardSavedEdit(for: receiptID, matching: id, permit: lease)
+                guard let self, self.isCurrent(session) else { return }
+                self.saving = false
+                self.resetSavedEdit()
+                self.errorMessage = nil
+                if leavingEditor { self.finishEditing() }
+            } catch {
+                guard let self, self.isCurrent(session) else { return }
+                self.saving = false
+                self.errorMessage = Self.storageMessage(error)
+            }
+        }
+    }
+
     func finishEditing() {
         guard !saving else { return }
+        if let savedEditID, savedEdit != nil || savedEditWrite != nil {
+            discardSavedEdit(savedEditID, leavingEditor: true)
+            return
+        }
+        resetSavedEdit()
         if savedDraftNavigation?.returnsFromReviewToWallet == true { backToWallet() }
         else if selected != nil { flow = .detail; draft = ReceiptReviewDraft(); reviewBaseline = nil; errorMessage = nil }
         else { cancelImport() }
     }
+
     func updateDraft(_ change: (inout ReceiptReviewDraft) -> Void) {
         guard !saving else { return }
         let previous = draft
         change(&draft)
-        if !draft.hasSameReceiptValues(as: previous) { draft.sourceChecked = false }
+        if !draft.hasSameReceiptValues(as: previous) {
+            draft.sourceChecked = false
+            if savedEditID != nil { rememberSavedEditTarget(previous: previous) }
+        }
     }
+
+    private func rememberSavedEditTarget(previous: ReceiptReviewDraft) {
+        if draft.lines != previous.lines {
+            if draft.lines.count == previous.lines.count,
+               let line = zip(draft.lines, previous.lines).first(where: { $0.0 != $0.1 })?.0 {
+                savedEditTarget = .line(line.id)
+            } else { savedEditTarget = .items }
+        } else if draft.merchant != previous.merchant { savedEditTarget = .receipt }
+        else if draft.date != previous.date { savedEditTarget = .date }
+        else if draft.currency != previous.currency { savedEditTarget = .currency }
+        else if draft.subtotal != previous.subtotal || draft.subtotalNotPrinted != previous.subtotalNotPrinted { savedEditTarget = .subtotal }
+        else if draft.total != previous.total { savedEditTarget = .total }
+    }
+
     /// Focused sheets edit a local copy; cancel never touches the receipt or its review confirmation.
     func applyFocusedCorrection(_ input: ReceiptReviewDraft, check: ReceiptReviewGuidance, markChecked: Bool = true) {
         guard active, flow == .review, !saving, image != nil, !privacyCovered, ReceiptFocusedCorrection.canApply(input, replacing: draft) else { return }
@@ -876,16 +1015,19 @@ final class ReceiptWorkspace {
         catch { errorMessage = "Check the entered values before saving."; return }
         let importID = pendingImportID
         if old == nil { checkpointImport() }
-        let previous = checkpointWrite
+        let resolvingEdit = inputFromDetail ? nil : savedEditID
+        if resolvingEdit != nil { flushSavedEditCheckpoint() }
+        let previous = checkpointWrite, previousEdit = savedEditWrite
         saving = true; errorMessage = nil
         task = Task { [weak self] in
             do {
                 try lease.check()
                 await previous?.value
+                await previousEdit?.value
                 try lease.check()
                 let saved: ReceiptRecord
                 if let old {
-                    saved = try await store.revise(id: old.id, expectedRevision: old.current.id, fields: fields, review: review, reviewInput: encodedInput, permit: lease)
+                    saved = try await store.revise(id: old.id, expectedRevision: old.current.id, fields: fields, review: review, reviewInput: encodedInput, permit: lease, resolvingEdit: resolvingEdit)
                 } else {
                     saved = try await store.create(extraction: extraction, originalImage: image.bytes, mediaType: image.mediaType,
                         correction: fields, review: review, reviewInput: encodedInput, permit: lease, pendingImportID: importID)
@@ -899,7 +1041,8 @@ final class ReceiptWorkspace {
                 }
                 self.selected = saved; self.readerInput = savedInput; self.readerRevisionID = saved.current.id
                 self.savedDraftNavigation?.returnsFromReviewToWallet = false
-                self.draft = ReceiptReviewDraft(); self.flow = .detail
+                if resolvingEdit != nil { self.resetSavedEdit() }
+                self.flow = .detail; self.draft = ReceiptReviewDraft()
                 if let index = self.receipts.firstIndex(where: { $0.id == saved.id }) { self.receipts[index] = saved }
                 else {
                     self.receipts.append(saved)
@@ -937,6 +1080,7 @@ final class ReceiptWorkspace {
                 try lease.check()
                 guard let self, self.isCurrent(session) else { return }
                 // Forget deleted evidence as soon as DELETE commits, independently of list refresh.
+                self.resetSavedEdit()
                 self.selected = nil; self.image = nil; self.extraction = nil; self.draft = ReceiptReviewDraft()
                 self.readerInput = nil; self.readerRevisionID = nil
                 self.sourceVisible = false; self.sourceLineIDs = []; self.searchMatch = nil; self.flow = .wallet

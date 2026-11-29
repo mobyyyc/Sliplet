@@ -69,6 +69,7 @@ struct ReceiptSessionView: View {
                 case .inactive:
                     ReceiptPrivacyCover.show()
                     workspace.flushImportCheckpoint()
+                    workspace.flushSavedEditCheckpoint()
                     workspace.privacyCovered = true // Unsaved data is retained through transient picker inactivity.
                 @unknown default: workspace.suspend()
                 }

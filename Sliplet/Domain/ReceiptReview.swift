@@ -185,8 +185,16 @@ struct ReceiptReviewDraft: Codable, Equatable, Sendable {
     }
 }
 
-enum ReceiptReviewSection: Hashable, Sendable {
+enum ReceiptReviewSection: Codable, Hashable, Sendable {
     case receipt, date, currency, items, line(UUID), subtotal, total
+}
+
+/// Temporary review input belonging to one saved receipt revision.
+struct ReceiptEditCheckpoint: Codable, Equatable, Sendable {
+    let id: UUID
+    let baseRevision: UUID
+    let draft: ReceiptReviewDraft
+    let target: ReceiptReviewSection?
 }
 
 struct ReceiptReconciliation: Equatable, Sendable {

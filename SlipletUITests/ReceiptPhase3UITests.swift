@@ -124,6 +124,65 @@ import XCTest
         capture(app, "reader-after-edit-cancel"); app.terminate()
     }
 
+    func testCompletedReceiptResumesInterruptedEditFromDetailAndCanDiscard() {
+        let app = launch("long", extra: ["--long-share-fixture", "--t05-reduce-motion"])
+        let edit = app.buttons["edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 30))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: edit)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        edit.tap()
+        let merchant = app.textFields["merchantField"]
+        XCTAssertTrue(merchant.waitForExistence(timeout: 10))
+        let savedMerchant = merchant.value as? String ?? ""
+        XCTAssertTrue(savedMerchant.hasPrefix("SYNTHETIC"))
+        merchant.tap()
+        merchant.typeText(" EDIT IN PROGRESS")
+        let editedMerchant = merchant.value as? String
+        XCTAssertTrue(editedMerchant?.contains("EDIT IN PROGRESS") == true)
+        if app.buttons["keyboardDone"].exists { app.buttons["keyboardDone"].tap() }
+        let item = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND value == %@", "lineName-", "TEST GROCERY 6")).firstMatch
+        reveal(item, app: app)
+        let itemID = item.identifier
+        item.tap()
+        item.typeText(" REVISED")
+        if app.buttons["keyboardDone"].exists { app.buttons["keyboardDone"].tap() }
+        let editedItem = app.textFields[itemID].value as? String
+        XCTAssertTrue(editedItem?.contains("REVISED") == true)
+        XCUIDevice.shared.press(.home)
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light", "--t05-reduce-motion"]
+        app.launch()
+
+        let search = app.buttons["receiptSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20))
+        search.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        field.typeText(savedMerchant + "\n")
+        let receipt = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "searchReceipt-", savedMerchant)).firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        receipt.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        XCTAssertEqual(edit.label, "Continue editing")
+        XCTAssertTrue(app.images["receiptReviewedMark"].exists)
+        edit.tap()
+        let resumedItem = app.textFields[itemID]
+        XCTAssertTrue(resumedItem.waitForExistence(timeout: 10))
+        XCTAssertTrue(resumedItem.isHittable)
+        XCTAssertEqual(resumedItem.value as? String, editedItem)
+        for _ in 0..<8 {
+            if merchant.isHittable { break }
+            app.collectionViews["reviewScreen"].swipeDown()
+        }
+        XCTAssertEqual(merchant.value as? String, editedMerchant)
+        app.buttons["back"].tap()
+        app.buttons["Discard changes"].tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        XCTAssertEqual(edit.label, "Edit receipt")
+        XCTAssertTrue(app.images["receiptReviewedMark"].exists)
+    }
+
     func testNativeScreenStructuralAccessibilityWithoutWaivers() throws {
         for mode in ["wallet", "detail", "review", "source", "library"] {
             let app = launch(mode)

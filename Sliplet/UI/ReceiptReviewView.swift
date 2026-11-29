@@ -53,7 +53,10 @@ struct ReceiptReviewView: View {
             .sheet(item: $focusedCheck) { ReceiptFocusedCorrectionView(workspace: workspace, check: $0) }
             .accessibilityIdentifier("paperReview")
         } else {
-            editor.onAppear { openedEditor = true }
+            editor.onAppear {
+                openedEditor = true
+                if let target = workspace.takeResumedEditTarget() { pendingTarget = target }
+            }
         }
     }
 

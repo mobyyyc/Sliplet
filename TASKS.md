@@ -2,7 +2,7 @@
 
 ## Phase 20 · Recover interrupted edits to completed receipts
 
-P20-01 · The edit interruption audit is complete in Simulator. P20-02 · Implement a local encrypted working copy and a Continue editing action in receipt detail. P20-03 · Verify save, discard, existing splits, and the iPhone walkthrough. [Audit and scope](docs/PHASE20_EDIT_RECOVERY.md).
+P20-01 · The edit interruption audit is complete in Simulator. P20-02 · Local encrypted edit recovery and Continue editing are implemented and verified in Simulator. P20-03 · Verify save, discard, existing splits, and the iPhone walkthrough. [Audit and scope](docs/PHASE20_EDIT_RECOVERY.md).
 
 ## Phase 19 · Finish drafts and recover searches · Closed in Simulator
 
