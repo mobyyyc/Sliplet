@@ -1,8 +1,12 @@
 # Task registry
 
+## Phase 21 · Purchase follow-up
+
+P21-01 · The purchase-evidence baseline is complete in Simulator. The selected experiment is an optional return reminder. P21-02 · Prototype an optional return reminder linked to one saved receipt. P21-03 · Verify the reminder-to-original journey. P21-04 · Review personal use before expanding. [Audit and roadmap](docs/PHASE21_PURCHASE_FOLLOW_UP.md).
+
 ## Phase 20 · Recover interrupted edits to completed receipts
 
-P20-01 · The edit interruption audit is complete in Simulator. P20-02 · Local encrypted edit recovery and Continue editing are implemented and verified in Simulator. P20-03 · Verify save, discard, existing splits, and the iPhone walkthrough. [Audit and scope](docs/PHASE20_EDIT_RECOVERY.md).
+P20-01 · The edit interruption audit is complete in Simulator. P20-02 · Local encrypted edit recovery and Continue editing are implemented and verified in Simulator. P20-03 · The owner skipped the walkthrough and moved to Phase 21. Physical edit recovery remains unverified. [Audit and scope](docs/PHASE20_EDIT_RECOVERY.md).
 
 ## Phase 19 · Finish drafts and recover searches · Closed in Simulator
 
