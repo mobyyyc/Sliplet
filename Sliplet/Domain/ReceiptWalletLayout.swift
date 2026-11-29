@@ -71,6 +71,42 @@ struct ReceiptWalletLayout {
     }
 }
 
+/// Tracks which section heading has crossed the wallet's reading line.
+struct ReceiptWalletSectionCursor: Equatable {
+    private var revision: UUID?
+    private var currentIndex: Int?
+
+    mutating func update(in layout: ReceiptWalletLayout, readingY: CGFloat, userScrolling: Bool,
+                         headingY: (ReceiptWalletLayout.Section) -> CGFloat) -> Bool {
+        let previous = revision == layout.revision ? currentIndex : nil
+        revision = layout.revision
+        guard !layout.sections.isEmpty else {
+            currentIndex = nil
+            return false
+        }
+        var threshold = readingY
+        if userScrolling, let previous {
+            // Commit only after the heading clears a narrow band around the reading line.
+            let band: CGFloat = 10
+            if previous > 0, headingY(layout.sections[previous]) > readingY + band {
+                threshold += band
+            } else if previous + 1 < layout.sections.count,
+                      headingY(layout.sections[previous + 1]) <= readingY - band {
+                threshold -= band
+            } else { return false }
+        }
+        var low = 0, high = layout.sections.count
+        while low < high {
+            let middle = (low + high) / 2
+            if headingY(layout.sections[middle]) <= threshold { low = middle + 1 }
+            else { high = middle }
+        }
+        let next = max(0, low - 1)
+        currentIndex = next
+        return userScrolling && previous.map { $0 != next } == true
+    }
+}
+
 /// Deterministic separated-card geometry for Reduce Motion and larger text.
 /// Font changes alter the shared dimensions, rather than lazy estimated row heights.
 struct ReceiptWalletPlainLayout {

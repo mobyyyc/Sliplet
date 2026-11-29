@@ -8,6 +8,8 @@ struct ReceiptStackProjection {
     let anchor: CGFloat
     let readingY: CGFloat
     let viewportHeight: CGFloat
+    // Even a one-receipt Today or Latest heading can pass this line at the pocket.
+    var sectionFeedbackY: CGFloat { max(readingY, anchor) }
     private let minimum: CGFloat = 36 / 136
     private let amplitude: CGFloat = (224 - 36) / 136
     private let width: CGFloat
@@ -77,6 +79,7 @@ private struct WalletDepartingPaper: Identifiable {
 /// One retained scene: papers leave in their screen order while the selected paper lifts in place.
 struct ReceiptWalletScene: View {
     @Bindable var workspace: ReceiptWorkspace
+    let hapticFeedbackEnabled: Bool
     var openOverview: (String?) -> Void
     var openSavedDrafts: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
@@ -104,6 +107,11 @@ struct ReceiptWalletScene: View {
     }
     @State private var jumpToNewest = 0
     @State private var stackSceneY: CGFloat?
+    @State private var sectionCursor = ReceiptWalletSectionCursor()
+    @State private var userScrollingSections = false
+    @State private var sectionFeedback = 0
+    @State private var lastSectionFeedback: ContinuousClock.Instant?
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var accessiblePaperHeight: CGFloat = 190
     @ScaledMetric(relativeTo: .caption) private var accessibleHeadingHeight: CGFloat = 40
     private let tuckedDepth: CGFloat = 32
@@ -249,6 +257,9 @@ struct ReceiptWalletScene: View {
                     .accessibilityHidden(true, isEnabled: presented != nil)
                     .scrollBounceBehavior(.always)
                     .scrollPosition($walletScroll)
+                    .onScrollPhaseChange { _, phase in
+                        userScrollingSections = phase == .interacting || phase == .decelerating
+                    }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                         scrollOffset = offset
                         if positioned && presented == nil && !workspace.searching && !workspace.openedFromSavedDraftShortcut && !records.isEmpty {
@@ -315,6 +326,9 @@ struct ReceiptWalletScene: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .coordinateSpace(name: "walletScene")
+            .sensoryFeedback(trigger: sectionFeedback) { _, _ in
+                hapticFeedbackEnabled && scenePhase == .active ? .selection : nil
+            }
             .animation(motion, value: layout.receiptIDs)
             .onChange(of: workspace.walletLayout.receiptIDs) { _, ids in
                 if ids.isEmpty && presented == nil {
@@ -484,6 +498,8 @@ struct ReceiptWalletScene: View {
             guard layout.revision == measurement.revision else { return }
             let value = measurement.y
             stackSceneY = value
+            updateSectionFeedback(layout: renderLayout, curve: curve, baseY: value,
+                                  elastic: isElastic, plain: plain, headingHeight: header)
             if presented == nil && !workspace.openedFromSavedDraftShortcut {
                 let logical = (isElastic ? curve.logicalPosition(curve.readingY) : curve.readingY) - value
                 if !renderLayout.receiptIDs.isEmpty {
@@ -497,6 +513,25 @@ struct ReceiptWalletScene: View {
             }
         }
         .padding(.horizontal, 10)
+    }
+    private func updateSectionFeedback(layout: ReceiptWalletLayout, curve: ReceiptStackProjection,
+                                       baseY: CGFloat, elastic: Bool, plain: ReceiptWalletPlainLayout,
+                                       headingHeight: CGFloat) {
+        let userScrolling = userScrollingSections && positioned && presented == nil && workspace.flow == .wallet
+            && workspace.active && !workspace.privacyCovered && !workspace.searching && !workspace.openedFromSavedDraftShortcut
+        var cursor = sectionCursor
+        let crossed = cursor.update(in: layout, readingY: curve.sectionFeedbackY, userScrolling: userScrolling) { section in
+            let index = section.indices.lowerBound
+            let logicalY = baseY + (elastic ? layout.offsets[index] : plain.offset(index))
+            let paperY = elastic ? curve.displayedPosition(logicalY, endPull: endBounce) : logicalY
+            return paperY + pocketMotion - headingHeight
+        }
+        if cursor != sectionCursor { sectionCursor = cursor }
+        guard crossed, hapticFeedbackEnabled, scenePhase == .active else { return }
+        let now = ContinuousClock.now
+        if let lastSectionFeedback, lastSectionFeedback.duration(to: now) < .milliseconds(110) { return }
+        lastSectionFeedback = now
+        sectionFeedback &+= 1
     }
     private func visibleIndices(_ curve: ReceiptStackProjection, baseY: CGFloat) -> Range<Int> {
         if elastic {

@@ -22,6 +22,47 @@ final class ReceiptWalletLayoutTests: XCTestCase {
         XCTAssertEqual(ReceiptWalletLayout().visibleIndices(lower: -100, upper: 100), 0..<0)
         XCTAssertNil(ReceiptWalletLayout(entries: [(UUID(), nil)]).latestDatedIndex)
     }
+    func testSectionFeedbackAtActualHeadingsInBothDirections() {
+        for recent in ["today", "latest"] {
+            let layout = ReceiptWalletLayout(entries: [(UUID(), "2025-12"), (UUID(), "2025-12"),
+                                                       (UUID(), "2026-01"), (UUID(), recent)])
+            for elastic in [true, false] {
+                let plain = ReceiptWalletPlainLayout(grouped: layout, paperHeight: 260, headingHeight: 50)
+                let curve = ReceiptStackProjection(viewportHeight: 700, readingY: 210, anchor: 370)
+                let readingY = curve.sectionFeedbackY
+
+                func inputs(_ section: ReceiptWalletLayout.Section) -> CGFloat {
+                    let index = section.indices.lowerBound
+                    return elastic ? layout.offsets[index] : plain.offset(index)
+                }
+                func headingAt(_ section: ReceiptWalletLayout.Section, screenY: CGFloat,
+                               cursor: inout ReceiptWalletSectionCursor, scrolling: Bool) -> Bool {
+                    let header: CGFloat = elastic ? ReceiptWalletLayout.headingHeight : plain.headingHeight
+                    let logical = elastic ? curve.logicalPosition(screenY + header) : screenY + header
+                    let offset = logical - inputs(section)
+                    return cursor.update(in: layout, readingY: readingY, userScrolling: scrolling) { heading in
+                        let paper = offset + inputs(heading)
+                        return (elastic ? curve.position(paper) : paper) - header
+                    }
+                }
+                var cursor = ReceiptWalletSectionCursor()
+                let january = layout.sections[1], newest = layout.sections[2]
+                XCTAssertFalse(headingAt(january, screenY: readingY + 40, cursor: &cursor, scrolling: false))
+                XCTAssertFalse(headingAt(january, screenY: readingY - 5, cursor: &cursor, scrolling: true))
+                XCTAssertTrue(headingAt(january, screenY: readingY - 17, cursor: &cursor, scrolling: true))
+                XCTAssertFalse(headingAt(january, screenY: readingY - 13, cursor: &cursor, scrolling: true))
+                XCTAssertFalse(headingAt(january, screenY: readingY + 6, cursor: &cursor, scrolling: true))
+                XCTAssertTrue(headingAt(january, screenY: readingY + 15, cursor: &cursor, scrolling: true))
+                XCTAssertFalse(headingAt(newest, screenY: readingY + 30, cursor: &cursor, scrolling: false))
+                XCTAssertTrue(headingAt(newest, screenY: readingY - 17, cursor: &cursor, scrolling: true))
+                XCTAssertFalse(headingAt(newest, screenY: readingY - 25, cursor: &cursor, scrolling: true))
+                XCTAssertFalse(headingAt(january, screenY: readingY + 20, cursor: &cursor, scrolling: false))
+                let regrouped = ReceiptWalletLayout(entries: [(UUID(), "2025-12"), (UUID(), recent)])
+                XCTAssertFalse(cursor.update(in: regrouped, readingY: readingY, userScrolling: true) { _ in readingY - 20 })
+            }
+        }
+    }
+
     func testProjectedVisibilityAndMonthJumpRemainBoundedAtThousandReceipts() {
         let entries = (0..<1000).map { (id: UUID(), month: String(format: "%04d-%02d", 2020 + $0 / 120, ($0 / 10) % 12 + 1)) }
         let layout = ReceiptWalletLayout(entries: entries)

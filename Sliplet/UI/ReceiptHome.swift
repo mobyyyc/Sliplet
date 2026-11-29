@@ -782,7 +782,7 @@ struct ReceiptHome: View {
         if overviewReceiptID != nil && workspace.flow != .wallet {
             ReceiptSearchDetailView(workspace: workspace)
         } else {
-            ReceiptWalletScene(workspace: workspace, openOverview: showPurchaseOverview, openSavedDrafts: openSavedDrafts,
+            ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled, openOverview: showPurchaseOverview, openSavedDrafts: openSavedDrafts,
                                requestDelete: requestBrowseDeletion)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if workspace.flow == .wallet || workspace.searching {
