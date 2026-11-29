@@ -2,7 +2,7 @@
 
 ## Phase 21 · Purchase follow-up
 
-P21-01 · The purchase-evidence baseline is complete in Simulator. The selected experiment is an optional return reminder. P21-02 · The optional return reminder prototype is implemented and verified in Simulator. P21-03 · Verify the reminder-to-original journey. P21-04 · Review personal use before expanding. [Audit and roadmap](docs/PHASE21_PURCHASE_FOLLOW_UP.md).
+P21-01 · The purchase-evidence baseline is complete in Simulator. The selected experiment is an optional return reminder. P21-02 · The optional return reminder prototype is implemented and verified in Simulator. P21-03 · The owner skipped the device walkthrough. Physical notification delivery and routing remain unverified. P21-04 · Review personal use before expanding. [Audit and roadmap](docs/PHASE21_PURCHASE_FOLLOW_UP.md).
 
 ## Phase 20 · Recover interrupted edits to completed receipts
 
