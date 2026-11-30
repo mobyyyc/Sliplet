@@ -881,18 +881,21 @@ final class ReceiptWorkspace {
         task = Task { [weak self] in
             do {
                 guard let current = try await store.receipt(id: record.id) else { throw ReceiptStoreError.notFound }
+                let readInput = Task.detached(priority: .userInitiated) {
+                    current.current.reviewInput.flatMap { try? JSONDecoder().decode(ReceiptReviewDraft.self, from: $0) }
+                }
+                let input = await withTaskCancellationHandler { await readInput.value } onCancel: { readInput.cancel() }
+                guard let self, self.isCurrent(session), self.flow == loadingFlow, self.selected?.id == record.id else { return }
+                self.selected = current; self.readerInput = input; self.readerRevisionID = current.current.id
+
+                // The digital paper is ready while the original image is still being loaded.
                 let bytes = try await store.originalImage(receiptID: record.id)
                 let recovery: Result<ReceiptEditCheckpoint?, Error>
                 do { recovery = .success(try await store.savedEdit(for: record.id)) }
                 catch { recovery = .failure(error) }
-                let decode = Task.detached(priority: .userInitiated) {
-                    let image = try ReceiptImage.decode(bytes)
-                    let input = current.current.reviewInput.flatMap { try? JSONDecoder().decode(ReceiptReviewDraft.self, from: $0) }
-                    return (image, input)
-                }
-                let (decoded, input) = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
-                guard let self, self.isCurrent(session), self.flow == loadingFlow, self.selected?.id == record.id else { return }
-                self.selected = current; self.readerInput = input; self.readerRevisionID = current.current.id
+                let decode = Task.detached(priority: .userInitiated) { try ReceiptImage.decode(bytes) }
+                let decoded = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
+                guard self.isCurrent(session), self.flow == loadingFlow, self.selected?.id == record.id else { return }
                 switch recovery {
                 case .success(let checkpoint): self.savedEdit = checkpoint
                 case .failure: self.savedEditReadFailed = true
