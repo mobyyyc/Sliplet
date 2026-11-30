@@ -319,10 +319,56 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.scrollViews["paperReview"].exists)
         XCTAssertFalse(app.switches["sourceCheck"].exists)
+        XCTAssertFalse(app.buttons["reviewBlocker"].exists)
+        XCTAssertTrue(app.scrollViews["paperReview"].staticTexts["receiptPaperMerchant"].isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Clean receipt · light"; shot.lifetime = .keepAlways; add(shot)
         XCTAssertTrue(app.buttons["original"].isHittable)
         XCTAssertTrue(app.buttons["finishSave"].isEnabled)
         app.buttons["finishSave"].tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
+    }
+
+    func testPartialReadMarksMissingFieldsDirectlyOnThePaper() {
+        let app = sendAuditFixture("--p2303-missing-header-and-total", flags: ["--t05-dark"])
+        let paper = app.scrollViews["paperReview"]
+        XCTAssertTrue(paper.waitForExistence(timeout: 12))
+        let blocker = app.buttons["reviewBlocker"]
+        XCTAssertTrue(blocker.label.contains("Merchant"))
+        let merchant = paper.buttons["reviewPaperMerchant"]
+        let date = paper.buttons["reviewPaperDate"]
+        let subtotal = paper.buttons["reviewPaperSubtotal"]
+        let total = paper.buttons["reviewPaperTotal"]
+        let item = paper.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'paperLine-'")).firstMatch
+        XCTAssertTrue(merchant.isHittable)
+        XCTAssertTrue(item.label.contains("FICTIONAL APPLES"))
+        XCTAssertEqual(merchant.value as? String, "Needs review")
+        XCTAssertEqual(date.value as? String, "Needs review")
+        XCTAssertEqual(subtotal.value as? String, "Needs review")
+        XCTAssertEqual(total.value as? String, "Needs review")
+        XCTAssertNotEqual(item.value as? String, "Needs review")
+        XCTAssertFalse(app.buttons["finishSave"].isEnabled)
+
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Partial receipt · dark"; shot.lifetime = .keepAlways; add(shot)
+        merchant.tap()
+        let merchantField = app.textFields["focusedMerchant"]
+        XCTAssertTrue(merchantField.waitForExistence(timeout: 10))
+        reveal(merchantField, in: app)
+        merchantField.tap(); merchantField.typeText("FICTIONAL CORNER")
+        app.buttons["cancelFocusedCorrection"].tap()
+        XCTAssertTrue(merchant.waitForExistence(timeout: 10))
+        XCTAssertTrue(merchant.label.contains("Merchant missing"))
+
+        reveal(total, in: app); total.tap()
+        XCTAssertTrue(app.textFields["focusedTotal"].waitForExistence(timeout: 10))
+        app.buttons["cancelFocusedCorrection"].tap()
+        let edit = app.buttons["editReviewFields"]
+        reveal(edit, in: app); edit.tap()
+        XCTAssertTrue(app.collectionViews["reviewScreen"].waitForExistence(timeout: 10))
+        app.buttons["returnToReviewPaper"].tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["finishSave"].isEnabled)
     }
 
     func testLongPaperKeepsPositionDuringOriginalComparison() {

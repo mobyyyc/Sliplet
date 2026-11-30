@@ -64,6 +64,10 @@ final class ReceiptUploadFixture: URLProtocol, @unchecked Sendable {
             candidate["currency"] = "CAD"
             candidate["currency_raw"] = "CAD"
         }
+        if ProcessInfo.processInfo.arguments.contains("--p2303-missing-header-and-total") {
+            candidate["merchant"] = NSNull()
+            candidate["total"] = NSNull()
+        }
         let text = String(decoding: try! JSONSerialization.data(withJSONObject: candidate), as: UTF8.self)
         let data = try! JSONSerialization.data(withJSONObject: ["candidates": [["finishReason": "STOP", "content": ["parts": [["text": text]]]]]])
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)

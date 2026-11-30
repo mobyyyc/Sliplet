@@ -44,6 +44,19 @@ final class ReceiptFocusedGuidanceTests: XCTestCase {
         XCTAssertFalse(ids.isEmpty); XCTAssertEqual(Set(check.sourceLineIDs), Set(ids))
         XCTAssertTrue(check.requiresCorrection); XCTAssertFalse(check.isChecked(in: d))
     }
+    func testMissingCurrencyDoesNotMarkPresentAmountsAsMissing() {
+        var draft = ReceiptReviewDraft()
+        draft.merchant = "FICTIONAL STORE"
+        draft.date = "2026-11-29"
+        draft.lines = [.init(id: UUID(), kind: "purchase", name: "TEA", quantity: "", amount: "1.000", sourceLineIDs: [])]
+        draft.subtotal = "1.000"
+        draft.total = "1.000"
+
+        let checks = ReceiptReviewGuidance.checks(draft: draft, extraction: nil)
+        XCTAssertEqual(checks.map(\.target), [.currency])
+        XCTAssertFalse(draft.canFinalize)
+    }
+
     func testNegativeAndAmbiguousSummariesKeepTheirOwnSourceAndDestination() throws {
         for (subtotal, total) in [("SUBTOTAL -1,00", "TOTAL -1,00"), ("SUBTOTAL 1.00 2.00", "TOTAL 1.00 2.00"), ("SUBTOTAL 1,2", "TOTAL 1,2")] {
             let e = try extraction("COSTCO CAD\n2026-10-09\nTEA 1.00\n" + subtotal + "\n" + total)

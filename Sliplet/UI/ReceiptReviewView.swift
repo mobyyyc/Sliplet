@@ -21,51 +21,139 @@ struct ReceiptReviewView: View {
     @State private var pendingTarget: ReceiptReviewSection?
 
     private var canStartWithPaper: Bool {
-        switch reconciliationResult.firstTarget {
-        case nil, .line?: true
-        default: false
-        }
+        guard workspace.selected == nil else { return false }
+        let draft = workspace.draft
+        return hasShownPaper || !draft.lines.isEmpty || !draft.merchant.isEmpty
+            || !draft.date.isEmpty || !draft.subtotal.isEmpty || !draft.total.isEmpty
     }
 
     var body: some View {
-        if !openedEditor, workspace.selected == nil, hasShownPaper || canStartWithPaper {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if reconciliationResult.firstTarget != nil {
-                        blocker { target in pendingTarget = target; openedEditor = true }
-                            .padding(12)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    Button("Edit receipt fields", systemImage: "pencil") { openedEditor = true }
-                        .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("editReviewFields")
-                    ReceiptPaper(fields: workspace.draft.fields, input: workspace.draft, taxedMarkers: workspace.extraction?.paperTaxedMarkers ?? [], editLine: { id in
-                        guard let line = workspace.draft.lines.first(where: { $0.id == id }) else { return }
-                        focusedCheck = .forLine(line)
-                    })
-                    suggestedChecks
-                    if let error = workspace.errorMessage {
-                        Label(error, systemImage: "exclamationmark.triangle").accessibilityIdentifier("saveError")
-                    }
-                }.padding(.horizontal, 20).padding(.vertical, 12)
-            }
-            .scrollClipDisabled().scrollEdgeEffectStyle(.soft, for: .vertical)
-            .onAppear { hasShownPaper = true }
-            .sheet(item: $focusedCheck) { ReceiptFocusedCorrectionView(workspace: workspace, check: $0) }
-            .accessibilityIdentifier("paperReview")
-        } else {
-            editor.onAppear {
-                openedEditor = true
-                if let target = workspace.takeResumedEditTarget() { pendingTarget = target }
+        Group {
+            if canStartWithPaper && !openedEditor {
+                paperReview.onAppear { hasShownPaper = true }
+            } else {
+                editor.onAppear {
+                    openedEditor = true
+                    if let target = workspace.takeResumedEditTarget() { pendingTarget = target }
+                }
             }
         }
+        .sheet(item: $focusedCheck) { ReceiptFocusedCorrectionView(workspace: workspace, check: $0) }
+    }
+
+    private var paperReview: some View {
+        let draft = workspace.draft
+        let reconciliation = draft.reconciliation
+        let guidance = checks
+        let pending = guidance.filter { !$0.isChecked(in: draft) }
+        let checked = guidance.filter { $0.isChecked(in: draft) }
+        let fields = draft.fields
+        var attention = Set(pending.compactMap(paperTarget))
+        if let first = reconciliation.firstTarget { attention.insert(first) }
+        if fields.currency == nil { attention.insert(.currency) }
+        if fields.items.isEmpty { attention.insert(.items) }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let target = reconciliation.firstTarget, let message = reconciliation.issues.first {
+                    blocker(target: target, message: message, correction: paperCorrection(for: target, pending: pending)) {
+                        openEditor(at: $0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                }
+                paperTools(pending: pending, checked: checked)
+                ReceiptPaper(
+                    fields: fields, input: draft, taxedMarkers: workspace.extraction?.paperTaxedMarkers ?? [],
+                    editLine: { id in
+                        focusedCheck = paperCorrection(for: .line(id), pending: pending)
+                    },
+                    reviewAttention: attention,
+                    reviewField: { target in
+                        if let correction = paperCorrection(for: target, pending: pending) {
+                            focusedCheck = correction
+                        } else {
+                            openEditor(at: target)
+                        }
+                    }
+                )
+                reviewFeedback
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .scrollClipDisabled().scrollEdgeEffectStyle(.soft, for: .vertical)
+        .accessibilityIdentifier("paperReview")
+    }
+
+    private func paperTools(pending: [ReceiptReviewGuidance], checked: [ReceiptReviewGuidance]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                if !pending.isEmpty || !checked.isEmpty {
+                    suggestionsToggle(pending.count)
+                }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                Button("Edit fields", systemImage: "pencil") { openEditor() }
+                    .font(.subheadline.weight(.medium))
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("editReviewFields")
+            }
+            if showSuggestions {
+                checkList(pending: pending, checked: checked)
+            }
+        }
+    }
+
+    private func openEditor(at target: ReceiptReviewSection? = nil) {
+        editing.wrappedValue = nil
+        pendingTarget = target
+        openedEditor = true
+    }
+
+    private func paperTarget(_ check: ReceiptReviewGuidance) -> ReceiptReviewSection? {
+        switch check.target {
+        case .receipt: return .receipt
+        case .currency: return .currency
+        case .date: return .date
+        case .subtotal: return .subtotal
+        case .total: return .total
+        case .line(let id): return .line(id)
+        case .source: return nil
+        }
+    }
+
+    private func paperCorrection(for target: ReceiptReviewSection, pending: [ReceiptReviewGuidance]) -> ReceiptReviewGuidance? {
+        if let check = pending.first(where: { paperTarget($0) == target }) { return check }
+        if target == .currency, let details = pending.first(where: { $0.id == "receipt" }) { return details }
+        if let line = requiredLine(for: target) { return .forLine(line) }
+        if target == .subtotal || target == .total {
+            let title = target == .subtotal ? "Check the subtotal" : "Check the total"
+            return ReceiptReviewGuidance(id: "summary", title: title,
+                message: "Compare the printed amounts with the original receipt.",
+                target: target == .subtotal ? .subtotal : .total, sourceLineIDs: [], requiresCorrection: true)
+        }
+        return nil
     }
 
     private var editor: some View {
         ScrollViewReader { proxy in
             Form {
-                if reconciliationResult.firstTarget != nil {
+                if hasShownPaper {
                     Section {
-                        blocker { target in
+                        Button("Back to receipt", systemImage: "doc.text") {
+                            editing.wrappedValue = nil
+                            openedEditor = false
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("returnToReviewPaper")
+                    }
+                }
+                if let target = reconciliationResult.firstTarget, let message = reconciliationResult.issues.first {
+                    Section {
+                        blocker(target: target, message: message, correction: editorCorrection(for: target)) { target in
                             editing.wrappedValue = nil
                             proxy.scrollTo(target, anchor: .top)
                         }
@@ -137,11 +225,7 @@ struct ReceiptReviewView: View {
                     reconciliation
                 } header: { Text("Total").foregroundStyle(Color(uiColor: .label)) }
                 Section {
-                    if let error = workspace.errorMessage { Label(error, systemImage: "exclamationmark.triangle").accessibilityIdentifier("saveError") }
-                    if workspace.saving { ProgressView("Saving locally") }
-                    if !workspace.draft.canSaveDraft {
-                        Text("Choose a valid purchase date and check typed quantities or amounts before saving a draft. Missing fields can remain blank.").font(.footnote)
-                    }
+                    reviewFeedback
                     Text("Saved on this device. Export an encrypted backup in Settings to keep a restorable copy.")
                         .font(.footnote).foregroundStyle(.primary).accessibilityIdentifier("reviewStorageFooter")
                 }
@@ -158,9 +242,6 @@ struct ReceiptReviewView: View {
             .scrollClipDisabled().scrollEdgeEffectStyle(.soft, for: .vertical)
             .contentMargins(.bottom, 28, for: .scrollContent)
             .accessibilityIdentifier("reviewScreen")
-            .sheet(item: $focusedCheck) { check in
-                ReceiptFocusedCorrectionView(workspace: workspace, check: check)
-            }
             .sheet(isPresented: $selectingDate) {
                 NavigationStack {
                     ScrollView {
@@ -190,36 +271,55 @@ struct ReceiptReviewView: View {
         }
     }
 
+    @ViewBuilder private var reviewFeedback: some View {
+        if let error = workspace.errorMessage {
+            Label(error, systemImage: "exclamationmark.triangle").accessibilityIdentifier("saveError")
+        }
+        if workspace.saving { ProgressView("Saving locally") }
+        if !workspace.draft.canSaveDraft {
+            Text("Choose a valid purchase date and check typed quantities or amounts before saving a draft. Missing fields can remain blank.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
     @ViewBuilder private var suggestedChecks: some View {
         let pending = checks.filter { !$0.isChecked(in: workspace.draft) }
         let checked = checks.filter { $0.isChecked(in: workspace.draft) }
         if !pending.isEmpty || !checked.isEmpty {
-            Button { showSuggestions.toggle() } label: {
-                HStack {
-                    Text("Suggested checks")
-                    Spacer(minLength: 8)
-                    Text("\(pending.count)").monospacedDigit()
-                    Image(systemName: showSuggestions ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold)).accessibilityHidden(true)
-                }.frame(minHeight: 44).contentShape(Rectangle())
-                    .foregroundStyle(.secondary)
-            }.buttonStyle(.plain)
-                .accessibilityIdentifier("reviewSuggestions")
-                .accessibilityValue(showSuggestions ? "Expanded" : "Collapsed")
-            if showSuggestions {
-                ForEach(Array(pending.prefix(allChecks ? pending.count : 3))) { check in
-                    checkButton(check)
-                }
-                if pending.count > 3 {
-                    Button(allChecks ? "Show fewer checks" : "Show all \(pending.count) checks") { allChecks.toggle() }
-                        .frame(minHeight: 44).accessibilityIdentifier("showAllChecks")
-                }
-                if !checked.isEmpty {
-                    DisclosureGroup("\(checked.count) checked", isExpanded: $showChecked) {
-                        ForEach(checked) { check in checkButton(check) }
-                    }.accessibilityIdentifier("checkedGuidance")
-                }
+            suggestionsToggle(pending.count)
+            if showSuggestions { checkList(pending: pending, checked: checked) }
+        }
+    }
+
+    private func suggestionsToggle(_ count: Int) -> some View {
+        Button { showSuggestions.toggle() } label: {
+            HStack(spacing: 6) {
+                Text("Suggested checks")
+                Text("\(count)").monospacedDigit()
+                Image(systemName: showSuggestions ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold)).accessibilityHidden(true)
             }
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: 44).contentShape(Rectangle())
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("reviewSuggestions")
+        .accessibilityValue(showSuggestions ? "Expanded" : "Collapsed")
+    }
+
+    @ViewBuilder private func checkList(pending: [ReceiptReviewGuidance], checked: [ReceiptReviewGuidance]) -> some View {
+        ForEach(pending.prefix(allChecks ? pending.count : 3)) { check in
+            checkButton(check)
+        }
+        if pending.count > 3 {
+            Button(allChecks ? "Show fewer checks" : "Show all \(pending.count) checks") { allChecks.toggle() }
+                .frame(minHeight: 44).accessibilityIdentifier("showAllChecks")
+        }
+        if !checked.isEmpty {
+            DisclosureGroup("\(checked.count) checked", isExpanded: $showChecked) {
+                ForEach(checked) { check in checkButton(check) }
+            }.accessibilityIdentifier("checkedGuidance")
         }
     }
 
@@ -228,46 +328,43 @@ struct ReceiptReviewView: View {
         return workspace.draft.lines.first { $0.id == id }
     }
 
-    private func focusedCorrection(for target: ReceiptReviewSection, line: EditableReceiptLine?) -> ReceiptReviewGuidance? {
-        if let line { return .forLine(line) }
+    private func editorCorrection(for target: ReceiptReviewSection) -> ReceiptReviewGuidance? {
+        if let line = requiredLine(for: target) { return .forLine(line) }
         guard target == .receipt, workspace.selected == nil,
               workspace.draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return checks.first { $0.target == .receipt && $0.requiresCorrection }
     }
 
-    @ViewBuilder private func blocker(open: @escaping (ReceiptReviewSection) -> Void) -> some View {
-        if let target = reconciliationResult.firstTarget, let message = reconciliationResult.issues.first {
-            let line = requiredLine(for: target)
-            let correction = focusedCorrection(for: target, line: line)
-            Button {
-                if let correction {
-                    editing.wrappedValue = nil
-                    focusedCheck = correction
-                } else {
-                    open(target)
-                }
-            } label: {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.orange).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Required to finish").font(.subheadline.weight(.semibold))
-                        if let name = line?.name.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
-                            Text(name).font(.footnote.weight(.medium))
-                        }
-                        Text(message).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
-                }
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+    private func blocker(target: ReceiptReviewSection, message: String, correction: ReceiptReviewGuidance?,
+                         open: @escaping (ReceiptReviewSection) -> Void) -> some View {
+        Button {
+            editing.wrappedValue = nil
+            if let correction {
+                focusedCheck = correction
+            } else {
+                open(target)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("reviewBlocker")
-            .accessibilityHint(correction == nil ? "Opens the field that needs attention" : "Opens editing with the original receipt")
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(.orange).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Required to finish").font(.subheadline.weight(.semibold))
+                    if let name = requiredLine(for: target)?.name.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+                        Text(name).font(.footnote.weight(.medium))
+                    }
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("reviewBlocker")
+        .accessibilityHint(correction == nil ? "Opens the field that needs attention" : "Opens editing with the original receipt")
     }
 
     private func checkButton(_ check: ReceiptReviewGuidance) -> some View {
@@ -420,6 +517,8 @@ struct ReceiptPaper: View {
     var taxedMarkers: Set<String> = []
     var highlightedLineID: UUID? = nil
     var editLine: ((UUID) -> Void)?
+    var reviewAttention: Set<ReceiptReviewSection> = []
+    var reviewField: ((ReceiptReviewSection) -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let rowSpacing: CGFloat = 14
     private let detailSpacing: CGFloat = 5
@@ -458,11 +557,14 @@ struct ReceiptPaper: View {
         }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Text(fields.merchant ?? "Merchant missing").font(.title2.weight(.semibold)).accessibilityIdentifier("receiptPaperMerchant")
+                reviewRow(.receipt, identifier: "reviewPaperMerchant") {
+                    Text(fields.merchant ?? "Merchant missing")
+                        .font(.title2.weight(.semibold)).accessibilityIdentifier("receiptPaperMerchant")
+                }
                 Spacer(minLength: 0)
                 if reviewed { ReceiptReviewedMark() }
             }
-            Text("\(ExactInput.dateText(fields.purchaseDate).nilIfEmpty ?? "Date missing") · \(fields.currency?.code ?? "Currency missing")").font(.subheadline).receiptPaperSecondaryInk()
+            paperMetadata
             Divider()
             Text("Items").font(.headline)
             VStack(alignment: .leading, spacing: rowSpacing) {
@@ -471,12 +573,18 @@ struct ReceiptPaper: View {
                         .id(item.id)
                 }
             }
-            if fields.items.isEmpty { Text("Purchases missing").foregroundStyle(.primary) }
+            if fields.items.isEmpty {
+                reviewRow(.items, identifier: "reviewPaperPurchases") {
+                    Text(reviewField == nil ? "Purchases missing" : "Add purchases")
+                }
+            }
             Divider()
             VStack(alignment: .leading, spacing: rowSpacing) {
-                amountRow("Subtotal", fields.subtotal, raw: input?.subtotalNotPrinted == true ? "Not printed" : input?.subtotal)
-                    .fontWeight(.semibold)
-                    .frame(minHeight: minimumRowHeight)
+                reviewRow(.subtotal, identifier: "reviewPaperSubtotal") {
+                    amountRow("Subtotal", fields.subtotal, raw: input?.subtotalNotPrinted == true ? "Not printed" : input?.subtotal)
+                        .fontWeight(.semibold)
+                        .frame(minHeight: minimumRowHeight)
+                }
                 adjustmentRows(basket)
                 adjustmentRows(unassigned, title: "Unassigned discount")
                 adjustmentRows(fields.adjustments.filter { $0.kind == .tax })
@@ -484,9 +592,56 @@ struct ReceiptPaper: View {
             }
             .font(.subheadline)
             Divider()
-            amountRow("Total", fields.total, raw: input?.total).font(.title3.weight(.semibold)).accessibilityIdentifier("receiptPaperTotal")
+            reviewRow(.total, identifier: "reviewPaperTotal") {
+                amountRow("Total", fields.total, raw: input?.total)
+                    .font(.title3.weight(.semibold)).accessibilityIdentifier("receiptPaperTotal")
+            }
         }.fontDesign(.monospaced).padding(24).frame(maxWidth: .infinity, alignment: .leading)
     }
+    @ViewBuilder private var paperMetadata: some View {
+        let date = ExactInput.dateText(fields.purchaseDate).nilIfEmpty ?? "Date missing"
+        let currency = fields.currency?.code ?? "Currency missing"
+        if reviewAttention.contains(.date) || reviewAttention.contains(.currency) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                reviewRow(.date, identifier: "reviewPaperDate") { Text(date).receiptPaperSecondaryInk() }
+                reviewRow(.currency, identifier: "reviewPaperCurrency") { Text(currency).receiptPaperSecondaryInk() }
+            }.font(.subheadline)
+        } else {
+            Text("\(date) · \(currency)").font(.subheadline).receiptPaperSecondaryInk()
+        }
+    }
+
+    @ViewBuilder private func reviewRow<Content: View>(
+        _ target: ReceiptReviewSection, identifier: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        if reviewAttention.contains(target), let reviewField {
+            Button { reviewField(target) } label: {
+                attentionRow { content() }
+            }
+            .buttonStyle(ReceiptRowPressStyle())
+            .accessibilityIdentifier(identifier)
+            .accessibilityValue("Needs review")
+            .accessibilityHint("Opens the field for review")
+        } else {
+            content()
+        }
+    }
+
+    private func attentionRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityHidden(true)
+            content()
+        }
+        .frame(minHeight: 44, alignment: .leading)
+        .padding(.horizontal, 6)
+        .background(.orange.opacity(0.18), in: .rect(cornerRadius: 7))
+        .contentShape(Rectangle())
+    }
+
     private func itemGroup(_ item: ReceiptLine, discounts: [ReceiptAdjustment]) -> some View {
         let details = itemDetail(item)
         let isTaxed = item.taxMarker.map {
@@ -578,10 +733,13 @@ struct ReceiptPaper: View {
     @ViewBuilder private func editableRow<Content: View>(_ id: UUID, @ViewBuilder content: () -> Content) -> some View {
         let row = content().frame(maxWidth: .infinity, minHeight: minimumRowHeight, alignment: .leading)
         if let editLine {
+            let needsReview = reviewAttention.contains(.line(id))
             Button { editLine(id) } label: {
-                row.contentShape(Rectangle())
+                if needsReview { attentionRow { row } }
+                else { row.contentShape(Rectangle()) }
             }
             .buttonStyle(ReceiptRowPressStyle())
+            .accessibilityValue(needsReview ? "Needs review" : "")
             .accessibilityHint("Edit this line")
             .accessibilityIdentifier("paperLine-" + id.uuidString)
         } else if highlightedLineID == id {

@@ -2,7 +2,7 @@ import Foundation
 
 /// Optional comparison and correction guidance alongside the finish requirements.
 struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
-    enum Target: Equatable, Sendable { case receipt, date, subtotal, total, line(UUID), source }
+    enum Target: Equatable, Sendable { case receipt, currency, date, subtotal, total, line(UUID), source }
     let id: String
     let title: String
     let message: String
@@ -19,6 +19,7 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
     func rereadFields(lineID: UUID?) -> [ReceiptAssistedField] {
         switch target {
         case .receipt: [.merchant]
+        case .currency: []
         case .date: [.date]
         case .subtotal: [.subtotal, .total]
         case .total: [.total, .subtotal]
@@ -32,7 +33,7 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
         case .date: return draft.date
         case .subtotal: return draft.currency + "|" + draft.subtotal + "|" + String(draft.subtotalNotPrinted) + "|" + draft.total
         case .total: return draft.currency + "|" + draft.total + "|" + draft.subtotal + "|" + String(draft.subtotalNotPrinted)
-        case .receipt: return draft.merchant + "|" + draft.date + "|" + draft.currency
+        case .receipt, .currency: return draft.merchant + "|" + draft.date + "|" + draft.currency
         case .line(let id):
             return draft.currency + "|" + (draft.lines.first { $0.id == id }.flatMap { try? Self.encoder.encode($0).base64EncodedString() } ?? "removed")
         case .source:
@@ -49,21 +50,30 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
         func append(_ id: String, _ title: String, _ message: String, _ target: Target, _ ids: [UUID] = [], required: Bool = true) {
             result.append(Self(id: id, title: title, message: message, target: target, sourceLineIDs: ids, requiresCorrection: required))
         }
-        if draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ExactInput.currency(draft.currency) == nil {
+        let merchantMissing = draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let currency = ExactInput.currency(draft.currency)
+        let scale = currency?.minorUnitScale ?? 2
+        if merchantMissing {
             append("receipt", "Complete receipt details", "Check the merchant and currency against the original.", .receipt)
+        } else if currency == nil {
+            append("currency", "Choose the currency", "Check the currency printed on the original.", .currency)
         }
         if ExactInput.date(draft.date) == nil { append("date", "Choose the printed date", "Use the purchase date, including the printed year.", .date) }
-        if (!draft.subtotal.isEmpty && draft.fields.subtotal == nil) || (draft.subtotal.isEmpty && !draft.subtotalNotPrinted) {
+        if (draft.subtotal.isEmpty && !draft.subtotalNotPrinted)
+            || (!draft.subtotal.isEmpty && currency != nil && ExactInput.money(draft.subtotal, scale: scale) == nil) {
             append("subtotal", "Check the subtotal", "Enter the printed subtotal, or confirm it is not printed.", .subtotal)
         }
-        if draft.fields.total == nil { append("total", "Enter the printed total", "Use the receipt total, not tender, change or savings.", .total) }
-        let scale = ExactInput.currency(draft.currency)?.minorUnitScale ?? 2
+        if draft.total.isEmpty || (currency != nil && ExactInput.money(draft.total, scale: scale) == nil) {
+            append("total", "Enter the printed total", "Use the receipt total, not tender, change or savings.", .total)
+        }
         for (index, line) in draft.lines.enumerated() {
             let amount = ExactInput.money(line.amount, scale: scale)
-            if line.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || amount == nil
+            if line.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || line.amount.isEmpty
+                || (currency != nil && amount == nil)
+                || (currency != nil && !line.editableUnitPrice.isEmpty && ExactInput.money(line.editableUnitPrice, scale: scale) == nil)
                 || (!line.quantity.isEmpty && ExactInput.decimal(line.quantity) == nil)
                 || (line.kind == "discount" && (amount ?? 0) > 0) {
-                append("line-" + line.id.uuidString, "Check line \(index + 1)", "Check the description, printed amount and any quantity. Discounts are negative; unknown quantities stay blank.", .line(line.id), line.sourceLineIDs)
+                append("line-" + line.id.uuidString, "Check line \(index + 1)", "Check the description, printed amount, quantity and unit price. Discounts are negative; unknown quantities stay blank.", .line(line.id), line.sourceLineIDs)
             }
         }
         if draft.lines.isEmpty { append("purchases", "Add missing purchases", "Read each purchase from the original; recognition may have missed lines.", .source) }
@@ -81,7 +91,7 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
             case "merchant_conflicting":
                 title = "Verify the merchant"; message = "Different store names were read. Compare the receipt header and choose the merchant shown there."; target = .receipt
             case "currency_conflicting":
-                title = "Verify the currency"; message = "Different currencies were read. Choose the printed currency; a default is not proof of what was printed."; target = .receipt
+                title = "Verify the currency"; message = "Different currencies were read. Choose the printed currency; a default is not proof of what was printed."; target = merchantMissing ? .receipt : .currency
             case "negative_summary_check_source":
                 title = "Check the signed summary"; message = "A negative summary amount was read. Check its label and sign in the original; do not remove the sign to make the numbers match."; target = summaryTarget(issue.sourceLineIDs) ?? .total
             case "date_order_check", "date_conflicting", "date_ambiguous":

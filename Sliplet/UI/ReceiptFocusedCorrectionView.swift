@@ -107,9 +107,11 @@ struct ReceiptFocusedCorrectionView: View {
 
                     if detailLine == nil && !resolvingMerchant { originalComparison }
                     switch check.target {
-                    case .receipt:
+                    case .receipt, .currency:
                         Section {
-                            TextField("Merchant", text: field(\.merchant)).focused($editing, equals: "merchant").accessibilityIdentifier("focusedMerchant")
+                            if check.target == .receipt {
+                                TextField("Merchant", text: field(\.merchant)).focused($editing, equals: "merchant").accessibilityIdentifier("focusedMerchant")
+                            }
                             if !resolvingMerchant || ExactInput.currency(baseline.currency) == nil {
                                 Picker("Currency", selection: field(\.currency)) {
                                     Text("Choose currency").tag("")
@@ -117,7 +119,7 @@ struct ReceiptFocusedCorrectionView: View {
                                 }
                                 if let context = input.currencyContextMessage { Text(context).font(.footnote).foregroundStyle(.secondary) }
                             }
-                        } header: { Text(resolvingMerchant ? "Merchant name" : "Receipt details") }
+                        } header: { Text(check.target == .currency ? "Currency" : resolvingMerchant ? "Merchant name" : "Receipt details") }
                         if !merchantHeadings.isEmpty { merchantHeadingChoices }
                     case .date:
                         Section {

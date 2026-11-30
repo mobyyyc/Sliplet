@@ -25,7 +25,7 @@ import Vision
         let importer = app.buttons["debugImport"]
         XCTAssertTrue(importer.waitForExistence(timeout: 15), "Local test importer did not appear")
         importer.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["reviewScreen"].waitForExistence(timeout: 30), "Real import did not enter review")
+        XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 30), "Real import did not enter review")
         let draft = app.buttons["saveDraft"]; draft.tap()
         XCTAssertTrue(app.descendants(matching: .any)["detailScreen"].waitForExistence(timeout: 15), "Draft save did not open details")
         app.terminate(); app.launch()
@@ -86,7 +86,7 @@ import Vision
         app.buttons["back"].tap()
         let synthetic = app.buttons["debugSynthetic"]
         reveal(synthetic, in: app); synthetic.tap()
-        let review = app.descendants(matching: .any)["reviewScreen"]
+        let review = app.buttons["saveDraft"]
         XCTAssertTrue(review.waitForExistence(timeout: 20))
         app.buttons["back"].tap(); app.buttons["Discard changes"].firstMatch.tap()
         XCTAssertTrue(importButton.waitForExistence(timeout: 10))
@@ -109,12 +109,14 @@ import Vision
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,' AND label CONTAINS '2036'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15), "Load the dated synthetic fixture into Simulator Photos first")
         photo.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["reviewScreen"].waitForExistence(timeout: 25), "Photo selection must enter the real OCR flow")
+        XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 25), "Photo selection must enter the real OCR flow")
         app.buttons["original"].tap()
         XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10))
         app.buttons["Printed text"].tap()
         XCTAssertTrue(app.staticTexts["SYNTHETIC STORE"].waitForExistence(timeout: 10), "The selected photo OCR must match the known synthetic receipt")
         app.buttons["sourceDone"].tap()
+        let editFields = app.buttons["editReviewFields"]
+        if editFields.exists { reveal(editFields, in: app); editFields.tap() }
         let merchant = app.descendants(matching: .any)["merchantField"]
         merchant.tap()
         let previous = merchant.value as? String ?? ""

@@ -18,7 +18,14 @@ On the iPhone 15 Pro Simulator, both standard and Reduce Motion UI tests opened 
 
 All six targeted UI cases and 37 unit cases passed, including the short stack, search, return reminders, accessibility, and interrupted edit persistence. The unsigned iPhone Release build passed. Physical-device verification remains pending.
 
+## P23-03 · Review on the recognized receipt
+
+New imports with recognized content begin on the receipt itself, including when a merchant, date, currency, item, or summary amount is missing. The first blocking issue has a shortcut above the paper so an issue near the end of a long receipt stays reachable. Outstanding fields carry a visible marker and open the matching editor. Suggested checks stay collapsed until opened. Edit fields opens the full form and Back to receipt returns to the paper. If nothing was recognized, manual entry starts directly in the form. Previously saved receipts retain their existing full editing and recovery flow.
+
+The focused editors still compare against the original and apply changes explicitly. Finish and Save draft follow the existing reconciliation and draft rules. Missing currency marks the currency itself, while recognized amounts remain visible and validation waits for the selected currency's scale.
+
+Nine targeted UI tests and 38 unit tests passed. The Simulator covered clean and partial recognition, direct field correction and cancellation, comparison with the original at the same scroll position, manual fallback, draft recovery, and saved receipt editing. Light and dark captures were inspected. The unsigned iPhone Release build passed. Physical-device verification remains pending.
+
 ## Next steps
 
-- P23-03 · Lead receipt review with the recognized paper and bring attention to the fields that require confirmation. Reuse the existing save and reconciliation rules.
 - P23-04 · Refine search result highlights, return position, and the hierarchy of split assignments and completed totals.
