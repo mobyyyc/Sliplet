@@ -1,5 +1,9 @@
 # Task registry
 
+## Phase 22 · Import from the iOS share sheet
+
+P22-01 · The existing Photos and Files import baseline and share-sheet design are complete. P22-02 · Decide on a one-image prototype based on how often an already-open receipt needs to be saved for later. [Audit and next decision](docs/PHASE22_SHARE_IMPORT.md).
+
 ## Phase 21 · Purchase follow-up
 
 P21-01 · The purchase-evidence baseline is complete in Simulator. The selected experiment is an optional return reminder. P21-02 · The optional return reminder prototype is implemented and verified in Simulator. P21-03 · The owner skipped the device walkthrough. Physical notification delivery and routing remain unverified. P21-04 · Review personal use before expanding. [Audit and roadmap](docs/PHASE21_PURCHASE_FOLLOW_UP.md).
