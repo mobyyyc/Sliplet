@@ -328,7 +328,8 @@ struct ReceiptHome: View {
     @ViewBuilder private func screenBackground(_ screenFlow: ReceiptWorkspace.Flow, isSearchRoute: Bool) -> some View {
         if workspace.availability == .ready && !workspace.privacyCovered &&
             (screenFlow == .detail || (screenFlow == .wallet && !isSearchRoute)) {
-            AtmosphericBackground().ignoresSafeArea()
+            // The retained Wallet and its reader share lighting throughout the paper transition.
+            AtmosphericBackground(softLighting: !isSearchRoute).ignoresSafeArea()
         } else {
             Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
         }

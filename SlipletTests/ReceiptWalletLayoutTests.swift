@@ -15,7 +15,8 @@ final class ReceiptWalletLayoutTests: XCTestCase {
             XCTAssertTrue(layout.sections[layout.sectionIndices[index]].indices.contains(index))
             if index > 0 {
                 let gap = layout.offsets[index] - layout.offsets[index - 1]
-                XCTAssertEqual(gap, months[index] == months[index - 1] ? 136 : 556)
+                let monthSpacing = months[index] == months[index - 1] ? 0 : ReceiptWalletLayout.monthGap
+                XCTAssertEqual(gap, ReceiptWalletLayout.pitch + monthSpacing)
             }
         }
         XCTAssertEqual(layout.sections.first?.title, "Date unavailable")

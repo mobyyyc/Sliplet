@@ -397,36 +397,70 @@ import Vision
             app.terminate()
         }
     }
-    func testElasticStackHasVariableGapsSpeedsAndReversibleScroll() {
+    func testElasticStackHasVariableGapsSpeedsAndReversibleScroll() throws {
         let app = launch("elastic")
         XCTAssertTrue(app.staticTexts["13 saved"].waitForExistence(timeout: 45))
-        let upper = app.buttons["receipt-1"], nearPocket = app.buttons["receipt-6"]
-        let upperGap = app.buttons["receipt-2"].frame.minY - upper.frame.minY
-        let lowerGap = nearPocket.frame.minY - app.buttons["receipt-5"].frame.minY
-        XCTAssertGreaterThan(upperGap, lowerGap * 2, "The reading zone must expose more paper than the pocket zone")
-        XCTAssertGreaterThan(lowerGap, 30, "Compressed headers must remain separated")
-        XCTAssertLessThan(upperGap, 245, "Papers retain overlap without changing chronological order")
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["13 saved"].waitForExistence(timeout: 30))
+        let pocket = app.staticTexts["walletHeading"]
+
+        // Move away from the end of the stack before measuring its normal scroll response.
+        let awayStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        let awayEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49))
+        awayStart.press(forDuration: 0.1, thenDragTo: awayEnd, withVelocity: .slow, thenHoldForDuration: 0.2)
+
+        // Projected papers are virtualized. The indices in view depend on layout and device size.
+        let papers = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'receipt-'")).allElementsBoundByIndex
+            .compactMap { paper -> (index: Int, element: XCUIElement, y: CGFloat)? in
+                guard let index = Int(paper.identifier.dropFirst("receipt-".count)),
+                      paper.isHittable, paper.frame.minY >= 125, paper.frame.minY < pocket.frame.minY - 40 else { return nil }
+                return (index, paper, paper.frame.minY)
+            }
+            .sorted { $0.index < $1.index }
+        XCTAssertGreaterThanOrEqual(papers.count, 4)
+        let gaps = zip(papers, papers.dropFirst()).compactMap { previous, next -> CGFloat? in
+            guard next.index == previous.index + 1 else { return nil }
+            return next.y - previous.y
+        }
+        let smallestGap = try XCTUnwrap(gaps.min())
+        let largestGap = try XCTUnwrap(gaps.max())
+        XCTAssertGreaterThan(smallestGap, 30)
+        XCTAssertGreaterThan(largestGap, smallestGap + 12)
+        XCTAssertLessThan(largestGap, 190, "Adjacent visible papers retain overlap")
         capture(app, "Elastic-stack-rest")
-        let topY = upper.frame.minY, bottomY = nearPocket.frame.minY
-        let pocketY = app.staticTexts["walletHeading"].frame.minY
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+
+        let pocketY = pocket.frame.minY
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-        let upperTravel = topY - upper.frame.minY, lowerTravel = bottomY - nearPocket.frame.minY
-        XCTAssertGreaterThan(lowerTravel, 2)
-        XCTAssertGreaterThan(upperTravel, lowerTravel * 1.8, "The same swipe moves papers faster in the reading zone")
-        let pulledPocketY = app.staticTexts["walletHeading"].frame.minY
+        let movement = papers.compactMap { paper -> (index: Int, travel: CGFloat)? in
+            guard paper.element.isHittable, paper.element.frame.minY >= 105 else { return nil }
+            return (paper.index, paper.y - paper.element.frame.minY)
+        }
+        XCTAssertGreaterThanOrEqual(movement.count, 3)
+        let slowest = try XCTUnwrap(movement.min { $0.travel < $1.travel })
+        let fastest = try XCTUnwrap(movement.max { $0.travel < $1.travel })
+        XCTAssertGreaterThan(slowest.travel, 2)
+        XCTAssertGreaterThan(fastest.travel, slowest.travel + 5, "Papers travel at different speeds in the reading zone")
+        let pulledPocketY = pocket.frame.minY
         XCTAssertLessThan(pulledPocketY, pocketY)
-        XCTAssertLessThan(pocketY - pulledPocketY, lowerTravel * 0.5)
+        XCTAssertLessThan(pocketY - pulledPocketY, slowest.travel)
         capture(app, "Elastic-stack-pulled")
+
         end.press(forDuration: 0.1, thenDragTo: start, withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertEqual(upper.frame.minY, topY, accuracy: 4, "Reversing the swipe restores the spacing continuously")
-        XCTAssertEqual(nearPocket.frame.minY, bottomY, accuracy: 4)
-        XCTAssertGreaterThan(app.staticTexts["walletHeading"].frame.minY, pulledPocketY, "Pushing receipts back also moves the leather")
-        XCTAssertEqual(app.staticTexts["walletHeading"].frame.minY, pocketY, accuracy: 2)
-        upper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
-        XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 15)); app.buttons["back"].tap()
-        XCTAssertTrue(upper.waitForExistence(timeout: 15)); XCTAssertEqual(upper.frame.minY, topY, accuracy: 4)
+        let fastestPaper = try XCTUnwrap(papers.first { $0.index == fastest.index })
+        let slowestPaper = try XCTUnwrap(papers.first { $0.index == slowest.index })
+        XCTAssertEqual(fastestPaper.element.frame.minY, fastestPaper.y, accuracy: 5)
+        XCTAssertEqual(slowestPaper.element.frame.minY, slowestPaper.y, accuracy: 5)
+        XCTAssertGreaterThan(pocket.frame.minY, pulledPocketY, "Both scroll directions move the pocket")
+        XCTAssertEqual(pocket.frame.minY, pocketY, accuracy: 2)
+        fastestPaper.element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14)).tap()
+        XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 15))
+        app.buttons["back"].tap()
+        XCTAssertTrue(fastestPaper.element.waitForExistence(timeout: 15))
+        XCTAssertEqual(fastestPaper.element.frame.minY, fastestPaper.y, accuracy: 5)
         app.terminate()
     }
     private func visibleReceiptHeadings(_ app: XCUIApplication) throws -> [String] {

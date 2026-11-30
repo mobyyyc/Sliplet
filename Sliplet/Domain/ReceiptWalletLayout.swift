@@ -10,7 +10,8 @@ struct ReceiptWalletLayout {
         var count: Int { indices.count }
     }
     static let pitch: CGFloat = 136
-    static let monthGap: CGFloat = 420
+    static let monthGap: CGFloat = 96
+    static let paperHeight: CGFloat = 190
     static let headingHeight: CGFloat = 40
     let receiptIDs: [UUID]
     let offsets: [CGFloat]
@@ -19,7 +20,7 @@ struct ReceiptWalletLayout {
     let indexByID: [UUID: Int]
     let latestDatedIndex: Int?
     var lastOffset: CGFloat { offsets.last ?? 0 }
-    var height: CGFloat { offsets.isEmpty ? 0 : lastOffset + 244 }
+    var height: CGFloat { offsets.isEmpty ? 0 : lastOffset + Self.paperHeight }
 
     init(records: [ReceiptRecord] = [], today: ReceiptDate = ReceiptBrowsingPeriod.today()) {
         let recent = ReceiptBrowsingPeriod.Recent(newestFirst: Array(records.reversed()), today: today)

@@ -12,13 +12,13 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
             for y: CGFloat in stride(from: -500, through: 2500, by: 20) {
                 let visibleY = curve.position(y)
                 XCTAssertEqual(curve.logicalPosition(visibleY), y, accuracy: 0.0001)
-                let gap = curve.position(y + 136) - visibleY
-                XCTAssertGreaterThanOrEqual(gap, 36 - 0.0001)
-                XCTAssertLessThanOrEqual(gap, 224 + 0.0001)
+                let gap = curve.position(y + ReceiptWalletLayout.pitch) - visibleY
+                XCTAssertGreaterThanOrEqual(gap, 48 - 0.0001)
+                XCTAssertLessThanOrEqual(gap, 150 + 0.0001)
             }
             let focus = curve.logicalPosition(curve.readingY)
             let speed = (curve.position(focus + 0.1) - curve.position(focus - 0.1)) / 0.2
-            XCTAssertEqual(speed, 224 / 136, accuracy: 0.001)
+            XCTAssertEqual(speed, 150 / ReceiptWalletLayout.pitch, accuracy: 0.001)
             for pull: CGFloat in [0, 20, 100] {
                 XCTAssertEqual(curve.displayedPosition(curve.anchor - pull, endPull: pull), curve.anchor - pull, accuracy: 0.001)
             }

@@ -3,15 +3,13 @@ import UIKit
 
 /// Monotone screen-space projection: widest spacing in the reading zone, tight spacing at the pocket.
 struct ReceiptStackProjection {
-    static let pitch: CGFloat = 136
-    static let paperHeight: CGFloat = 244
     let anchor: CGFloat
     let readingY: CGFloat
     let viewportHeight: CGFloat
     // Even a one-receipt Today or Latest heading can pass this line at the pocket.
     var sectionFeedbackY: CGFloat { max(readingY, anchor) }
-    private let minimum: CGFloat = 36 / 136
-    private let amplitude: CGFloat = (224 - 36) / 136
+    private let minimum: CGFloat = 48 / ReceiptWalletLayout.pitch
+    private let amplitude: CGFloat = (150 - 48) / ReceiptWalletLayout.pitch
     private let width: CGFloat
     private let focus: CGFloat
 
@@ -44,8 +42,8 @@ struct ReceiptStackProjection {
     }
     func visibleIndices(baseY: CGFloat, count: Int, endPull: CGFloat) -> Range<Int> {
         guard count > 0 else { return 0..<0 }
-        let start = Int(floor((logicalPosition(-300 + endPull) - endPull - baseY) / Self.pitch))
-        let end = Int(ceil((logicalPosition(viewportHeight + 60 + endPull) - endPull - baseY) / Self.pitch)) + 1
+        let start = Int(floor((logicalPosition(-300 + endPull) - endPull - baseY) / ReceiptWalletLayout.pitch))
+        let end = Int(ceil((logicalPosition(viewportHeight + 60 + endPull) - endPull - baseY) / ReceiptWalletLayout.pitch)) + 1
         let first = max(0, min(count, start)), last = max(first, min(count, end))
         return first..<last
     }
@@ -115,6 +113,7 @@ struct ReceiptWalletScene: View {
     @ScaledMetric(relativeTo: .body) private var accessiblePaperHeight: CGFloat = 190
     @ScaledMetric(relativeTo: .caption) private var accessibleHeadingHeight: CGFloat = 40
     private let tuckedDepth: CGFloat = 32
+    private let headingOverlap: CGFloat = 6
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var systemMotion
     @State private var revealedID: UUID?
@@ -130,7 +129,7 @@ struct ReceiptWalletScene: View {
     private var pocketMotion: CGFloat { reduceMotion ? 0 : -22 * tanh(scrollOffset / 400) - endBounce * 0.22 }
     private var elastic: Bool { !reduceMotion && !typeSize.isAccessibilitySize }
 
-    private var previewHeight: CGFloat { typeSize.isAccessibilitySize ? accessiblePaperHeight : ReceiptStackProjection.paperHeight }
+    private var previewHeight: CGFloat { typeSize.isAccessibilitySize ? accessiblePaperHeight : ReceiptWalletLayout.paperHeight }
     private var headingHeight: CGFloat { typeSize.isAccessibilitySize ? accessibleHeadingHeight : ReceiptWalletLayout.headingHeight }
     private var plainLayout: ReceiptWalletPlainLayout {
         ReceiptWalletPlainLayout(grouped: layout, paperHeight: previewHeight, headingHeight: headingHeight)
@@ -296,7 +295,7 @@ struct ReceiptWalletScene: View {
                     // The entire live stack is hidden. Each visible neighbour has one frozen
                     // scene sibling, retaining its original depth for both directions.
                     ForEach(departingPapers) { paper in
-                        ReceiptPreviewSurface(record: paper.record)
+                        ReceiptPreviewSurface(record: paper.record, emphasized: paper.index == records.count - 1)
                             .frame(width: paper.frame.width, height: paper.frame.height)
                             .rotationEffect(.degrees(elastic ? tilt(paper.index) : 0))
                             .offset(x: paper.frame.minX,
@@ -449,7 +448,7 @@ struct ReceiptWalletScene: View {
         let fullHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
         return ReceiptStackProjection(viewportHeight: geometry.size.height,
             readingY: fullHeight / 3 - geometry.safeAreaInsets.top,
-            anchor: geometry.size.height - walletHeight - 20 + tuckedDepth - ReceiptStackProjection.paperHeight)
+            anchor: geometry.size.height - walletHeight - 20 + tuckedDepth - ReceiptWalletLayout.paperHeight)
     }
     private func paperStack(in geometry: GeometryProxy) -> some View {
         let snapshot = records
@@ -484,7 +483,7 @@ struct ReceiptWalletScene: View {
                     .overlay(alignment: .topLeading) {
                         if let section = paper.section {
                             let month = ReceiptHistory.monthKey(paper.record)
-                            monthHeading(section, month: month).offset(y: -header)
+                            monthHeading(section, month: month).offset(y: -header + headingOverlap)
                         }
                     }
                     .offset(y: paper.y - baseY + pocketMotion)
@@ -524,7 +523,7 @@ struct ReceiptWalletScene: View {
             let index = section.indices.lowerBound
             let logicalY = baseY + (elastic ? layout.offsets[index] : plain.offset(index))
             let paperY = elastic ? curve.displayedPosition(logicalY, endPull: endBounce) : logicalY
-            return paperY + pocketMotion - headingHeight
+            return paperY + pocketMotion - headingHeight + headingOverlap
         }
         if cursor != sectionCursor { sectionCursor = cursor }
         guard crossed, hapticFeedbackEnabled, scenePhase == .active else { return }
@@ -541,26 +540,36 @@ struct ReceiptWalletScene: View {
         return plainLayout.visibleIndices(lower: -80 - baseY, upper: curve.viewportHeight + 80 - baseY)
     }
     private func monthHeading(_ section: ReceiptWalletLayout.Section, month: String?) -> some View {
-        let label = HStack(spacing: 6) {
-            Text(section.title).fontWeight(.semibold)
-            Text("· \(section.count)").foregroundStyle(.secondary)
-            Image(systemName: "chart.bar").accessibilityHidden(true)
-        }
-        .font(.caption).lineLimit(1).minimumScaleFactor(0.6)
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(.regularMaterial, in: .capsule)
-
-        return Button { openOverview(month) } label: {
-            label.frame(minHeight: 44).contentShape(Rectangle())
+        Button { openOverview(month) } label: {
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Text(section.title)
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .font(.caption.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                        .strokeBorder(.primary.opacity(0.12), lineWidth: 0.6)
+                }
+                Rectangle().fill(.primary.opacity(0.13)).frame(height: 1)
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, 20)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityHint(month == nil ? "Shows receipts awaiting a purchase date" : "Opens the purchase overview for this month")
+        .accessibilityValue(section.count == 1 ? "1 receipt" : "\(section.count) receipts")
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("walletSection-" + section.id)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     private func card(_ record: ReceiptRecord, index: Int, geometry: GeometryProxy) -> some View {
-        return ReceiptSwipePaper(record: record, identifier: "receipt-\(index)") {
+        return ReceiptSwipePaper(record: record, identifier: "receipt-\(index)", emphasized: index == records.count - 1) {
             guard workspace.walletLayout.indexByID[record.id] != nil else { return }
             // Freeze the screen rectangle before navigation changes native insets.
             preparePresentation(record, geometry: geometry)
@@ -582,7 +591,7 @@ struct ReceiptWalletScene: View {
         return max(14, pocketTop + tuckedDepth - contentHeight)
     }
     private func tilt(_ index: Int) -> Double {
-        typeSize.isAccessibilitySize ? 0 : [-1.0, 0.7, -0.5, 1.1][index % 4]
+        typeSize.isAccessibilitySize ? 0 : [-0.32, 0.40, -0.24, 0.34][index % 4]
     }
     private func walletPocket(_ jump: @escaping () -> Void) -> some View {
         WalletCrown(count: records.count, filtered: workspace.hasBrowseFilters,
@@ -597,7 +606,7 @@ struct ReceiptWalletScene: View {
         // Keep the existing feather above the fully opaque lower backing.
         let feather: CGFloat = 32
         let upwardTravel = max(0, -pocketMotion)
-        return AtmosphericBackground(alignedToWindow: true)
+        return AtmosphericBackground(alignedToWindow: true, softLighting: true)
             .frame(width: geometry.size.width, height: 32 + geometry.safeAreaInsets.bottom + feather + upwardTravel)
             // Keep a local backing behind the texture when navigation or the keyboard changes its crop.
             .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: [])
@@ -617,7 +626,8 @@ struct ReceiptWalletScene: View {
     }
     private func liftedPaper(_ record: ReceiptRecord, geometry: GeometryProxy) -> some View {
         let current = workspace.selected?.id == record.id ? workspace.selected! : record
-        return WalletReadingScene(record: current, input: workspace.readerInput, contentReady: workspace.readerRevisionID == current.current.id || workspace.errorMessage != nil, expanded: expanded, settled: readerSettled, origin: origin,
+        let emphasized = layout.indexByID[record.id] == records.count - 1
+        return WalletReadingScene(record: current, emphasized: emphasized, input: workspace.readerInput, contentReady: workspace.readerRevisionID == current.current.id || workspace.errorMessage != nil, expanded: expanded, settled: readerSettled, origin: origin,
                            tilt: selectedTilt, reduceMotion: reduceMotion,
                            error: workspace.errorMessage,
                            loading: selectedID != nil && workspace.image == nil && workspace.errorMessage == nil,
@@ -635,6 +645,7 @@ struct ReceiptWalletScene: View {
 /// the wallet transition without making the scroll extent depend on animation geometry.
 private struct WalletReadingScene: View {
     let record: ReceiptRecord
+    let emphasized: Bool
     let expanded: Bool
     let origin: CGRect
     let tilt: Double
@@ -654,10 +665,10 @@ private struct WalletReadingScene: View {
     @State private var canvasY: CGFloat = 0
     @State private var canvasMeasured = false
     @State private var returnCanvasY: CGFloat?
-    init(record: ReceiptRecord, input: ReceiptReviewDraft?, contentReady: Bool, expanded: Bool, settled: Bool, origin: CGRect, tilt: Double,
+    init(record: ReceiptRecord, emphasized: Bool, input: ReceiptReviewDraft?, contentReady: Bool, expanded: Bool, settled: Bool, origin: CGRect, tilt: Double,
          reduceMotion: Bool, error: String?, loading: Bool, visibleToAccessibility: Bool,
          editLine: ((UUID) -> Void)?, onReady: @escaping () -> Void) {
-        self.record = record; self.expanded = expanded; self.settled = settled; self.origin = origin; self.tilt = tilt
+        self.record = record; self.emphasized = emphasized; self.expanded = expanded; self.settled = settled; self.origin = origin; self.tilt = tilt
         self.reduceMotion = reduceMotion; self.error = error; self.loading = loading
         self.visibleToAccessibility = visibleToAccessibility; self.onReady = onReady
         self.editLine = editLine
@@ -705,7 +716,7 @@ private struct WalletReadingScene: View {
                 .allowsHitTesting(expanded)
                 .accessibilityIdentifier("detailScreen")
 
-                WalletMorphingPaper(reviewInput: reviewInput ?? retainedInput, record: record, taxedMarkers: taxedMarkers,
+                WalletMorphingPaper(reviewInput: reviewInput ?? retainedInput, record: record, emphasized: emphasized, taxedMarkers: taxedMarkers,
                                     settled: settled, progress: expanded ? 1 : 0,
                                     origin: origin,
                                     destination: CGRect(x: 30, y: paperTop + (expanded ? canvasY : returnCanvasY ?? canvasY),
@@ -731,6 +742,7 @@ private struct WalletReadingScene: View {
 private struct WalletMorphingPaper: View, Animatable {
     let reviewInput: ReceiptReviewDraft?
     let record: ReceiptRecord
+    let emphasized: Bool
     let taxedMarkers: Set<String>
     let settled: Bool
     var progress: CGFloat
@@ -755,7 +767,7 @@ private struct WalletMorphingPaper: View, Animatable {
                 .frame(width: destination.width).fixedSize(horizontal: false, vertical: true)
                 .scaleEffect(x: destination.width > 0 ? width / destination.width : 1, y: 1, anchor: .topLeading)
                 .opacity(progress)
-            ReceiptPreviewPaper(record: record).equatable()
+            ReceiptPreviewPaper(record: record, emphasized: emphasized).equatable()
                 .frame(width: origin.width, height: origin.height, alignment: .topLeading)
                 .scaleEffect(x: origin.width > 0 ? width / origin.width : 1, y: 1, anchor: .topLeading)
                 .opacity(1 - progress).accessibilityHidden(true)
@@ -791,14 +803,13 @@ private struct WalletCrown: View {
     var showDrafts: () -> Void
     var showOverview: () -> Void
     var jumpToLatest: () -> Void
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Wallet").font(.system(.title2, design: .serif, weight: .semibold))
-                        .shadow(color: .white.opacity(scheme == .dark ? 0.08 : 0.25), radius: 0, y: 1)
+                    Text("Sliplet").font(.system(.title2, design: .serif, weight: .semibold))
+                        .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
                         .accessibilityIdentifier("walletHeading")
                     if draftCount > 0 && !typeSize.isAccessibilitySize {
                         ViewThatFits(in: .horizontal) {
@@ -823,7 +834,7 @@ private struct WalletCrown: View {
             }
             if draftCount > 0 && typeSize.isAccessibilitySize { draftButton }
         }
-        .foregroundStyle(scheme == .dark ? Color(red: 0.99, green: 0.92, blue: 0.83) : Color(red: 0.12, green: 0.06, blue: 0.03))
+        .foregroundStyle(Color(red: 0.99, green: 0.94, blue: 0.85))
         .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 26)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { LeatherWalletSurface() }
@@ -884,14 +895,22 @@ private struct WalletStitch: Shape {
 private struct LeatherWalletSurface: View {
     @Environment(\.colorScheme) private var scheme
     private var dark: Bool { scheme == .dark }
+    private var rim: [Color] {
+        dark ? [Color(red: 0.44, green: 0.29, blue: 0.18), Color(red: 0.24, green: 0.14, blue: 0.09)]
+            : [Color(red: 0.71, green: 0.51, blue: 0.33), Color(red: 0.41, green: 0.26, blue: 0.17)]
+    }
+    private var face: [Color] {
+        dark ? [Color(red: 0.40, green: 0.26, blue: 0.17), Color(red: 0.26, green: 0.16, blue: 0.11)]
+            : [Color(red: 0.61, green: 0.38, blue: 0.24), Color(red: 0.45, green: 0.28, blue: 0.18)]
+    }
     var body: some View {
         ZStack {
             // Only the front welt and face belong here. The back is a scene sibling below all papers.
-            WalletPocketFace().fill(LinearGradient(colors: dark ? [Color(red: 0.49, green: 0.32, blue: 0.21), Color(red: 0.25, green: 0.14, blue: 0.08)] : [Color(red: 0.81, green: 0.62, blue: 0.43), Color(red: 0.49, green: 0.28, blue: 0.16)], startPoint: .top, endPoint: .bottom))
+            WalletPocketFace().fill(LinearGradient(colors: rim, startPoint: .top, endPoint: .bottom))
                 .overlay { WalletPocketFace().stroke(.white.opacity(0.16), lineWidth: 1) }
             WalletPocketFace().fill(Color(red: 0.18, green: 0.09, blue: 0.05)).padding(.horizontal, 6).padding(.top, 1).padding(.bottom, 6)
             WalletPocketFace()
-                .fill(LinearGradient(colors: dark ? [Color(red: 0.48, green: 0.31, blue: 0.20), Color(red: 0.34, green: 0.19, blue: 0.11)] : [Color(red: 0.78, green: 0.57, blue: 0.39), Color(red: 0.67, green: 0.43, blue: 0.27)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(LinearGradient(colors: face, startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay {
                     Canvas { context, size in
                         // Fixed, sparse grain: no image assets, randomness or moving texture.
@@ -909,7 +928,7 @@ private struct LeatherWalletSurface: View {
                 .overlay { WalletPocketFace().stroke(.white.opacity(0.14), lineWidth: 0.7).padding(1) }
                 .overlay {
                     WalletStitch().stroke(.black.opacity(0.22), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [2, 5]))
-                    WalletStitch().stroke(Color(red: 0.94, green: 0.76, blue: 0.55).opacity(dark ? 0.38 : 0.65), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 5]))
+                    WalletStitch().stroke(Color(red: 0.94, green: 0.76, blue: 0.55).opacity(dark ? 0.56 : 0.75), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 5]))
                         .offset(y: -0.5)
                 }
                 .padding(.horizontal, 4).padding(.bottom, 4)
@@ -927,7 +946,7 @@ private struct WalletBackPanel: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         RoundedRectangle(cornerRadius: 28)
-            .fill(LinearGradient(colors: scheme == .dark ? [Color(red: 0.35, green: 0.21, blue: 0.13), Color(red: 0.25, green: 0.14, blue: 0.08)] : [Color(red: 0.62, green: 0.40, blue: 0.25), Color(red: 0.49, green: 0.28, blue: 0.16)], startPoint: .top, endPoint: .bottom))
+            .fill(LinearGradient(colors: scheme == .dark ? [Color(red: 0.32, green: 0.19, blue: 0.12), Color(red: 0.21, green: 0.13, blue: 0.08)] : [Color(red: 0.58, green: 0.38, blue: 0.24), Color(red: 0.41, green: 0.26, blue: 0.17)], startPoint: .top, endPoint: .bottom))
             .overlay { RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.2), lineWidth: 0.8) }
             .overlay { RoundedRectangle(cornerRadius: 24).stroke(.black.opacity(0.22), lineWidth: 1).padding(4) }
     }
@@ -1001,13 +1020,14 @@ struct ReceiptPaperBackground: View {
 private struct ReceiptSwipePaper: View {
     let record: ReceiptRecord
     let identifier: String
+    let emphasized: Bool
     var open: () -> Void
     var perform: (ReceiptWalletAction) -> Void
     var onPresentationChanged: (Bool) -> Void
 
     var body: some View {
         Button(action: open) {
-            ReceiptPreviewSurface(record: record)
+            ReceiptPreviewSurface(record: record, emphasized: emphasized)
                 .contentShape(ReceiptPaperEdge())
         }
         .buttonStyle(.plain)
@@ -1027,8 +1047,9 @@ private struct ReceiptSwipePaper: View {
 
 private struct ReceiptPreviewSurface: View {
     let record: ReceiptRecord
+    let emphasized: Bool
     var body: some View {
-        ReceiptPreviewPaper(record: record).equatable()
+        ReceiptPreviewPaper(record: record, emphasized: emphasized).equatable()
             .frame(maxHeight: .infinity, alignment: .top)
             .background { ReceiptPaperBackground(walletPreview: true) }
             .receiptPaperStyle()
@@ -1038,56 +1059,66 @@ private struct ReceiptPreviewSurface: View {
 struct ReceiptPreviewPaper: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.record.id == rhs.record.id && lhs.record.current.id == rhs.record.current.id
-            && lhs.record.organization == rhs.record.organization
+            && lhs.record.organization == rhs.record.organization && lhs.emphasized == rhs.emphasized
     }
     let record: ReceiptRecord
+    let emphasized: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+
     private var fields: ReceiptFields { record.current.fields }
-    private var long: Bool { fields.items.count > 2 || fields.items.contains { ($0.description?.count ?? 0) > 40 } }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                Text(fields.merchant ?? "Merchant missing").font(.headline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                Spacer(minLength: 8)
-                if record.isStarred { Image(systemName: "star.fill").font(.caption) }
-                if ReceiptCompletion.isComplete(record) { ReceiptReviewedMark() }
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) { Text(ExactInput.dateText(fields.purchaseDate).nilIfEmpty ?? "Date missing").font(.footnote).receiptPaperSecondaryInk(); Spacer(); total }
-                VStack(alignment: .leading, spacing: 6) { Text(ExactInput.dateText(fields.purchaseDate).nilIfEmpty ?? "Date missing").font(.footnote).receiptPaperSecondaryInk(); total }
-            }
-            if !ReceiptCompletion.isComplete(record) { Label("Needs review", systemImage: "exclamationmark.circle").font(.caption) }
-            PaperRule().stroke(.primary.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1)
-            if !typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 9) {
-                ForEach(fields.items.prefix(long ? 6 : 3)) { item in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(item.paperName).lineLimit(1)
-                        Spacer(minLength: 10)
-                        Text(item.amount.map { ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale) } ?? "—").monospacedDigit()
-                    }.font(.system(.footnote, design: .monospaced))
-                }
-                if fields.items.isEmpty { Text("Purchases need review").font(.footnote) }
-            }
-            .frame(maxHeight: typeSize.isAccessibilitySize ? nil : (long ? 126 : 68), alignment: .top)
-            .clipped()
-            }
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            if !typeSize.isAccessibilitySize && !long { HStack {
-                Text("\(fields.items.count) \(fields.items.count == 1 ? "item" : "items")")
-                Spacer()
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-            }.font(.caption).receiptPaperSecondaryInk().padding(.bottom, 4) }
-        }
-        .fontDesign(.monospaced)
-        .accessibilityRepresentation { EmptyView() }
-        .foregroundStyle(.primary).padding(.horizontal, 22).padding(.top, 30).padding(.bottom, 14)
-        .frame(height: typeSize.isAccessibilitySize ? nil : 244, alignment: .top)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var merchant: some View {
+        Text(fields.merchant ?? "Merchant missing")
+            .font(emphasized ? .title3.weight(.semibold) : .subheadline.weight(.semibold))
+            .lineLimit(emphasized || typeSize.isAccessibilitySize ? 2 : 1)
     }
     private var total: some View {
         Text(fields.total.map { "\($0.currency.code) \(ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale))" } ?? "Total missing")
-            .font(.subheadline.weight(.semibold)).monospacedDigit()
+            .font(emphasized ? .subheadline.weight(.bold) : .footnote.weight(.semibold))
+            .monospacedDigit().lineLimit(1)
+    }
+    private var metadata: some View {
+        HStack(spacing: 7) {
+            Text(PurchasePresentation.date(fields.purchaseDate)).lineLimit(1)
+            if record.isStarred { Image(systemName: "star.fill") }
+            if !ReceiptCompletion.isComplete(record) {
+                Label("Needs review", systemImage: "exclamationmark.circle")
+            } else if emphasized {
+                ReceiptReviewedMark()
+            }
+        }.font(.caption).receiptPaperSecondaryInk()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: emphasized ? 8 : 5) {
+            if typeSize.isAccessibilitySize {
+                merchant
+                total
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    merchant.minimumScaleFactor(0.85)
+                    Spacer(minLength: 0)
+                    total.fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            metadata
+            if !typeSize.isAccessibilitySize && !fields.items.isEmpty {
+                PaperRule().stroke(.primary.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .frame(height: 1).padding(.vertical, emphasized ? 2 : 0)
+                ForEach(fields.items.prefix(2)) { item in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(item.paperName).lineLimit(1)
+                        Spacer(minLength: 12)
+                        Text(item.amount.map { ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale) } ?? "—")
+                    }.font(.footnote).receiptPaperSecondaryInk()
+                }
+            }
+        }
+        .fontDesign(.monospaced)
+        .accessibilityRepresentation { EmptyView() }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, emphasized ? 20 : 18)
+        .padding(.top, emphasized ? 25 : 14)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -1183,13 +1214,12 @@ private struct EmptyWalletArtwork: View {
                 .overlay { RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.08), lineWidth: 0.5) }
                 .frame(width: 164, height: 166).rotationEffect(.degrees(-6)).offset(x: -4, y: -18)
                 .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.1), radius: 16, x: 0, y: 9)
-            RoundedRectangle(cornerRadius: 23)
-                .fill(LinearGradient(colors: [Color(uiColor: .tertiarySystemGroupedBackground), Color(uiColor: .secondarySystemGroupedBackground)], startPoint: .top, endPoint: .bottom))
-                .overlay { RoundedRectangle(cornerRadius: 23).stroke(.primary.opacity(0.12), lineWidth: 0.5) }
-                .overlay(alignment: .top) { Capsule().fill(.primary.opacity(0.1)).frame(height: 1).padding(.horizontal, 18).padding(.top, 12) }
-                .overlay { Image(systemName: "wallet.bifold").font(.system(size: 23, weight: .light)).foregroundStyle(.primary.opacity(0.55)) }
+            LeatherWalletSurface()
                 .frame(width: 218, height: 87)
-                .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.1), radius: 18, x: 0, y: 10)
+                .overlay {
+                    Image(systemName: "wallet.bifold").font(.system(size: 23, weight: .light))
+                        .foregroundStyle(Color(red: 0.96, green: 0.87, blue: 0.75))
+                }
         }.accessibilityHidden(true)
     }
 }

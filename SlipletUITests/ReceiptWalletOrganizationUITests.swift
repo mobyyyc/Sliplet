@@ -33,6 +33,10 @@ import XCTest
         let launchReady = ProcessInfo.processInfo.systemUptime - launchStart
         let pocket = app.otherElements["walletPocket"]
         XCTAssertTrue(pocket.exists)
+        let recent = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["walletSection-latest", "walletSection-today"])).firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 12), "A cold launch should open at the newest purchases")
+        XCTAssertGreaterThan(recent.frame.minY, 100)
+        XCTAssertLessThan(recent.frame.minY, pocket.frame.minY, "The newest section must be visible above the leather pocket")
         let mountedBefore = papers(app).count
         XCTAssertGreaterThan(mountedBefore, 0)
         XCTAssertLessThanOrEqual(mountedBefore, 36)
