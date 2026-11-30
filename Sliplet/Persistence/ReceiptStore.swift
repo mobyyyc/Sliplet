@@ -5,7 +5,7 @@ import CryptoKit
 /// The app must close this store on backgrounding and open it again after protected data is available.
 actor ReceiptStore {
     static let schemaVersion: Int64 = 2
-    static let maximumAssetBytes = 32 * 1024 * 1024
+    static let maximumAssetBytes = ReceiptImage.maximumBytes
     static let maximumRecordBytes = 8 * 1024 * 1024
     let directory: URL
     private let database: ReceiptSQLiteDatabase
@@ -291,8 +291,16 @@ actor ReceiptStore {
         try database.integer("SELECT count(*) FROM metadata WHERE name = 'pending-import'") > 0
     }
 
+    private static let sharedImportContext = "Sliplet/accepted-shared-receipt/v1"
+
+    func hasAcceptedSharedImport(_ id: UUID) throws -> Bool {
+        guard let row = try database.run("SELECT value FROM metadata WHERE name = 'accepted-shared-receipt'").first,
+              case .blob(let payload) = row[0] else { return false }
+        return try cipher.open(payload, context: Self.sharedImportContext) == Data(id.uuidString.utf8)
+    }
+
     func writePendingImport(_ checkpoint: ReceiptImportCheckpoint, original: Data? = nil,
-                            permit: ReceiptOperationPermit? = nil) throws {
+                            sharedHandoff: Bool = false, permit: ReceiptOperationPermit? = nil) throws {
         let encoded = try JSONEncoder().encode(checkpoint)
         guard encoded.count <= Self.maximumRecordBytes else { throw ReceiptStoreError.sizeLimit }
         let sealed = try cipher.seal(encoded, context: Self.pendingImportContext)
@@ -306,6 +314,10 @@ actor ReceiptStore {
             let photo = try cipher.seal(original, context: Self.pendingImportPhotoContext + checkpoint.id.uuidString)
             try database.run("INSERT OR REPLACE INTO metadata VALUES ('pending-import-photo', ?)", [.blob(photo)])
             try database.run("INSERT OR REPLACE INTO metadata VALUES ('pending-import', ?)", [.blob(sealed)])
+            if sharedHandoff {
+                let marker = try cipher.seal(Data(checkpoint.id.uuidString.utf8), context: Self.sharedImportContext)
+                try database.run("INSERT OR REPLACE INTO metadata VALUES ('accepted-shared-receipt', ?)", [.blob(marker)])
+            }
         }
     }
 

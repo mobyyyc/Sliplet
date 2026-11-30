@@ -140,11 +140,14 @@ final class ReceiptWorkspace {
         }
     }
     private(set) var hasPendingImport = false
+    private(set) var sharedReceiptID: UUID?
+    var sharedReceiptError: String?
     private(set) var importCheckpointError: String?
     private struct ImportReplacement {
         let image: ReceiptImage
         let hash: Data
         let fromCamera: Bool
+        let sharedReceiptID: UUID?
     }
     private var importReplacement: ImportReplacement?
     var importReplacementReady: Bool { importReplacement != nil }
@@ -304,6 +307,7 @@ final class ReceiptWorkspace {
         resetSavedEdit()
         pendingImportID = nil; hasPendingImport = false; importCheckpointError = nil
         importReplacement = nil
+        sharedReceiptID = nil; sharedReceiptError = nil
         importPhotoHash = nil; acceptedDuplicatePhoto = false
         importCovers = []; importUsesAI = false; importAdjustment = ReceiptPhotoAdjustment()
         active = false; privacyCovered = true; sessionID = UUID(); aiUploadStarted = false; lastAIReadFailure = nil; retryCovers = nil
@@ -397,9 +401,59 @@ final class ReceiptWorkspace {
     func refreshCalendarGrouping() { refreshBrowsing() }
     func retryOpen() { suspend(); activate(protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable) }
     private func isCurrent(_ session: UUID) -> Bool { active && sessionID == session && !Task.isCancelled }
+    func refreshSharedReceipt() async {
+        guard active, !privacyCovered, flow == .wallet, let store else { return }
+        let session = sessionID
+        do {
+            let id = try await Task.detached { try SharedReceiptInbox().pendingID() }.value
+            guard isCurrent(session), !privacyCovered, flow == .wallet else { return }
+            if let id, try await store.hasAcceptedSharedImport(id) {
+                // The previous process may have stopped after committing the import.
+                await removeAcceptedShare(id)
+            } else if isCurrent(session), !privacyCovered, flow == .wallet {
+                sharedReceiptID = id
+            }
+        } catch {
+            if isCurrent(session), !privacyCovered, flow == .wallet { sharedReceiptID = nil }
+        }
+    }
+
+    func reviewSharedReceipt() {
+        guard flow == .wallet, let id = sharedReceiptID else { return }
+        startImport(chooseRecognition: true, replacingPendingImport: hasPendingImport, sharedReceiptID: id) {
+            try await Task.detached(priority: .userInitiated) { try SharedReceiptInbox().read(id) }.value
+        }
+    }
+
+    func discardSharedReceipt(_ id: UUID) async {
+        guard active, !privacyCovered, flow == .wallet, !saving, sharedReceiptID == id else { return }
+        let session = sessionID
+        saving = true
+        do {
+            try await Task.detached { try SharedReceiptInbox().remove(id) }.value
+            guard isCurrent(session) else { return }
+            sharedReceiptID = nil
+        } catch {
+            guard isCurrent(session) else { return }
+            sharedReceiptError = "Couldn’t discard this shared receipt. Try again."
+        }
+        if isCurrent(session) { saving = false }
+    }
+
+    private func removeAcceptedShare(_ id: UUID) async {
+        // Suppress the handoff even if cleanup fails. The encrypted acceptance marker lets us retry next time.
+        _ = try? await Task.detached { try SharedReceiptInbox().remove(id) }.value
+        if sharedReceiptID == id { sharedReceiptID = nil }
+    }
+
+    private func newImportCheckpoint(id: UUID, fromCamera: Bool) -> ReceiptImportCheckpoint {
+        ReceiptImportCheckpoint(id: id, fromCamera: fromCamera, adjustment: ReceiptPhotoAdjustment(),
+                                step: 0, useAI: false, covers: [], review: nil)
+    }
+
     func startImport(modelReader: (any ReceiptModelReader)? = nil, chooseRecognition: Bool = false,
                      fromCamera: Bool = false, replacingPendingImport: Bool = false,
-                     _ load: @escaping @Sendable () async throws -> Data) {
+                     sharedReceiptID: UUID? = nil, _ load: @escaping @Sendable () async throws -> Data) {
         guard active, !privacyCovered, availability == .ready, !saving, let store else { return }
         if replacingPendingImport {
             guard flow == .wallet, hasPendingImport, !importReplacementReady else { return }
@@ -410,7 +464,7 @@ final class ReceiptWorkspace {
         importCheckpointError = nil
         importUsesAI = false; importCovers = []
         flow = .loading; errorMessage = nil; notice = nil
-        let session = sessionID
+        let session = sessionID, lease = permit
         task = Task { [weak self] in
             do {
                 let data = try await load()
@@ -424,13 +478,23 @@ final class ReceiptWorkspace {
                 let (image, hash) = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
                 guard self.isCurrent(session), self.flow == .loading else { return }
                 if replacingPendingImport {
-                    self.importReplacement = ImportReplacement(image: image, hash: hash, fromCamera: fromCamera)
+                    self.importReplacement = ImportReplacement(image: image, hash: hash, fromCamera: fromCamera,
+                                                               sharedReceiptID: sharedReceiptID)
                     self.flow = .wallet
                     return
                 }
-                let id = UUID()
+                let id = sharedReceiptID ?? UUID()
+                if sharedReceiptID != nil {
+                    try await store.writePendingImport(self.newImportCheckpoint(id: id, fromCamera: fromCamera),
+                                                       original: image.bytes, sharedHandoff: true, permit: lease)
+                    await self.removeAcceptedShare(id)
+                    guard self.isCurrent(session), self.flow == .loading else { return }
+                    self.hasPendingImport = true
+                }
                 self.prepareImportPhoto(image, hash: hash, id: id, fromCamera: fromCamera)
-                self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id, step: 0), original: image.bytes)
+                if sharedReceiptID == nil {
+                    self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id, step: 0), original: image.bytes)
+                }
                 if let modelReader { self.readModelImage(using: modelReader) }
                 else if chooseRecognition { self.flow = .preparingUpload }
                 else { self.readImage() }
@@ -439,7 +503,12 @@ final class ReceiptWorkspace {
                 self.flow = .wallet
             } catch {
                 guard let self, self.isCurrent(session), self.flow == .loading else { return }
-                if replacingPendingImport {
+                if sharedReceiptID != nil {
+                    self.flow = .wallet
+                    self.sharedReceiptError = (error as? ImportFailure)?.message
+                        ?? (error as? SharedReceiptInbox.Failure)?.errorDescription
+                        ?? "Couldn’t open this shared receipt. You can try again or discard it."
+                } else if replacingPendingImport {
                     self.flow = .wallet
                     self.reportImportPickerFailure(replacingPendingImport: true)
                 } else {
@@ -468,14 +537,16 @@ final class ReceiptWorkspace {
         importReplacement = nil
         flow = .loading
         saving = true
-        let id = UUID(), session = sessionID, lease = permit, previous = checkpointWrite
-        let checkpoint = ReceiptImportCheckpoint(id: id, fromCamera: replacement.fromCamera,
-            adjustment: ReceiptPhotoAdjustment(), step: 0, useAI: false, covers: [], review: nil)
+        let id = replacement.sharedReceiptID ?? UUID()
+        let session = sessionID, lease = permit, previous = checkpointWrite
+        let checkpoint = newImportCheckpoint(id: id, fromCamera: replacement.fromCamera)
         task = Task { [weak self] in
             await previous?.value
             do {
                 // Commit the new photo and checkpoint together so any write failure leaves the old pair intact.
-                try await store.writePendingImport(checkpoint, original: replacement.image.bytes, permit: lease)
+                try await store.writePendingImport(checkpoint, original: replacement.image.bytes,
+                                                   sharedHandoff: replacement.sharedReceiptID != nil, permit: lease)
+                if replacement.sharedReceiptID != nil { await self?.removeAcceptedShare(id) }
                 guard let self, self.isCurrent(session) else { return }
                 self.prepareImportPhoto(replacement.image, hash: replacement.hash, id: id, fromCamera: replacement.fromCamera)
                 self.importCheckpointError = nil

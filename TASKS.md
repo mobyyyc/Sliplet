@@ -2,7 +2,7 @@
 
 ## Phase 22 · Import from the iOS share sheet
 
-P22-01 · The existing Photos and Files import baseline and share-sheet design are complete. P22-02 · Decide on a one-image prototype based on how often an already-open receipt needs to be saved for later. [Audit and next decision](docs/PHASE22_SHARE_IMPORT.md).
+P22-01 · The existing Photos and Files import baseline is complete. P22-02 · The one-image share-sheet prototype passed native Simulator tests from Photos and Files and a signed iPhone build. P22-03 · Check the workflow during everyday use once the owner requests a device update. [Audit, prototype, and next decision](docs/PHASE22_SHARE_IMPORT.md).
 
 ## Phase 21 · Purchase follow-up
 

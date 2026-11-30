@@ -4,4 +4,5 @@
     <!-- Simulator-only identity for local ad-hoc signing. Device identity comes from provisioning. -->
     <key>application-identifier</key><string>com.mobyyyc.RcpLens</string>
     <key>keychain-access-groups</key><array><string>com.mobyyyc.RcpLens</string></array>
+    <key>com.apple.security.application-groups</key><array><string>group.com.mobyyyc.RcpLens</string></array>
 </dict></plist>

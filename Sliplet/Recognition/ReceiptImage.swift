@@ -9,8 +9,28 @@ struct ReceiptImage: Sendable {
     let pixelWidth: Int
     let pixelHeight: Int
 
+    static let maximumBytes = 32 * 1024 * 1024
+
+    static func validateForHandoff(_ bytes: Data) throws {
+        let metadata = try imageMetadata(bytes)
+        guard CGImageSourceGetStatusAtIndex(metadata.source, 0) == .statusComplete else {
+            throw ImportFailure.unsupportedImage
+        }
+    }
+
     static func decode(_ bytes: Data) throws -> ReceiptImage {
-        guard !bytes.isEmpty, bytes.count <= ReceiptStore.maximumAssetBytes else { throw ImportFailure.tooLarge }
+        let metadata = try imageMetadata(bytes)
+        guard CGImageSourceCreateImageAtIndex(metadata.source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) != nil else {
+            throw ImportFailure.unsupportedImage
+        }
+        return ReceiptImage(bytes: bytes, mediaType: metadata.mime, orientation: metadata.orientation,
+                            pixelWidth: metadata.width, pixelHeight: metadata.height)
+    }
+
+    private static func imageMetadata(_ bytes: Data) throws -> (
+        source: CGImageSource, mime: String, orientation: CGImagePropertyOrientation, width: Int, height: Int
+    ) {
+        guard !bytes.isEmpty, bytes.count <= maximumBytes else { throw ImportFailure.tooLarge }
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil), CGImageSourceGetCount(source) == 1,
               let identifier = CGImageSourceGetType(source) as String?,
               let type = UTType(identifier), let mime = type.preferredMIMEType,
@@ -18,12 +38,11 @@ struct ReceiptImage: Sendable {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0,
-              width <= 60_000, height <= 60_000, Int64(width) * Int64(height) <= 120_000_000,
-              CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) != nil else {
+              width <= 60_000, height <= 60_000, Int64(width) * Int64(height) <= 120_000_000 else {
             throw ImportFailure.unsupportedImage
         }
         let orientation = CGImagePropertyOrientation(rawValue: (properties[kCGImagePropertyOrientation] as? UInt32) ?? 1) ?? .up
-        return ReceiptImage(bytes: bytes, mediaType: mime, orientation: orientation, pixelWidth: width, pixelHeight: height)
+        return (source, mime, orientation, width, height)
     }
 }
 

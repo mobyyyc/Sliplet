@@ -6,6 +6,13 @@
 	objectVersion = 71;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		C00000000000000000000010 /* SlipletShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C00000000000000000000008 /* SlipletShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C00000000000000000000011 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000001 /* ShareViewController.swift */; };
+		C00000000000000000000012 /* SharedReceiptInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000003 /* SharedReceiptInbox.swift */; };
+		C00000000000000000000013 /* ReceiptImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000004 /* ReceiptImage.swift */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		A00000000000000000000017 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -14,12 +21,35 @@
 			remoteGlobalIDString = A00000000000000000000002;
 			remoteInfo = Sliplet;
 		};
+		C00000000000000000000017 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C00000000000000000000002;
+			remoteInfo = SlipletShare;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C00000000000000000000018 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (C00000000000000000000010 /* SlipletShare.appex in Embed App Extensions */, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A00000000000000000000008 /* Sliplet.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sliplet.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000009 /* SlipletTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SlipletTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000009 /* SlipletUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SlipletUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C00000000000000000000001 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtension/ShareViewController.swift; sourceTree = SOURCE_ROOT; };
+		C00000000000000000000003 /* SharedReceiptInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sliplet/Persistence/SharedReceiptInbox.swift; sourceTree = SOURCE_ROOT; };
+		C00000000000000000000004 /* ReceiptImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sliplet/Recognition/ReceiptImage.swift; sourceTree = SOURCE_ROOT; };
+		C00000000000000000000008 /* SlipletShare.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = SlipletShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -59,6 +89,7 @@
 				A00000000000000000000006 /* Sliplet */,
 				A00000000000000000000007 /* SlipletTests */,
 				B00000000000000000000007 /* SlipletUITests */,
+				C00000000000000000000006 /* Share Extension */,
 				A00000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -69,8 +100,15 @@
 				A00000000000000000000008 /* Sliplet.app */,
 				A00000000000000000000009 /* SlipletTests.xctest */,
 				B00000000000000000000009 /* SlipletUITests.xctest */,
+				C00000000000000000000008 /* SlipletShare.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000006 /* Share Extension */ = {
+			isa = PBXGroup;
+			children = (C00000000000000000000001 /* ShareViewController.swift */, C00000000000000000000003 /* SharedReceiptInbox.swift */, C00000000000000000000004 /* ReceiptImage.swift */, );
+			name = "Share Extension";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -83,10 +121,12 @@
 				A00000000000000000000010 /* Sources */,
 				A00000000000000000000011 /* Frameworks */,
 				A00000000000000000000012 /* Resources */,
+				C00000000000000000000018 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C00000000000000000000016 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A00000000000000000000006 /* Sliplet */,
@@ -138,6 +178,17 @@
 			productReference = B00000000000000000000009 /* SlipletUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		C00000000000000000000002 /* SlipletShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C00000000000000000000021 /* Build configuration list for PBXNativeTarget "SlipletShare" */;
+			buildPhases = (C00000000000000000000014 /* Sources */, );
+			buildRules = ();
+			dependencies = ();
+			name = SlipletShare;
+			productName = SlipletShare;
+			productReference = C00000000000000000000008 /* SlipletShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -171,6 +222,7 @@
 			targets = (
 				A00000000000000000000002 /* Sliplet */,
 				A00000000000000000000003 /* SlipletTests */,
+				C00000000000000000000002 /* SlipletShare */,
 				B00000000000000000000002 /* SlipletUITests */,
 			);
 		};
@@ -222,6 +274,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C00000000000000000000014 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (C00000000000000000000011 /* ShareViewController.swift in Sources */, C00000000000000000000012 /* SharedReceiptInbox.swift in Sources */, C00000000000000000000013 /* ReceiptImage.swift in Sources */, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -229,6 +287,11 @@
 			isa = PBXTargetDependency;
 			target = A00000000000000000000002 /* Sliplet */;
 			targetProxy = A00000000000000000000017 /* PBXContainerItemProxy */;
+		};
+		C00000000000000000000016 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C00000000000000000000002 /* SlipletShare */;
+			targetProxy = C00000000000000000000017 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -323,6 +386,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Configuration/ShareImport.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Configuration/Simulator.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 4;
@@ -349,6 +413,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Configuration/ShareImport.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Configuration/Simulator.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 4;
@@ -425,6 +490,50 @@
 			};
 			name = Release;
 		};
+		C00000000000000000000032 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Configuration/ShareImport.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				DEVELOPMENT_TEAM = BXLSLLMSM9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Configuration/ShareExtension-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mobyyyc.RcpLens.Share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C00000000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Configuration/ShareImport.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				DEVELOPMENT_TEAM = BXLSLLMSM9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Configuration/ShareExtension-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mobyyyc.RcpLens.Share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -461,6 +570,12 @@
 				B00000000000000000000034 /* Debug */,
 				B00000000000000000000035 /* Release */,
 			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C00000000000000000000021 /* Build configuration list for PBXNativeTarget "SlipletShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (C00000000000000000000032 /* Debug */, C00000000000000000000033 /* Release */, );
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};

@@ -18,6 +18,7 @@ struct ReceiptHome: View {
     @State private var discardPending = false
     @State private var selectingReplacement = false
     @State private var confirmReplacement = false
+    @State private var discardSharedReceipt: UUID?
     @State private var duplicateSave: DuplicateSave?
     private struct DuplicateSave {
         let match: ReceiptImportMatch
@@ -76,6 +77,11 @@ struct ReceiptHome: View {
               !workspace.searchFiltersExpanded, !showingSavedDrafts, presentedPurchaseOverview == nil,
               !camera, !photos, !files, !delete, !importChoices else { return nil }
         return returnReminderRoute.pending
+    }
+
+    private var canCheckSharedReceipts: Bool {
+        scenePhase == .active && workspace.active && !workspace.privacyCovered &&
+        workspace.availability == .ready && workspace.flow == .wallet && !workspace.searching
     }
 
     var body: some View {
@@ -219,6 +225,31 @@ struct ReceiptHome: View {
         )) {
             Button("OK", role: .cancel) { workspace.savedDraftOpenError = nil }
         } message: { Text(workspace.savedDraftOpenError ?? "") }
+        .alert("Discard shared receipt?", isPresented: Binding(
+            get: { discardSharedReceipt != nil && !workspace.privacyCovered },
+            set: { if !$0 { discardSharedReceipt = nil } }
+        )) {
+            Button("Discard", role: .destructive) {
+                guard let id = discardSharedReceipt else { return }
+                discardSharedReceipt = nil
+                Task { await workspace.discardSharedReceipt(id) }
+            }.accessibilityIdentifier("discardSharedReceiptConfirm")
+            Button("Cancel", role: .cancel) { discardSharedReceipt = nil }
+        } message: {
+            Text("You can share the image again from Photos or Files.")
+        }
+        .alert("Shared receipt", isPresented: Binding(
+            get: { workspace.sharedReceiptError != nil && !workspace.privacyCovered },
+            set: { if !$0 { workspace.sharedReceiptError = nil } }
+        )) {
+            Button("OK", role: .cancel) { workspace.sharedReceiptError = nil }
+        } message: {
+            Text(workspace.sharedReceiptError ?? "")
+        }
+        .task(id: canCheckSharedReceipts) {
+            guard canCheckSharedReceipts else { return }
+            await workspace.refreshSharedReceipt()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             workspace.refreshCalendarGrouping()
         }
@@ -520,40 +551,67 @@ struct ReceiptHome: View {
         .frame(minHeight: 48)
     }
 
+    private func sharedReceiptAction(_ id: UUID) -> some View {
+        HStack(spacing: 12) {
+            Button(action: workspace.reviewSharedReceipt) {
+                if typeSize.isAccessibilitySize {
+                    Text("Review shared receipt").multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Label("Review shared receipt", systemImage: "tray.and.arrow.down")
+                }
+            }
+            .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("reviewSharedReceipt")
+            Menu {
+                Button("Discard shared receipt", systemImage: "trash", role: .destructive) { discardSharedReceipt = id }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .buttonStyle(ReceiptSecondaryStyle(circular: true))
+            .accessibilityLabel("Shared receipt options")
+            .accessibilityIdentifier("sharedReceiptOptions")
+        }
+    }
+
     @ViewBuilder private func bottomActions(for screenFlow: ReceiptWorkspace.Flow) -> some View {
         switch screenFlow {
         case .wallet:
-            if workspace.hasPendingImport {
-                VStack(spacing: 8) {
-                    if let message = workspace.importCheckpointError {
-                        Text(message).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 12) {
-                        Button(action: workspace.resumePendingImport) {
-                            if typeSize.isAccessibilitySize {
-                                Text("Continue import")
-                                    .multilineTextAlignment(.center)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            } else {
-                                Label("Continue import", systemImage: "doc.viewfinder")
-                            }
-                        }
-                        .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("resumePendingImport")
-                        pendingImportOptions
-                    }
-                }.frame(maxWidth: .infinity)
-            } else {
-                HStack {
-                    Spacer()
-                    anchoredImportChoices {
-                        Button { selectingReplacement = false; importChoices = true } label: {
-                            Image(systemName: "plus").font(.title.weight(.bold))
-                        }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
-                            .accessibilityLabel("Import receipt").accessibilityIdentifier("import")
-                    }
-                    Spacer()
+            VStack(spacing: 8) {
+                if !workspace.searching, let id = workspace.sharedReceiptID {
+                    sharedReceiptAction(id)
                 }
-            }
+                if workspace.hasPendingImport {
+                    VStack(spacing: 8) {
+                        if let message = workspace.importCheckpointError {
+                            Text(message).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 12) {
+                            Button(action: workspace.resumePendingImport) {
+                                if typeSize.isAccessibilitySize {
+                                    Text("Continue import")
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    Label("Continue import", systemImage: "doc.viewfinder")
+                                }
+                            }
+                            .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("resumePendingImport")
+                            pendingImportOptions
+                        }
+                    }.frame(maxWidth: .infinity)
+                } else {
+                    HStack {
+                        Spacer()
+                        anchoredImportChoices {
+                            Button { selectingReplacement = false; importChoices = true } label: {
+                                Image(systemName: "plus").font(.title.weight(.bold))
+                            }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
+                                .accessibilityLabel("Import receipt").accessibilityIdentifier("import")
+                        }
+                        Spacer()
+                    }
+                }
+            }.frame(maxWidth: .infinity)
         case .detail:
             if typeSize.isAccessibilitySize {
                 VStack(spacing: 12) {
