@@ -105,6 +105,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     @ObservationIgnored private var ended = false
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var decoding: Task<Void, Never>?
+    @ObservationIgnored private var captureStarted: ReceiptImportTiming.Start = nil
     var fixture: String? {
         #if DEBUG
         if SyntheticNativePreview.enabled {
@@ -156,6 +157,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     }
     func capture() {
         guard state == .live, !ended else { return }
+        captureStarted = ReceiptImportTiming.begin()
         state = .capturing
         #if DEBUG
         if fixture != nil {
@@ -172,6 +174,9 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         driver.capture(angle: connection.videoRotationAngle)
     }
     private func checkPhoto(_ data: Data) {
+        ReceiptImportTiming.end(.cameraCapture, since: captureStarted)
+        captureStarted = nil
+        let previewStarted = ReceiptImportTiming.begin()
         driver.stop()
         decoding?.cancel()
         decoding = Task { [weak self] in
@@ -191,6 +196,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
             guard let self, !self.ended, !Task.isCancelled else { return }
             guard let image else { self.state = .failed("The photo couldn’t be opened. Please retake it."); return }
             self.bytes = data; self.preview = UIImage(cgImage: image); self.state = .review
+            ReceiptImportTiming.end(.cameraPreviewDecode, since: previewStarted)
         }
     }
     func retake() { bytes = nil; preview = nil; prepare() }

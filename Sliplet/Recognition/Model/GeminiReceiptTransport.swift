@@ -49,9 +49,12 @@ Before returning, check the whole photo for missed items, repeated occurrences, 
     }
     func read(upload: ReceiptUploadImage, key: String, model: ReceiptAIModel) async throws -> Data {
         try Task.checkCancellation()
+        let requestStarted = ReceiptImportTiming.begin()
         let request = try Self.request(upload: upload, key: key, model: model)
         let session = makeSession(); defer { session.invalidateAndCancel() }
+        ReceiptImportTiming.end(.aiRequest, since: requestStarted)
         do {
+            let responseStarted = ReceiptImportTiming.begin()
             let (stream, response) = try await session.bytes(for: request, delegate: ReceiptAIRedirectBlocker())
             guard let response = response as? HTTPURLResponse else { throw ReceiptAIError.invalidResponse }
             var data = Data()
@@ -61,7 +64,10 @@ Before returning, check the whole photo for missed items, repeated occurrences, 
                 data.append(byte)
             }
             guard response.statusCode == 200 else { throw GeminiConnectionTest.error(status: response.statusCode, data: data) }
+            ReceiptImportTiming.end(.aiResponse, since: responseStarted)
+            let validationStarted = ReceiptImportTiming.begin()
             _ = try ReceiptModelAdapter.candidate(from: data)
+            ReceiptImportTiming.end(.aiValidate, since: validationStarted)
             return data
         } catch is CancellationError { throw CancellationError() }
         catch let error as ReceiptAIError { throw error }

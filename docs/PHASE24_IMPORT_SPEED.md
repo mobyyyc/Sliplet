@@ -36,8 +36,28 @@ The same three journeys were repeated in Simulator with fictional input and a lo
 
 ## P24-03 · Profile the waits
 
-Time the handoff or shutter to a usable photo preview, the read action to the review screen, and Finish to a usable saved receipt. Use repeat runs with the same fictional input and record local Vision, simulated AI latency and live provider latency separately when available. Instrument elapsed time and stage only. Select the largest reproducible, app-controlled wait for the next speed change.
+The profiling run uses the P24-02 routes on the iPhone 15 Pro Simulator (iOS 27.0). Each route has three successful samples with the same fictional input per route. One Photos attempt stopped before sharing when the test opened an already selected photo and hid its toolbar. The replacement run checks whether the toolbar is already visible. The native Photos share uses the real extension. Apple Vision runs locally. The AI transport uses an in-process mock with an added 800 ms response wait. No cloud request was made.
+
+The opt-in Debug launch argument `--measure-receipt-import` emits fixed stage names and elapsed milliseconds under the local `ReceiptImportTiming` log category. The app records no image, receipt text, receipt identifier, credential, or network data. UI measurements run from a tap to an enabled control and include XCTest overhead. The app's stage measurements use a monotonic clock and end when the workflow state is ready, so they have a different boundary from the UI observations.
+
+| Median per route | Camera · on device | Camera · AI | Photos share · AI |
+| --- | ---: | ---: | ---: |
+| Recorded app stages through photo preparation | 626 ms | 626 ms | 110 ms |
+| Read to review state | 535 ms | 886 ms | 859 ms |
+| Save to detail state | 27 ms | 26 ms | 48 ms |
+| Save through wallet refresh, when detail actions are enabled | 160 ms | 153 ms | 166 ms |
+| XCTest tap to enabled photo controls | 1.87 s | 1.86 s | 1.46 s |
+| XCTest read to enabled review controls | 1.46 s | 1.45 s | 1.45 s |
+| XCTest save to enabled detail controls | 1.48 s | 1.48 s | 1.45 s |
+
+The Photos interval starts when the user opens the queued image in Sliplet. Opening the share extension itself had a separate XCTest median of 2.77 s, including system presentation and automation. The app-stage row sums the recorded stages for each run and leaves out the gaps between those stages.
+
+Across six camera runs, the dismissal before Sliplet starts the import took 541–544 ms. The camera-side image decode took 6–10 ms, import validation took 38–81 ms, and preparation for Check photo took 26–66 ms. The camera model decodes a thumbnail before dismissing, but the screen only shows “Opening photo.” Check photo then creates a second thumbnail. The camera fixture does not exercise real shutter hardware or a full-resolution photo.
+
+The on-device Vision job itself had a 515 ms median. The six simulated AI response stages took 813–880 ms, including the injected wait and URLSession overhead. The remaining time from Send to review after subtracting the response stage was 10–23 ms. Upload preview preparation was measured before Send, with medians of 11 ms for the camera fixture and 62 ms for the Photos fixture. Live Gemini latency and physical iPhone timings remain unmeasured. The unsigned iPhone Release build passed, and the profiling launch argument is absent from the Release binary.
+
+Prioritize the camera-to-Check-photo transition, which contributes roughly 0.54 s on both camera routes. Start preparation during the existing camera dismissal and reuse a single correctly oriented preview where possible. Preserve the original bytes and their validation, retain the native transition, and leave the recognition model and upload consent rules intact. Measure the same handoff again before deciding how much time the change saves.
 
 ## P24-04 · Verify the shorter workflow
 
-Repeat both original journeys on the iPhone and with the native Photos share sheet. Cover an interrupted import, a queued share while locked, a duplicate photo, and the AI failure path. Compare tap counts and stage timings against P24-01. Verify that each save creates only one receipt and keeps its original attached.
+Improve the camera-to-Check-photo transition and repeat the same camera measurements against P24-03. Repeat both original journeys on the iPhone and with the native Photos share sheet. Cover an interrupted import, a queued share while locked, a duplicate photo, and the AI failure path. Confirm the shorter tap counts from P24-02 and verify that each save creates only one receipt and keeps its original attached.

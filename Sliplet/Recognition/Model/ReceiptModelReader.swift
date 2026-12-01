@@ -272,7 +272,10 @@ struct GeminiReceiptReader: ReceiptModelReader {
         try Task.checkCancellation()
         let bytes = try await response(image)
         try Task.checkCancellation()
-        return try ReceiptModelAdapter.decode(bytes, provider: provider, model: model)
+        let started = ReceiptImportTiming.begin()
+        let reading = try ReceiptModelAdapter.decode(bytes, provider: provider, model: model)
+        ReceiptImportTiming.end(.aiDecode, since: started)
+        return reading
     }
 }
 

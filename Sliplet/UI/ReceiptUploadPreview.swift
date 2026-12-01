@@ -376,6 +376,7 @@ struct ReceiptUploadPreview: View {
     private func cancelPreparation() { task?.cancel(); task = nil; generation = UUID(); preparing = false }
     private func loadPhoto() {
         guard let original = workspace.image else { return }
+        let started = ReceiptImportTiming.begin()
         cancelPreparation(); preparing = true; prepared = nil; preparedPhoto = nil
         let adjustment = workspace.importAdjustment
         let token = generation
@@ -393,6 +394,7 @@ struct ReceiptUploadPreview: View {
                 let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
                 guard !Task.isCancelled, generation == token, !workspace.privacyCovered else { return }
                 photo = result.0; prepared = result.1; preparedPhoto = result.2; preparing = false
+                ReceiptImportTiming.end(.photoPrepare, since: started)
             } catch { if !Task.isCancelled && generation == token { preparing = false; failure = "Couldn’t prepare this photo. Try resetting it." } }
         }
     }
@@ -429,6 +431,7 @@ struct ReceiptUploadPreview: View {
 
     private func prepareUpload() {
         guard !preparing, let prepared else { return }
+        let started = ReceiptImportTiming.begin()
         cancelPreparation(); preparing = true
         let covers = redactions, token = generation
         task = Task {
@@ -442,6 +445,7 @@ struct ReceiptUploadPreview: View {
                 guard let preview = UIImage(data: result.bytes) else { throw ImportFailure.unsupportedImage }
                 upload = result; self.preview = preview; preparing = false
                 workspace.navigateImport(to: .upload)
+                ReceiptImportTiming.end(.uploadPrepare, since: started)
             } catch {
                 if !Task.isCancelled && generation == token {
                     preparing = false

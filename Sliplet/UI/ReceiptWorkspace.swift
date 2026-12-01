@@ -463,18 +463,22 @@ final class ReceiptWorkspace {
         importCheckpointError = nil
         flow = .loading; errorMessage = nil; notice = nil
         let session = sessionID, lease = permit
+        let importStarted = ReceiptImportTiming.begin()
         task = Task { [weak self] in
             do {
                 let data = try await load()
                 try Task.checkCancellation()
                 guard let self, self.isCurrent(session), self.flow == .loading else { return }
+                ReceiptImportTiming.end(.importInput, since: importStarted)
                 // Image validation is performed off the UI thread, preserving encoded bytes.
+                let validationStarted = ReceiptImportTiming.begin()
                 let decode = Task.detached(priority: .userInitiated) {
                     let image = try ReceiptImage.decode(data)
                     return (image, Data(SHA256.hash(data: data)))
                 }
                 let (image, hash) = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
                 guard self.isCurrent(session), self.flow == .loading else { return }
+                ReceiptImportTiming.end(.importValidate, since: validationStarted)
                 if replacingPendingImport {
                     self.importReplacement = ImportReplacement(image: image, hash: hash, fromCamera: fromCamera,
                                                                sharedReceiptID: sharedReceiptID)
@@ -483,18 +487,23 @@ final class ReceiptWorkspace {
                 }
                 let id = sharedReceiptID ?? UUID()
                 if sharedReceiptID != nil {
+                    let shareStarted = ReceiptImportTiming.begin()
                     try await store.writePendingImport(self.newImportCheckpoint(id: id, fromCamera: fromCamera),
                                                        original: image.bytes, sharedHandoff: true, permit: lease)
                     await self.removeAcceptedShare(id)
                     guard self.isCurrent(session), self.flow == .loading else { return }
                     self.hasPendingImport = true
+                    ReceiptImportTiming.end(.shareAccept, since: shareStarted)
                 }
                 self.prepareImportPhoto(image, hash: hash, id: id, fromCamera: fromCamera)
                 if sharedReceiptID == nil {
                     self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id), original: image.bytes)
                 }
                 if let modelReader { self.readModelImage(using: modelReader) }
-                else if chooseRecognition { self.flow = .preparingUpload }
+                else if chooseRecognition {
+                    self.flow = .preparingUpload
+                    ReceiptImportTiming.end(.importToPhoto, since: importStarted)
+                }
                 else { self.readImage() }
             } catch is CancellationError {
                 guard let self, self.isCurrent(session), self.flow == .loading else { return }
@@ -729,6 +738,7 @@ final class ReceiptWorkspace {
     /// No in-flight response may overwrite edits, a new import, or a locked session.
     private func readModelImage(using reader: any ReceiptModelReader, credentialID: UUID? = nil, model: ReceiptAIModel? = nil) {
         guard let image, active, !saving, selected == nil else { return }
+        let readStarted = ReceiptImportTiming.begin()
         task?.cancel(); worker?.cancel(); recognition?.cancel(); recognition = nil
         draft = ReceiptReviewDraft(); extraction = nil; sourceVisible = false
         flow = .reading; errorMessage = nil; lastAIReadFailure = nil
@@ -745,6 +755,7 @@ final class ReceiptWorkspace {
                     self.flow = .failed; return
                 }
                 self.retryCovers = nil; self.extraction = reading.extraction; self.draft = reading.draft; self.flow = .review; self.checkpointImport()
+                ReceiptImportTiming.end(.aiReview, since: readStarted)
             } catch is CancellationError {
                 // A transport can cancel independently of the user/task. Never leave
                 // the active import spinning, and never touch a newer/locked session.
@@ -775,6 +786,7 @@ final class ReceiptWorkspace {
     }
     func readImage() {
         guard let image, active, !saving else { return }
+        let readStarted = ReceiptImportTiming.begin()
         aiUploadStarted = false; lastAIReadFailure = nil; retryCovers = nil
         importCovers = []; importStep = .photo
         checkpointImport()
@@ -787,8 +799,12 @@ final class ReceiptWorkspace {
         let adjustment = importAdjustment
         let work = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
+            let imageStarted = ReceiptImportTiming.begin()
             let prepared = try adjustment.prepare(image)
+            ReceiptImportTiming.end(.localImage, since: imageStarted)
+            let visionStarted = ReceiptImportTiming.begin()
             let result = try job.run(prepared, adaptive: adaptive)
+            ReceiptImportTiming.end(.localVision, since: visionStarted)
             try Task.checkCancellation()
             return try adjustment.sourceEvidence(ReceiptParser.extraction(result))
         }
@@ -801,7 +817,10 @@ final class ReceiptWorkspace {
                 self.draft = ReceiptReviewDraft(parsed: try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput), useDefaultCurrency: true)
                 self.worker = nil; self.recognition = nil
                 if extraction.rawOCR.isEmpty { self.flow = .failed; self.errorMessage = ImportFailure.noText.message }
-                else { self.flow = .review; self.checkpointImport() }
+                else {
+                    self.flow = .review; self.checkpointImport()
+                    ReceiptImportTiming.end(.localReview, since: readStarted)
+                }
             } catch is CancellationError { }
             catch {
                 guard let self, self.isCurrent(session), self.recognition === job else { return }
@@ -1098,6 +1117,7 @@ final class ReceiptWorkspace {
             return
         }
         guard let store else { return }
+        let saveStarted = selected == nil ? ReceiptImportTiming.begin() : nil
         let fields = draft.fields
         let review: ReceiptRevision.Review = asDraft ? .draft : .finished
         let session = sessionID, lease = permit, old = selected
@@ -1118,6 +1138,8 @@ final class ReceiptWorkspace {
                 await previous?.value
                 await previousEdit?.value
                 try lease.check()
+                ReceiptImportTiming.end(.saveCheckpoint, since: saveStarted)
+                let commitStarted = old == nil ? ReceiptImportTiming.begin() : nil
                 let saved: ReceiptRecord
                 if let old {
                     saved = try await store.revise(id: old.id, expectedRevision: old.current.id, fields: fields, review: review, reviewInput: encodedInput, permit: lease, resolvingEdit: resolvingEdit)
@@ -1127,6 +1149,7 @@ final class ReceiptWorkspace {
                 }
                 try lease.check()
                 guard let self, self.isCurrent(session) else { return }
+                ReceiptImportTiming.end(.saveCommit, since: commitStarted)
                 // Reflect the committed identity before refreshing. A failed list must not allow duplicate creation on retry.
                 if inputFromDetail { self.detailLine = nil }
                 if old == nil, importID != nil {
@@ -1147,11 +1170,14 @@ final class ReceiptWorkspace {
                         self.searchReturnID = rowID
                     }
                 }
+                ReceiptImportTiming.end(.saveToDetail, since: saveStarted)
+                let refreshStarted = old == nil ? ReceiptImportTiming.begin() : nil
                 let records = try await self.refreshedList(store)
                 guard self.isCurrent(session) else { return }
                 self.receipts = records
                 self.saving = false; self.flow = .detail
                 self.notice = asDraft ? "Draft saved. It still needs review." : nil
+                ReceiptImportTiming.end(.saveWalletRefresh, since: refreshStarted)
             } catch is CancellationError { }
             catch {
                 guard let self, self.isCurrent(session) else { return }

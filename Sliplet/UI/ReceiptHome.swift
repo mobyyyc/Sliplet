@@ -12,6 +12,7 @@ struct ReceiptHome: View {
     @State private var photos = false
     @State private var camera = false
     @State private var cameraResult: ReceiptCameraResult?
+    @State private var cameraDismissalStarted: ReceiptImportTiming.Start = nil
     @State private var files = false
     @State private var discard = false
     @State private var discardStaleEdit = false
@@ -92,9 +93,11 @@ struct ReceiptHome: View {
         }
         .fullScreenCover(isPresented: $camera, onDismiss: {
             let result = cameraResult; cameraResult = nil
+            let dismissal = cameraDismissalStarted; cameraDismissalStarted = nil
             guard session == workspace.sessionID, workspace.active else { return }
             switch result {
             case .photo(let bytes):
+                ReceiptImportTiming.end(.cameraDismissal, since: dismissal)
                 let replacing = selectingReplacement
                 selectingReplacement = false
                 workspace.startImport(chooseRecognition: true, fromCamera: true, replacingPendingImport: replacing) { bytes }
@@ -102,7 +105,11 @@ struct ReceiptHome: View {
             default: selectingReplacement = false
             }
         }) {
-            ReceiptCameraView { result in cameraResult = result; camera = false }
+            ReceiptCameraView { result in
+                if case .photo = result { cameraDismissalStarted = ReceiptImportTiming.begin() }
+                cameraResult = result
+                camera = false
+            }
         }
         .sheet(isPresented: $photos) {
             ReceiptPhotoPicker { loader in
