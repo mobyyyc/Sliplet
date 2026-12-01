@@ -10,9 +10,9 @@ struct ReceiptWalletLayout {
         var count: Int { indices.count }
     }
     static let pitch: CGFloat = 136
-    static let monthGap: CGFloat = 96
+    static let monthGap: CGFloat = 120
     static let paperHeight: CGFloat = 190
-    static let headingHeight: CGFloat = 40
+    static let headingHeight: CGFloat = 44
     let receiptIDs: [UUID]
     let offsets: [CGFloat]
     let sections: [Section]
@@ -75,36 +75,36 @@ struct ReceiptWalletLayout {
 /// Tracks which section heading has crossed the wallet's reading line.
 struct ReceiptWalletSectionCursor: Equatable {
     private var revision: UUID?
-    private var currentIndex: Int?
+    private var passedCount: Int?
+    private var lastBoundary: Int?
 
     mutating func update(in layout: ReceiptWalletLayout, readingY: CGFloat, userScrolling: Bool,
                          headingY: (ReceiptWalletLayout.Section) -> CGFloat) -> Bool {
-        let previous = revision == layout.revision ? currentIndex : nil
+        let previous = revision == layout.revision ? passedCount : nil
         revision = layout.revision
-        guard !layout.sections.isEmpty else {
-            currentIndex = nil
-            return false
-        }
-        var threshold = readingY
-        if userScrolling, let previous {
-            // Commit only after the heading clears a narrow band around the reading line.
-            let band: CGFloat = 10
-            if previous > 0, headingY(layout.sections[previous]) > readingY + band {
-                threshold += band
-            } else if previous + 1 < layout.sections.count,
-                      headingY(layout.sections[previous + 1]) <= readingY - band {
-                threshold -= band
-            } else { return false }
-        }
+
         var low = 0, high = layout.sections.count
         while low < high {
             let middle = (low + high) / 2
-            if headingY(layout.sections[middle]) <= threshold { low = middle + 1 }
+            if headingY(layout.sections[middle]) <= readingY { low = middle + 1 }
             else { high = middle }
         }
-        let next = max(0, low - 1)
-        currentIndex = next
-        return userScrolling && previous.map { $0 != next } == true
+        passedCount = low
+        guard userScrolling, let previous else {
+            lastBoundary = nil
+            return false
+        }
+
+        // Fire on the crossing itself and re-arm after the heading leaves the band.
+        // The band suppresses jitter without pushing the first tick past the reading line.
+        if let lastBoundary, abs(headingY(layout.sections[lastBoundary]) - readingY) >= 12 {
+            self.lastBoundary = nil
+        }
+        guard previous != low else { return false }
+        let boundary = low > previous ? low - 1 : low
+        guard boundary != lastBoundary else { return false }
+        lastBoundary = boundary
+        return true
     }
 }
 
@@ -116,7 +116,7 @@ struct ReceiptWalletPlainLayout {
     let headingHeight: CGFloat
     func offset(_ index: Int) -> CGFloat {
         headingHeight + CGFloat(index) * (paperHeight + 16)
-            + CGFloat(grouped.sectionIndices[index]) * (headingHeight + 24)
+            + CGFloat(grouped.sectionIndices[index]) * (headingHeight + 32)
     }
     var lastOffset: CGFloat { grouped.receiptIDs.isEmpty ? 0 : offset(grouped.receiptIDs.count - 1) }
     var height: CGFloat { grouped.receiptIDs.isEmpty ? 0 : lastOffset + paperHeight }

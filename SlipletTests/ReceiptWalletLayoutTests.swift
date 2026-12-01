@@ -23,43 +23,54 @@ final class ReceiptWalletLayoutTests: XCTestCase {
         XCTAssertEqual(ReceiptWalletLayout().visibleIndices(lower: -100, upper: 100), 0..<0)
         XCTAssertNil(ReceiptWalletLayout(entries: [(UUID(), nil)]).latestDatedIndex)
     }
-    func testSectionFeedbackAtActualHeadingsInBothDirections() {
+    func testSectionFeedbackFiresAtTheProjectionPeakInBothDirections() {
         for recent in ["today", "latest"] {
             let layout = ReceiptWalletLayout(entries: [(UUID(), "2025-12"), (UUID(), "2025-12"),
                                                        (UUID(), "2026-01"), (UUID(), recent)])
             for elastic in [true, false] {
                 let plain = ReceiptWalletPlainLayout(grouped: layout, paperHeight: 260, headingHeight: 50)
                 let curve = ReceiptStackProjection(viewportHeight: 700, readingY: 210, anchor: 370)
-                let readingY = curve.sectionFeedbackY
+                let header = elastic ? ReceiptWalletLayout.headingHeight : plain.headingHeight
+                let drift: CGFloat = elastic ? -16 : 0
+                let pull: CGFloat = elastic ? 18 : 0
+                let centerShift = drift - header / 2
+                let feedbackY = elastic ? curve.sectionFeedbackY(headingCenterShift: centerShift, endPull: pull) : curve.readingY
 
-                func inputs(_ section: ReceiptWalletLayout.Section) -> CGFloat {
+                func logicalY(forCenter center: CGFloat) -> CGFloat {
+                    elastic ? curve.logicalPosition(center - centerShift + pull) - pull : center - centerShift
+                }
+                if elastic {
+                    let peak = logicalY(forCenter: feedbackY) + pull
+                    func travel(at y: CGFloat) -> CGFloat { curve.position(y + 1) - curve.position(y - 1) }
+                    XCTAssertEqual(curve.position(peak), curve.readingY, accuracy: 0.001)
+                    XCTAssertGreaterThan(travel(at: peak), travel(at: peak - 80))
+                    XCTAssertGreaterThan(travel(at: peak), travel(at: peak + 80))
+                    XCTAssertLessThan(feedbackY, curve.anchor)
+                }
+
+                func offset(_ section: ReceiptWalletLayout.Section) -> CGFloat {
                     let index = section.indices.lowerBound
                     return elastic ? layout.offsets[index] : plain.offset(index)
                 }
-                func headingAt(_ section: ReceiptWalletLayout.Section, screenY: CGFloat,
-                               cursor: inout ReceiptWalletSectionCursor, scrolling: Bool) -> Bool {
-                    let header: CGFloat = elastic ? ReceiptWalletLayout.headingHeight : plain.headingHeight
-                    let logical = elastic ? curve.logicalPosition(screenY + header) : screenY + header
-                    let offset = logical - inputs(section)
-                    return cursor.update(in: layout, readingY: readingY, userScrolling: scrolling) { heading in
-                        let paper = offset + inputs(heading)
-                        return (elastic ? curve.position(paper) : paper) - header
+                for boundary in layout.sections {
+                    var cursor = ReceiptWalletSectionCursor()
+                    func sample(_ delta: CGFloat, user: Bool = true, layout currentLayout: ReceiptWalletLayout? = nil) -> Bool {
+                        let baseY = logicalY(forCenter: feedbackY + delta) - offset(boundary)
+                        return cursor.update(in: currentLayout ?? layout, readingY: feedbackY, userScrolling: user) { section in
+                            let paper = baseY + offset(section)
+                            return (elastic ? curve.displayedPosition(paper, endPull: pull) : paper) + centerShift
+                        }
                     }
+                    XCTAssertFalse(sample(24, user: false))
+                    XCTAssertFalse(sample(0.5))
+                    XCTAssertTrue(sample(-0.5), "The first tick should not wait for the heading to leave the center")
+                    XCTAssertFalse(sample(0.5), "Small reversals must not retrigger")
+                    XCTAssertFalse(sample(-0.5))
+                    XCTAssertFalse(sample(-16))
+                    XCTAssertTrue(sample(0.5))
+                    XCTAssertFalse(sample(-24, user: false), "Programmatic repositioning does not tick")
+                    XCTAssertFalse(sample(-24, layout: ReceiptWalletLayout()), "Regrouping does not tick")
                 }
-                var cursor = ReceiptWalletSectionCursor()
-                let january = layout.sections[1], newest = layout.sections[2]
-                XCTAssertFalse(headingAt(january, screenY: readingY + 40, cursor: &cursor, scrolling: false))
-                XCTAssertFalse(headingAt(january, screenY: readingY - 5, cursor: &cursor, scrolling: true))
-                XCTAssertTrue(headingAt(january, screenY: readingY - 17, cursor: &cursor, scrolling: true))
-                XCTAssertFalse(headingAt(january, screenY: readingY - 13, cursor: &cursor, scrolling: true))
-                XCTAssertFalse(headingAt(january, screenY: readingY + 6, cursor: &cursor, scrolling: true))
-                XCTAssertTrue(headingAt(january, screenY: readingY + 15, cursor: &cursor, scrolling: true))
-                XCTAssertFalse(headingAt(newest, screenY: readingY + 30, cursor: &cursor, scrolling: false))
-                XCTAssertTrue(headingAt(newest, screenY: readingY - 17, cursor: &cursor, scrolling: true))
-                XCTAssertFalse(headingAt(newest, screenY: readingY - 25, cursor: &cursor, scrolling: true))
-                XCTAssertFalse(headingAt(january, screenY: readingY + 20, cursor: &cursor, scrolling: false))
-                let regrouped = ReceiptWalletLayout(entries: [(UUID(), "2025-12"), (UUID(), recent)])
-                XCTAssertFalse(cursor.update(in: regrouped, readingY: readingY, userScrolling: true) { _ in readingY - 20 })
             }
         }
     }
@@ -98,7 +109,7 @@ final class ReceiptWalletLayoutTests: XCTestCase {
                 let visible = plain.visibleIndices(lower: scroll, upper: scroll + 820)
                 XCTAssertTrue(visible.contains(index)); XCTAssertLessThanOrEqual(visible.count, 6)
             }
-            XCTAssertEqual(plain.offset(100) - plain.offset(99), height + 16 + 104)
+            XCTAssertEqual(plain.offset(100) - plain.offset(99), height + 16 + 112)
         }
     }
     @MainActor func testCommittedReceiptChangesRebuildCachedGroupsAndExcludeArchive() {

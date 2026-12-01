@@ -6,8 +6,11 @@ struct ReceiptStackProjection {
     let anchor: CGFloat
     let readingY: CGFloat
     let viewportHeight: CGFloat
-    // Even a one-receipt Today or Latest heading can pass this line at the pocket.
-    var sectionFeedbackY: CGFloat { max(readingY, anchor) }
+    /// The heading travels with its first paper. At the peak of the projection
+    /// its center is the reading line shifted by their shared screen offsets.
+    func sectionFeedbackY(headingCenterShift: CGFloat, endPull: CGFloat) -> CGFloat {
+        readingY + headingCenterShift - endPull
+    }
     private let minimum: CGFloat = 48 / ReceiptWalletLayout.pitch
     private let amplitude: CGFloat = (150 - 48) / ReceiptWalletLayout.pitch
     private let width: CGFloat
@@ -112,11 +115,12 @@ struct ReceiptWalletScene: View {
     @State private var lastSectionFeedback: ContinuousClock.Instant?
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var accessiblePaperHeight: CGFloat = 190
-    @ScaledMetric(relativeTo: .caption) private var accessibleHeadingHeight: CGFloat = 40
+    @ScaledMetric(relativeTo: .caption) private var accessibleHeadingHeight = ReceiptWalletLayout.headingHeight
     private let tuckedDepth: CGFloat = 32
-    private let headingOverlap: CGFloat = 6
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var systemMotion
+    @Environment(\.accessibilityReduceTransparency) private var systemOpaque
+    @Environment(\.colorSchemeContrast) private var systemContrast
     @State private var revealedID: UUID?
     private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemMotion) }
     private var selectedID: UUID? {
@@ -499,7 +503,7 @@ struct ReceiptWalletScene: View {
                     .overlay(alignment: .topLeading) {
                         if let section = paper.section {
                             let month = ReceiptHistory.monthKey(paper.record)
-                            monthHeading(section, month: month).offset(y: -header + headingOverlap)
+                            monthHeading(section, month: month, height: header).offset(y: -header)
                         }
                     }
                     .offset(y: paper.y - baseY + pocketMotion)
@@ -534,12 +538,15 @@ struct ReceiptWalletScene: View {
                                        headingHeight: CGFloat) {
         let userScrolling = userScrollingSections && positioned && presented == nil && workspace.flow == .wallet
             && workspace.active && !workspace.privacyCovered && !workspace.searching && !workspace.openedFromSavedDraftShortcut
+        let headingCenterShift = pocketMotion - headingHeight / 2
+        let feedbackY = elastic ? curve.sectionFeedbackY(headingCenterShift: headingCenterShift, endPull: endBounce)
+            : curve.readingY
         var cursor = sectionCursor
-        let crossed = cursor.update(in: layout, readingY: curve.sectionFeedbackY, userScrolling: userScrolling) { section in
+        let crossed = cursor.update(in: layout, readingY: feedbackY, userScrolling: userScrolling) { section in
             let index = section.indices.lowerBound
             let logicalY = baseY + (elastic ? layout.offsets[index] : plain.offset(index))
             let paperY = elastic ? curve.displayedPosition(logicalY, endPull: endBounce) : logicalY
-            return paperY + pocketMotion - headingHeight + headingOverlap
+            return paperY + headingCenterShift
         }
         if cursor != sectionCursor { sectionCursor = cursor }
         guard crossed, hapticFeedbackEnabled, scenePhase == .active else { return }
@@ -555,26 +562,29 @@ struct ReceiptWalletScene: View {
         }
         return plainLayout.visibleIndices(lower: -80 - baseY, upper: curve.viewportHeight + 80 - baseY)
     }
-    private func monthHeading(_ section: ReceiptWalletLayout.Section, month: String?) -> some View {
-        Button { openOverview(month) } label: {
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Text(section.title)
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.secondary).accessibilityHidden(true)
+    private func monthHeading(_ section: ReceiptWalletLayout.Section, month: String?, height: CGFloat) -> some View {
+        let solid = ReceiptAccessibility.reduceTransparency(systemOpaque)
+            || ReceiptAccessibility.contrast(systemContrast) == .increased
+        let label = HStack(spacing: 6) {
+            Text(section.title).fontWeight(.semibold)
+            Text("· \(section.count)").foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "chart.bar").accessibilityHidden(true)
+        }
+        .font(.caption)
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .padding(.horizontal, 12)
+        .frame(height: height - 10)
+
+        return Button { openOverview(month) } label: {
+            Group {
+                if solid {
+                    label.background(Color(uiColor: .secondarySystemGroupedBackground), in: .capsule)
+                        .overlay { Capsule().strokeBorder(.primary.opacity(0.35)) }
+                } else {
+                    label.glassEffect(.regular.interactive(), in: .capsule)
                 }
-                .font(.caption.weight(.semibold))
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                        .strokeBorder(.primary.opacity(0.12), lineWidth: 0.6)
-                }
-                Rectangle().fill(.primary.opacity(0.13)).frame(height: 1)
             }
-            .frame(minHeight: 44)
-            .padding(.horizontal, 20)
+            .frame(height: height)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -582,6 +592,7 @@ struct ReceiptWalletScene: View {
         .accessibilityValue(section.count == 1 ? "1 receipt" : "\(section.count) receipts")
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("walletSection-" + section.id)
+        .padding(.leading, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     private func card(_ record: ReceiptRecord, index: Int, frame: CGRect, geometry: GeometryProxy) -> some View {
