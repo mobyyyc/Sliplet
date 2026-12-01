@@ -199,7 +199,7 @@ private struct UploadTester: ReceiptAIConnectionTesting {
         w.activate(protectedDataAvailable: true); try await wait { w.availability == .ready }
         XCTAssertTrue(w.hasPendingImport); XCTAssertNil(w.image)
         w.resumePendingImport(); try await wait { w.flow == .preparingUpload }
-        XCTAssertTrue(w.importUsesAI); XCTAssertEqual(w.importStep, 2)
+        XCTAssertEqual(w.importStep, .privacy)
         XCTAssertEqual(w.image?.bytes, source.bytes)
         XCTAssertFalse(w.aiUploadStarted); XCTAssertEqual(calls, 1)
         w.suspend()

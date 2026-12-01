@@ -129,11 +129,10 @@ final class ReceiptWorkspace {
     var importCropping = false
     var importFromCamera = false
     var importForward = true
-    var importStep = 0
+    var importStep: ReceiptImportStep = .photo
     var importAdjustment = ReceiptPhotoAdjustment()
     var aiUploadStarted = false
     private(set) var lastAIReadFailure: ReceiptAIError?
-    var importUsesAI = false
     var importCovers: [CGRect] = [] {
         didSet {
             if flow == .preparingUpload, importCovers != oldValue { scheduleCheckpoint() }
@@ -309,7 +308,7 @@ final class ReceiptWorkspace {
         importReplacement = nil
         sharedReceiptID = nil; sharedReceiptError = nil
         importPhotoHash = nil; acceptedDuplicatePhoto = false
-        importCovers = []; importUsesAI = false; importAdjustment = ReceiptPhotoAdjustment()
+        importCovers = []; importStep = .photo; importAdjustment = ReceiptPhotoAdjustment()
         active = false; privacyCovered = true; sessionID = UUID(); aiUploadStarted = false; lastAIReadFailure = nil; retryCovers = nil
         aiConnection.cancel()
         permit.revoke(); cancelBackup(); task?.cancel(); worker?.cancel(); recognition?.cancel()
@@ -462,7 +461,6 @@ final class ReceiptWorkspace {
         }
         resetImport()
         importCheckpointError = nil
-        importUsesAI = false; importCovers = []
         flow = .loading; errorMessage = nil; notice = nil
         let session = sessionID, lease = permit
         task = Task { [weak self] in
@@ -493,7 +491,7 @@ final class ReceiptWorkspace {
                 }
                 self.prepareImportPhoto(image, hash: hash, id: id, fromCamera: fromCamera)
                 if sharedReceiptID == nil {
-                    self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id, step: 0), original: image.bytes)
+                    self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id), original: image.bytes)
                 }
                 if let modelReader { self.readModelImage(using: modelReader) }
                 else if chooseRecognition { self.flow = .preparingUpload }
@@ -524,7 +522,7 @@ final class ReceiptWorkspace {
         importPhotoHash = hash
         pendingImportID = id
         importFromCamera = fromCamera
-        importStep = 0
+        importStep = .photo
         importCropping = false
         importAdjustment = ReceiptPhotoAdjustment()
     }
@@ -571,12 +569,12 @@ final class ReceiptWorkspace {
             flow = .failed
         }
     }
-    private func importCheckpoint(id: UUID, step: Int? = nil) -> ReceiptImportCheckpoint {
+    private func importCheckpoint(id: UUID) -> ReceiptImportCheckpoint {
         let review = flow == .review ? extraction.map { ReceiptImportCheckpoint.Review(extraction: $0, draft: draft) } : nil
         let bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
         let covers = importCovers.map { $0.intersection(bounds) }.filter { !$0.isEmpty }
         return ReceiptImportCheckpoint(id: id, fromCamera: importFromCamera, adjustment: importAdjustment,
-            step: step ?? min(importStep, 2), useAI: importUsesAI, covers: covers, review: review,
+            step: importStep.checkpointStep.rawValue, useAI: importStep != .photo, covers: covers, review: review,
             acceptedDuplicatePhoto: acceptedDuplicatePhoto ? true : nil)
     }
 
@@ -636,8 +634,8 @@ final class ReceiptWorkspace {
                 self.pendingImportID = checkpoint.id; self.image = image
                 self.importPhotoHash = hash; self.acceptedDuplicatePhoto = checkpoint.acceptedDuplicatePhoto == true
                 self.importAdjustment = checkpoint.adjustment; self.importFromCamera = checkpoint.fromCamera
-                self.importStep = checkpoint.step; self.importForward = true; self.importCropping = false
-                self.importUsesAI = checkpoint.useAI; self.importCovers = checkpoint.covers
+                self.importStep = ReceiptImportStep(restoring: checkpoint); self.importForward = true; self.importCropping = false
+                self.importCovers = checkpoint.covers
                 if let review = checkpoint.review {
                     self.draft = review.draft; self.extraction = review.extraction; self.flow = .review
                 } else { self.flow = .preparingUpload }
@@ -689,11 +687,17 @@ final class ReceiptWorkspace {
             return try Data(contentsOf: url, options: [])
         }
     }
+    func navigateImport(to target: ReceiptImportStep) {
+        importForward = target.rawValue > importStep.rawValue
+        importStep = target
+        checkpointImport()
+    }
+
     func chooseRecognition() {
         guard active, image != nil, selected == nil, !saving else { return }
         task?.cancel(); worker?.cancel(); recognition?.cancel()
-        importStep = retryCovers == nil ? 0 : 2
-        if let retryCovers { importUsesAI = true; importCovers = retryCovers.regions }
+        importStep = retryCovers == nil ? .photo : .privacy
+        if let retryCovers { importCovers = retryCovers.regions }
         aiUploadStarted = false; lastAIReadFailure = nil; errorMessage = nil; flow = .preparingUpload
         checkpointImport()
     }
@@ -708,9 +712,8 @@ final class ReceiptWorkspace {
                 try await transport.read(upload: upload, key: credential.key, model: model)
             }
             retryCovers = covers
-            importUsesAI = true
             importCovers = covers.regions
-            importStep = 2
+            importStep = .privacy
             checkpointImport()
             aiUploadStarted = true
             readModelImage(using: reader, credentialID: credential.id, model: model)
@@ -773,7 +776,7 @@ final class ReceiptWorkspace {
     func readImage() {
         guard let image, active, !saving else { return }
         aiUploadStarted = false; lastAIReadFailure = nil; retryCovers = nil
-        importUsesAI = false; importCovers = []; importStep = min(importStep, 1)
+        importCovers = []; importStep = .photo
         checkpointImport()
         task?.cancel(); worker?.cancel(); recognition?.cancel()
         draft = ReceiptReviewDraft(); extraction = nil; selected = nil; sourceVisible = false
@@ -838,7 +841,7 @@ final class ReceiptWorkspace {
         pendingImportID = nil
         importReplacement = nil
         importPhotoHash = nil; acceptedDuplicatePhoto = false
-        importCovers = []; importUsesAI = false
+        importCovers = []; importStep = .photo
         task?.cancel(); worker?.cancel(); recognition?.cancel(); worker = nil; recognition = nil
         aiUploadStarted = false; lastAIReadFailure = nil; retryCovers = nil
         image = nil; extraction = nil; selected = nil; draft = ReceiptReviewDraft()

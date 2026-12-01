@@ -13,9 +13,6 @@ struct ReceiptUploadPreview: View {
     }
     @State private var crop: [CGRect] = [CGRect(x: 0, y: 0, width: 1, height: 1)]
     @State private var cropSelection: Int? = 0
-    private var useAI: Bool { workspace.importUsesAI }
-    private var aiSelectedForReading: Bool { useAI && workspace.aiConnection.canUseAI }
-    private var showsAIProgress: Bool { step < 2 ? aiSelectedForReading : useAI }
     private var redactions: [CGRect] {
         get { workspace.importCovers }
         nonmutating set { workspace.importCovers = newValue }
@@ -36,8 +33,14 @@ struct ReceiptUploadPreview: View {
     @State private var task: Task<Void, Never>?
     @State private var generation = UUID()
     @State private var initialized = false
-    private var step: Int { workspace.importStep }
-    private var titles: [String] { [cropEditing ? "Crop photo" : "Check photo", "Choose reading method", "Hide sensitive details", "Confirm upload"] }
+    private var step: ReceiptImportStep { workspace.importStep }
+    private var title: String {
+        switch step {
+        case .photo: cropEditing ? "Crop photo" : "Check photo"
+        case .privacy: "Hide sensitive details"
+        case .upload: "Confirm upload"
+        }
+    }
 
     var body: some View {
         GeometryReader { window in
@@ -47,19 +50,23 @@ struct ReceiptUploadPreview: View {
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3), value: step)
         .onChange(of: step) { old, new in
             acknowledged = false; drawing = false; failure = nil
-            if new < old { cancelPreparation() }
+            if new.rawValue < old.rawValue {
+                clearUploadReview()
+                cancelPreparation()
+                if prepared == nil { loadPhoto() }
+            }
         }
-        .onChange(of: workspace.importAdjustment) { _, _ in workspace.checkpointImport() }
+        .onChange(of: workspace.importAdjustment) { _, _ in
+            clearUploadReview()
+            workspace.checkpointImport()
+        }
         .onChange(of: cropEditing) { _, editing in
             if !editing { crop = [workspace.importAdjustment.crop] }
         }
-        .onChange(of: redactions) { _, _ in acknowledged = false; upload = nil; preview = nil }
+        .onChange(of: redactions) { _, _ in clearUploadReview() }
         .onChange(of: workspace.aiConnection.preferences.credentialID) { _, _ in acknowledged = false }
         .onChange(of: workspace.aiConnection.preferences.model) { _, _ in acknowledged = false }
-        .onChange(of: workspace.aiConnection.canUseAI) { _, available in
-            acknowledged = false
-            if !available && step == 1 && useAI { selectReadingMethod(ai: false) }
-        }
+        .onChange(of: workspace.aiConnection.canUseAI) { _, _ in acknowledged = false }
         .onChange(of: workspace.privacyCovered) { _, covered in
             if covered { acknowledged = false; cancelPreparation() }
         }
@@ -87,15 +94,14 @@ struct ReceiptUploadPreview: View {
     }
 
     private func importPage(sideBySide: Bool) -> some View {
-        let inlinePhotoControls = step == 0 && sideBySide
+        let inlinePhotoControls = step == .photo && sideBySide
         return GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     switch step {
-                    case 0: photoStep(height: geometry.size.height - 24, sideBySide: inlinePhotoControls)
-                    case 1: methodStep
-                    case 2: privacyStep(height: geometry.size.height - 24)
-                    default: confirmationStep
+                    case .photo: photoStep(height: geometry.size.height - 24, sideBySide: inlinePhotoControls)
+                    case .privacy: privacyStep(height: geometry.size.height - 24)
+                    case .upload: confirmationStep
                     }
                     if let failure { Label(failure, systemImage: "exclamationmark.circle").font(.callout) }
                     if let message = workspace.errorMessage { Text(message).font(.callout) }
@@ -114,64 +120,96 @@ struct ReceiptUploadPreview: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if !inlinePhotoControls {
                 VStack(spacing: 12) {
-                    if step == 0 { photoControls }
-                    if step == 2 { coverControls }
+                    if step == .photo { photoControls }
+                    if step == .privacy { coverControls }
                     if preparing { ProgressView("Preparing photo").font(.caption) }
-                    primaryAction
+                    stepActions
                 }.modifier(ReceiptActionBarLayout())
             }
         }
     }
 
-    private var primaryAction: some View {
-        Button(action: next) {
-            Text(actionTitle).frame(maxWidth: .infinity)
-        }.buttonStyle(ReceiptProminentStyle())
-            .disabled(preparing || !canContinue)
-            .accessibilityIdentifier(actionID)
+    @ViewBuilder private var stepActions: some View {
+        switch step {
+        case .photo:
+            if cropEditing {
+                Button("Apply crop", action: applyCrop)
+                    .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("applyImportCrop")
+                    .disabled(preparing || photo == nil)
+            } else if workspace.aiConnection.canUseAI {
+                ReceiptPairedActions {
+                    Button("Read with AI", systemImage: "sparkles", action: startAI)
+                        .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("previewAI")
+                        .accessibilityHint("Opens privacy tools before upload")
+                } primary: {
+                    localReadingAction
+                }
+                .disabled(preparing || prepared == nil)
+            } else {
+                localReadingAction.disabled(preparing || prepared == nil)
+            }
+        case .privacy:
+            Button(action: prepareUpload) { Text("Review upload").frame(maxWidth: .infinity) }
+                .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("reviewUpload")
+                .disabled(preparing || prepared == nil)
+        case .upload:
+            Button(action: sendReviewedUpload) { Text("Upload and read").frame(maxWidth: .infinity) }
+                .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("sendReceiptAI")
+                .disabled(!canSendUpload)
+        }
+    }
+
+    private var localReadingAction: some View {
+        Button("Read on device", action: workspace.readImage)
+            .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("readLocal")
+            .accessibilityHint("Reads offline on this iPhone")
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(0..<(showsAIProgress ? 4 : 2), id: \.self) { index in
-                    VStack(spacing: 7) {
-                        Capsule().fill(index <= step ? Color.primary : Color.primary.opacity(0.12)).frame(height: 4)
-                        if !typeSize.isAccessibilitySize {
-                            Text(["Photo", "Method", "Privacy", "Upload"][index])
-                                .font(.caption.weight(index == step ? .semibold : .regular))
-                                .foregroundStyle(index <= step ? .primary : .secondary)
-                                .frame(maxWidth: .infinity)
+            if step != .photo {
+                let current = step == .privacy ? 1 : 2
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(Array(["Photo", "Privacy", "Upload"].enumerated()), id: \.offset) { index, label in
+                        VStack(spacing: 7) {
+                            Capsule().fill(index <= current ? Color.primary : Color.primary.opacity(0.12)).frame(height: 4)
+                            if !typeSize.isAccessibilitySize {
+                                Text(label)
+                                    .font(.caption.weight(index == current ? .semibold : .regular))
+                                    .foregroundStyle(index <= current ? Color.primary : Color.secondary)
+                                    .frame(maxWidth: .infinity)
+                            }
                         }
                     }
                 }
-            }.accessibilityElement(children: .ignore).accessibilityLabel("Step \(step + 1): \(titles[step])")
-            if typeSize.isAccessibilitySize {
-                Text(showsAIProgress ? "Photo · Method · Privacy · Upload" : "Photo · Method")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Step \(current + 1) of 3")
+                if typeSize.isAccessibilitySize {
+                    Text("Photo · Privacy · Upload")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Text(titles[step]).font(typeSize.isAccessibilitySize ? .headline : .title2.bold()).accessibilityAddTraits(.isHeader)
-        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 10)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: showsAIProgress)
+            Text(title).font(typeSize.isAccessibilitySize ? .headline : .title2.bold()).accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 10)
     }
+
     @ViewBuilder private func photoStep(height: CGFloat, sideBySide: Bool) -> some View {
         if sideBySide {
             HStack(alignment: .top, spacing: 20) {
                 photoCanvas.frame(maxWidth: .infinity).frame(height: max(132, height))
                 VStack(spacing: 8) {
                     photoControls
-                    guidance("Photo tips", text: cropEditing
-                        ? "Drag the corners. Pinch to zoom."
-                        : "Keep the receipt sharp and upright.")
+                    photoGuidance(compact: true)
                     retakeAction
                     if preparing { ProgressView("Preparing photo").font(.caption) }
-                    primaryAction
+                    stepActions
                 }.frame(width: 264)
             }
         } else {
             ReceiptImportPageLayout(availableHeight: height) {
                 photoCanvas
-                photoGuidance
+                photoGuidance(compact: false)
                 retakeAction
             }
         }
@@ -189,10 +227,36 @@ struct ReceiptUploadPreview: View {
         } else { ProgressView("Opening photo") }
     }
 
-    private var photoGuidance: some View {
-        guidance("Photo tips", text: cropEditing
+    private func photoGuidance(compact: Bool) -> some View {
+        let tip = cropEditing
             ? "Drag the white corners. Keep the merchant, items and totals inside. Pinch to zoom."
-            : "Check that the receipt is sharp, upright and complete. Your original stays unchanged.")
+            : "Check that the receipt is sharp, upright and complete. Your original stays unchanged."
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 8) {
+                guidance("Photo tips", text: compact && !cropEditing ? "Keep the receipt sharp and upright." : tip)
+                if compact && !cropEditing {
+                    Button("AI settings", systemImage: "gearshape") { settings = true }
+                        .labelStyle(.iconOnly).buttonStyle(ReceiptSecondaryStyle(circular: true))
+                        .accessibilityIdentifier("importAISettings")
+                }
+            }
+            if !compact && !cropEditing {
+                HStack(alignment: .center, spacing: 8) {
+                    if workspace.aiConnection.canUseAI {
+                        Text("With AI, review the image before upload.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button(workspace.aiConnection.canUseAI ? "AI settings" : workspace.aiConnection.settingsActionTitle) {
+                        settings = true
+                    }
+                    .font(.footnote.weight(.medium))
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("importAISettings")
+                }
+            }
+        }
     }
 
     @ViewBuilder private var retakeAction: some View {
@@ -226,40 +290,6 @@ struct ReceiptUploadPreview: View {
             }.frame(maxWidth: .infinity, minHeight: 42)
         }.buttonStyle(ReceiptSecondaryStyle()).accessibilityLabel(title)
     }
-    private var methodStep: some View {
-        VStack(spacing: 14) {
-            methodCard("On-device", subtitle: "Offline · stays on your iPhone", icon: "iphone", selected: !aiSelectedForReading) {
-                selectReadingMethod(ai: false)
-            }.accessibilityIdentifier("readLocal")
-            if workspace.aiConnection.canUseAI {
-                methodCard("AI reading", subtitle: "Gemini · uploads your prepared image", icon: "sparkles", selected: aiSelectedForReading) {
-                    selectReadingMethod(ai: true)
-                }.accessibilityIdentifier("previewAI")
-                Button("Manage AI connection") { settings = true }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityIdentifier("importAISettings")
-                guidance("About reading methods", text: "On-device uses Apple Vision offline. AI uses your connected provider and API allowance. You’ll hide sensitive details and check the image before uploading.")
-            } else {
-                guidance("About reading methods", text: "Apple Vision reads receipts offline on this iPhone. For optional AI reading, connect Gemini with your own API key.")
-                Button {
-                    settings = true
-                } label: {
-                    Label(workspace.aiConnection.settingsActionTitle, systemImage: "sparkles")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("importAISettings")
-            }
-        }
-    }
-
-    private func selectReadingMethod(ai: Bool) {
-        workspace.importUsesAI = ai
-        workspace.checkpointImport()
-    }
-
     private func guidance(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.subheadline.weight(.semibold))
@@ -267,24 +297,6 @@ struct ReceiptUploadPreview: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func methodCard(_ title: String, subtitle: String, icon: String, selected: Bool,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.title2).frame(width: 30)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.headline)
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).accessibilityHidden(true)
-            }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.primary.opacity(selected ? 0.6 : 0.08), lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 22))
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-    }
     private func privacyStep(height: CGFloat) -> some View {
         ReceiptImportPageLayout(availableHeight: height) {
             Group {
@@ -339,7 +351,7 @@ struct ReceiptUploadPreview: View {
             }
             Toggle(isOn: $acknowledged) { Text("Allow this upload to Google").font(.subheadline).fixedSize(horizontal: false, vertical: true) }
                 .tint(.green).accessibilityIdentifier("uploadConsent")
-            Button("Edit hidden areas") { go(2) }
+            Button("Edit hidden areas") { workspace.navigateImport(to: .privacy) }
                 .buttonStyle(ReceiptSecondaryStyle()).frame(maxWidth: .infinity)
             if !workspace.aiConnection.canUseAI {
                 Button(workspace.aiConnection.settingsActionTitle) { settings = true }
@@ -348,28 +360,23 @@ struct ReceiptUploadPreview: View {
             }
         }
     }
-    private var actionTitle: String {
-        switch step { case 0: cropEditing ? "Apply crop" : "Choose reading method"; case 1: aiSelectedForReading ? "Hide sensitive details" : "Read on device"; case 2: "Review upload"; default: "Upload and read" }
+    private var canSendUpload: Bool {
+        acknowledged && upload != nil && preview != nil && !preparing && workspace.aiConnection.canUseAI
     }
-    private var actionID: String {
-        switch step { case 0: "adjustPhotoContinue"; case 1: "readingMethodContinue"; case 2: "reviewUpload"; default: "sendReceiptAI" }
+
+    private func clearUploadReview() {
+        acknowledged = false; upload = nil; preview = nil
     }
-    private var canContinue: Bool {
-        switch step { case 0: photo != nil; case 1: true; case 2: prepared != nil; default: acknowledged && upload != nil && workspace.aiConnection.canUseAI }
-    }
+
     private func rememberCovers() {
         coverUndo.append(redactions)
         if coverUndo.count > 30 { coverUndo.removeFirst() }
     }
-    private func go(_ target: Int) {
-        workspace.importForward = target > step
-        workspace.importStep = target
-        workspace.checkpointImport()
-    }
+
     private func cancelPreparation() { task?.cancel(); task = nil; generation = UUID(); preparing = false }
     private func loadPhoto() {
         guard let original = workspace.image else { return }
-        cancelPreparation(); preparing = true
+        cancelPreparation(); preparing = true; prepared = nil; preparedPhoto = nil
         let adjustment = workspace.importAdjustment
         let token = generation
         task = Task {
@@ -391,7 +398,7 @@ struct ReceiptUploadPreview: View {
     }
     private func prepareCrop() {
         guard let original = workspace.image else { return }
-        cancelPreparation(); preparing = true
+        cancelPreparation(); preparing = true; prepared = nil; preparedPhoto = nil
         let adjustment = workspace.importAdjustment, token = generation
         task = Task {
             do {
@@ -405,34 +412,50 @@ struct ReceiptUploadPreview: View {
             } catch { if !Task.isCancelled && generation == token { preparing = false; failure = "Couldn’t prepare this photo. Try resetting it." } }
         }
     }
-    private func next() {
-        switch step {
-        case 0:
-            let value = crop.first ?? CGRect(x: 0, y: 0, width: 1, height: 1)
-            if value != workspace.importAdjustment.crop { redactions = []; coverUndo = []; workspace.importAdjustment.crop = value }
-            if cropEditing { cropEditing = false; workspace.checkpointImport(); prepareCrop() }
-            else { go(1) }
-        case 1:
-            if aiSelectedForReading {
-                go(2)
-                if prepared == nil { loadPhoto() }
-            } else { workspace.readImage() }
-        case 2:
-            guard let prepared else { return }; cancelPreparation(); preparing = true
-            let covers = redactions, token = generation
-            task = Task {
-                do {
-                    let work = Task.detached(priority: .userInitiated) { try ReceiptUploadImage.prepare(prepared, redactions: covers) }
-                    let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-                    guard !Task.isCancelled, generation == token, !workspace.privacyCovered else { return }
-                    upload = result; preview = UIImage(data: result.bytes); preparing = false; go(3)
-                } catch { if !Task.isCancelled && generation == token { preparing = false; failure = "Couldn’t prepare the upload. Try again." } }
+    private func applyCrop() {
+        guard !preparing, photo != nil, let value = crop.first else { return }
+        if value != workspace.importAdjustment.crop {
+            redactions = []; coverUndo = []; workspace.importAdjustment.crop = value
+        }
+        cropEditing = false
+        workspace.checkpointImport()
+        prepareCrop()
+    }
+
+    private func startAI() {
+        guard !preparing, prepared != nil, workspace.aiConnection.canUseAI else { return }
+        workspace.navigateImport(to: .privacy)
+    }
+
+    private func prepareUpload() {
+        guard !preparing, let prepared else { return }
+        cancelPreparation(); preparing = true
+        let covers = redactions, token = generation
+        task = Task {
+            do {
+                let work = Task.detached(priority: .userInitiated) {
+                    try ReceiptUploadImage.prepare(prepared, redactions: covers)
+                }
+                let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                guard !Task.isCancelled, generation == token, !workspace.privacyCovered else { return }
+                guard redactions == covers else { preparing = false; return }
+                guard let preview = UIImage(data: result.bytes) else { throw ImportFailure.unsupportedImage }
+                upload = result; self.preview = preview; preparing = false
+                workspace.navigateImport(to: .upload)
+            } catch {
+                if !Task.isCancelled && generation == token {
+                    preparing = false
+                    failure = "Couldn’t prepare the upload. Try again."
+                }
             }
-        default:
-            guard acknowledged, let upload, !preparing else { return }
-            workspace.sendToAI(upload, covers: .init(drawn: redactions))
         }
     }
+
+    private func sendReviewedUpload() {
+        guard canSendUpload, let upload else { return }
+        workspace.sendToAI(upload, covers: .init(drawn: redactions))
+    }
+
 }
 
 

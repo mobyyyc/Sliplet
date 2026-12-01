@@ -28,3 +28,25 @@ struct ReceiptImportCheckpoint: Codable, Equatable, Sendable {
         try review?.extraction.validate()
     }
 }
+
+/// Screen order follows the persisted codes. Code 1 was the separate method picker.
+enum ReceiptImportStep: Int {
+    case photo = 0
+    case privacy = 2
+    case upload = 3
+
+    init(restoring checkpoint: ReceiptImportCheckpoint) {
+        self = checkpoint.step == Self.privacy.rawValue ? .privacy : .photo
+    }
+
+    var previous: Self? {
+        switch self {
+        case .photo: nil
+        case .privacy: .photo
+        case .upload: .privacy
+        }
+    }
+
+    /// The flattened image and approval must be rebuilt after relaunch.
+    var checkpointStep: Self { self == .upload ? .privacy : self }
+}

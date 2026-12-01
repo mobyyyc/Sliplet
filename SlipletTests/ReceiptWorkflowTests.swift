@@ -246,13 +246,13 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         let adjustment = ReceiptPhotoAdjustment(turns: 1, crop: CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.7))
         let cover = CGRect(x: 0.1, y: 0.12, width: 0.5, height: 0.1)
         model.importAdjustment = adjustment
-        model.importUsesAI = true; model.importStep = 3; model.importCovers = [cover]
+        model.importStep = .upload; model.importCovers = [cover]
         model.suspend()
         model.activate(protectedDataAvailable: true); try await wait { model.availability == .ready }
         XCTAssertTrue(model.hasPendingImport); XCTAssertNil(model.image)
         model.resumePendingImport(); try await wait { model.flow == .preparingUpload }
         XCTAssertEqual(model.image?.bytes, bytes); XCTAssertEqual(model.importAdjustment, adjustment)
-        XCTAssertEqual(model.importCovers, [cover]); XCTAssertEqual(model.importStep, 2)
+        XCTAssertEqual(model.importCovers, [cover]); XCTAssertEqual(model.importStep, .privacy)
         model.manualReview()
         var input = draft()
         input.sourceOpened = false; input.sourceChecked = false
@@ -418,7 +418,7 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
 
         let adjustment = ReceiptPhotoAdjustment(turns: 1, crop: CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.7))
         model.importAdjustment = adjustment
-        model.importStep = 1
+        model.importStep = .photo
         // Backgrounding drains the latest snapshot even before an intermediate checkpoint has written.
         model.suspend()
         model.activate(protectedDataAvailable: true); try await wait { model.availability == .ready }
@@ -426,8 +426,32 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.resumePendingImport(); try await wait { model.flow == .preparingUpload }
         XCTAssertEqual(model.image?.bytes, bytes)
         XCTAssertEqual(model.importAdjustment, adjustment)
-        XCTAssertEqual(model.importStep, 1)
+        XCTAssertEqual(model.importStep, .photo)
         XCTAssertTrue(model.receipts.isEmpty)
+        model.suspend()
+    }
+
+    @MainActor func testLegacyMethodCheckpointReopensPhotoWithEditsAndCovers() async throws {
+        let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try ReceiptStore(directory: dir, keyProvider: Key())
+        let bytes = try SyntheticFixture.imageData()
+        let adjustment = ReceiptPhotoAdjustment(turns: 1, crop: CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.7))
+        let cover = CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2)
+        try await store.writePendingImport(ReceiptImportCheckpoint(id: UUID(), fromCamera: true,
+            adjustment: adjustment, step: 1, useAI: true, covers: [cover], review: nil), original: bytes)
+        try await store.close()
+
+        let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
+        model.activate(protectedDataAvailable: true)
+        try await wait { model.availability == .ready && model.hasPendingImport }
+        model.resumePendingImport()
+        try await wait { model.flow == .preparingUpload }
+        XCTAssertEqual(model.importStep, .photo)
+        XCTAssertEqual(model.importAdjustment, adjustment)
+        XCTAssertEqual(model.importCovers, [cover])
+        XCTAssertEqual(model.image?.bytes, bytes)
+        XCTAssertTrue(model.importFromCamera)
+        XCTAssertFalse(model.aiUploadStarted)
         model.suspend()
     }
 
@@ -443,8 +467,7 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         try await wait { model.flow == .preparingUpload }
         let adjustment = ReceiptPhotoAdjustment(turns: 1, crop: CGRect(x: 0.1, y: 0.2, width: 0.6, height: 0.7))
         model.importAdjustment = adjustment
-        model.importStep = 2
-        model.importUsesAI = true
+        model.importStep = .privacy
         let cover = CGRect(x: 0.125, y: 0.125, width: 0.25, height: 0.25)
         model.importCovers = [cover]
         model.suspend()
@@ -476,9 +499,8 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         try await wait { model.flow == .preparingUpload }
         XCTAssertEqual(model.image?.bytes, original)
         XCTAssertEqual(model.importAdjustment, adjustment)
-        XCTAssertEqual(model.importStep, 2)
+        XCTAssertEqual(model.importStep, .privacy)
         XCTAssertEqual(model.importCovers, [cover])
-        XCTAssertTrue(model.importUsesAI)
 
         model.suspend()
         model.activate(protectedDataAvailable: true)
@@ -493,11 +515,10 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.resumePendingImport()
         try await wait { model.flow == .preparingUpload }
         XCTAssertEqual(model.image?.bytes, replacement)
-        XCTAssertEqual(model.importStep, 0)
+        XCTAssertEqual(model.importStep, .photo)
         XCTAssertEqual(model.importAdjustment, ReceiptPhotoAdjustment())
         XCTAssertTrue(model.importFromCamera)
         XCTAssertTrue(model.importCovers.isEmpty)
-        XCTAssertFalse(model.importUsesAI)
         XCTAssertTrue(model.receipts.isEmpty)
         model.suspend()
     }

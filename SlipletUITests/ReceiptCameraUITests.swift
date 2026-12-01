@@ -24,16 +24,15 @@ import XCTest
         XCTAssertTrue(app.buttons["cameraShutter"].isEnabled)
         capture("camera-guide", app: app)
         app.buttons["cameraShutter"].tap()
-        XCTAssertTrue(app.buttons["adjustPhotoContinue"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["reviewScreen"].exists, "Capture must wait for explicit reading choice")
         capture("camera-photo-check", app: app)
         app.buttons["cameraRetake"].tap()
         XCTAssertTrue(app.buttons["cameraShutter"].waitForExistence(timeout: 10))
         app.buttons["cameraShutter"].tap()
-        XCTAssertTrue(app.buttons["adjustPhotoContinue"].waitForExistence(timeout: 10)); app.buttons["adjustPhotoContinue"].tap()
         let local = app.buttons["readLocal"]
         XCTAssertTrue(local.waitForExistence(timeout: 10))
-        local.tap(); app.buttons["readingMethodContinue"].tap()
+        local.tap()
         XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 25), "On-device reading should open review")
         XCTAssertFalse(app.buttons["finishSave"].isEnabled)
         app.buttons["original"].tap()
@@ -51,15 +50,15 @@ import XCTest
     func testCancelAndBackgroundDiscardUnacceptedPhoto() {
         let app = launch("live")
         app.buttons["cameraShutter"].tap()
-        XCTAssertTrue(app.buttons["adjustPhotoContinue"].waitForExistence(timeout: 10)); app.buttons["back"].tap(); app.buttons["Discard changes"].tap()
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10)); app.buttons["back"].tap(); app.buttons["Discard changes"].tap()
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["receipt-0"].exists)
         app.buttons["import"].tap(); app.buttons["Take a photo"].tap()
         XCTAssertTrue(app.buttons["cameraShutter"].waitForExistence(timeout: 10)); app.buttons["cameraShutter"].tap()
-        XCTAssertTrue(app.buttons["adjustPhotoContinue"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
         XCUIDevice.shared.press(.home); app.activate()
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["adjustPhotoContinue"].exists)
+        XCTAssertFalse(app.buttons["readLocal"].exists)
         XCTAssertFalse(app.buttons["receipt-0"].exists)
     }
     func testDeniedRestrictedAndSimulatorFallback() {
@@ -91,8 +90,8 @@ import XCTest
         XCTAssertTrue(app.buttons["cameraCancel"].isHittable)
         capture("camera-landscape", app: app)
         app.buttons["cameraShutter"].tap()
-        XCTAssertTrue(app.buttons["adjustPhotoContinue"].waitForExistence(timeout: 10))
-        let next = app.buttons["adjustPhotoContinue"]
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
+        let next = app.buttons["readLocal"]
         XCTAssertTrue(next.isHittable)
         XCTAssertLessThan(next.frame.maxY, app.frame.maxY - 8)
         let crop = app.buttons["cropImportPhoto"]
@@ -106,8 +105,9 @@ import XCTest
         let handle = app.descendants(matching: .any)["importHandle-0-4"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
         XCTAssertTrue(handle.isHittable)
-        XCTAssertTrue(next.isHittable)
-        XCTAssertLessThan(next.frame.maxY, app.frame.maxY - 8)
+        let apply = app.buttons["applyImportCrop"]
+        XCTAssertTrue(apply.isHittable)
+        XCTAssertLessThan(apply.frame.maxY, app.frame.maxY - 8)
         capture("camera-landscape-crop", app: app)
         app.buttons["back"].tap()
         XCTAssertTrue(app.staticTexts["Check photo"].waitForExistence(timeout: 5))

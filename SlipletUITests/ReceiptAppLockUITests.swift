@@ -80,7 +80,7 @@ import XCTest
         app.buttons["Done"].tap()
         let start = app.buttons["uploadFixture"]
         XCTAssertTrue(start.waitForExistence(timeout: 10)); start.tap()
-        XCTAssertTrue(app.buttons["adjustPhotoContinue"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
         XCUIDevice.shared.press(.home); app.activate()
         XCTAssertTrue(app.buttons["unlockApp"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["import"].exists)

@@ -4,7 +4,7 @@ import XCTest
     func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<10 {
             if element.exists {
-                if ["sendReceiptAI", "reviewUpload", "readingMethodContinue", "adjustPhotoContinue"].contains(element.identifier), element.isHittable { return }
+                if ["sendReceiptAI", "reviewUpload", "readLocal", "previewAI", "applyImportCrop"].contains(element.identifier), element.isHittable { return }
                 if element.isHittable && element.frame.midY < app.frame.maxY - 75 && element.frame.midY > app.frame.minY + 120 { return }
                 if element.frame.midY < app.frame.minY + 120 { app.swipeDown(); continue }
             }
@@ -19,7 +19,7 @@ import XCTest
         // Start with the baseline wallet even when another case has already saved this import fixture.
         XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 25))
         let resume = app.buttons["resumePendingImport"]
-        for id in ["uploadFixture", "adjustPhotoContinue", "previewAI", "readingMethodContinue", "reviewUpload"] {
+        for id in ["uploadFixture", "previewAI", "reviewUpload"] {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 15))
             if id == "previewAI" { reveal(button, in: app) }
@@ -64,10 +64,8 @@ import XCTest
         XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 25))
         let start = app.buttons["uploadFixture"]
         XCTAssertTrue(start.waitForExistence(timeout: 15)); start.tap()
-        let adjustment = app.buttons["adjustPhotoContinue"]
-        XCTAssertTrue(adjustment.waitForExistence(timeout: 10)); adjustment.tap()
-        let readingMethod = app.buttons["readingMethodContinue"]
-        XCTAssertTrue(readingMethod.waitForExistence(timeout: 10))
+        let adjustment = app.buttons["readLocal"]
+        XCTAssertTrue(adjustment.waitForExistence(timeout: 10))
         let resume = app.buttons["resumePendingImport"]
         let options = app.buttons["pendingImportOptions"]
 
@@ -102,7 +100,7 @@ import XCTest
         _ = openPhotoLibrary()
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 10)); resume.tap()
-        XCTAssertTrue(readingMethod.waitForExistence(timeout: 10))
+        XCTAssertTrue(adjustment.waitForExistence(timeout: 10))
 
         returnToWallet()
         openPhotoLibrary().tap()
@@ -112,7 +110,7 @@ import XCTest
         confirmation.name = "Confirm fictional photo replacement"; confirmation.lifetime = .keepAlways; add(confirmation)
         confirm.buttons["Keep current import"].tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 10)); resume.tap()
-        XCTAssertTrue(readingMethod.waitForExistence(timeout: 10))
+        XCTAssertTrue(adjustment.waitForExistence(timeout: 10))
 
         returnToWallet()
         openPhotoLibrary().tap()
@@ -140,9 +138,8 @@ import XCTest
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p805-upload-fixture"]
         app.launch()
         let start = app.buttons["uploadFixture"]; XCTAssertTrue(start.waitForExistence(timeout: 20)); start.tap()
-        app.buttons["adjustPhotoContinue"].tap()
         let local = app.buttons["readLocal"]; XCTAssertTrue(local.waitForExistence(timeout: 5))
-        app.buttons["previewAI"].tap(); app.buttons["readingMethodContinue"].tap()
+        app.buttons["previewAI"].tap()
         let review = app.buttons["reviewUpload"]; XCTAssertTrue(review.waitForExistence(timeout: 10))
         XCTAssertTrue(app.images["uploadImage"].waitForExistence(timeout: 5))
         try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/sliplet-p805-editor.png"))
@@ -178,12 +175,8 @@ import XCTest
         let start = app.buttons["uploadFixture"]
         XCTAssertTrue(start.waitForExistence(timeout: 20)); start.tap()
         app.buttons["rotateImportPhoto"].tap()
-        let photoContinue = app.buttons["adjustPhotoContinue"]
-        reveal(photoContinue, in: app); photoContinue.tap()
         let ai = app.buttons["previewAI"]
         XCTAssertTrue(ai.waitForExistence(timeout: 10)); ai.tap()
-        let methodContinue = app.buttons["readingMethodContinue"]
-        methodContinue.tap()
         let review = app.buttons["reviewUpload"]
         XCTAssertTrue(review.waitForExistence(timeout: 10))
         let image = app.images["uploadImage"]
@@ -198,7 +191,7 @@ import XCTest
         XCTAssertTrue(settings.waitForExistence(timeout: 5)); settings.tap()
         XCTAssertTrue(app.switches["enableAIRecognition"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        XCTAssertTrue(methodContinue.waitForExistence(timeout: 5)); methodContinue.tap()
+        XCTAssertTrue(ai.waitForExistence(timeout: 5)); ai.tap()
         XCTAssertTrue(image.waitForExistence(timeout: 10))
         XCTAssertEqual(image.frame.size, imageFrame.size)
         XCTAssertTrue(app.buttons["Undo"].isEnabled)
@@ -215,13 +208,12 @@ import XCTest
         app.launch()
         let start = app.buttons["uploadFixture"]
         XCTAssertTrue(start.waitForExistence(timeout: 20)); start.tap()
-        let photoNext = app.buttons["adjustPhotoContinue"]
-        XCTAssertTrue(photoNext.waitForExistence(timeout: 10)); photoNext.tap()
         let setup = app.buttons["importAISettings"]
-        let next = app.buttons["readingMethodContinue"]
+        let next = app.buttons["readLocal"]
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
         XCTAssertTrue(setup.label.contains("Connect Gemini"))
         XCTAssertFalse(app.buttons["previewAI"].exists)
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
         XCTAssertTrue(next.isEnabled)
         setup.tap()
         XCTAssertTrue(app.buttons["connectGemini"].waitForExistence(timeout: 5))
@@ -240,8 +232,7 @@ import XCTest
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p805-upload-fixture", "--t05-light"]
         app.launch()
         XCTAssertTrue(app.buttons["uploadFixture"].waitForExistence(timeout: 20)); app.buttons["uploadFixture"].tap()
-        app.buttons["adjustPhotoContinue"].tap()
-        XCTAssertTrue(app.buttons["previewAI"].waitForExistence(timeout: 5)); app.buttons["previewAI"].tap(); app.buttons["readingMethodContinue"].tap()
+        XCTAssertTrue(app.buttons["previewAI"].waitForExistence(timeout: 5)); app.buttons["previewAI"].tap()
         XCTAssertTrue(app.images["uploadImage"].waitForExistence(timeout: 10))
         app.buttons["original"].tap()
         XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 5)); app.buttons["sourceDone"].tap()
@@ -255,8 +246,7 @@ import XCTest
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p805-upload-fixture", "--t05-large-text"]
         app.launch()
         XCTAssertTrue(app.buttons["uploadFixture"].waitForExistence(timeout: 20)); app.buttons["uploadFixture"].tap()
-        app.buttons["adjustPhotoContinue"].tap()
-        let ai = app.buttons["previewAI"]; XCTAssertTrue(ai.waitForExistence(timeout: 5)); reveal(ai, in: app); ai.tap(); app.buttons["readingMethodContinue"].tap()
+        let ai = app.buttons["previewAI"]; XCTAssertTrue(ai.waitForExistence(timeout: 5)); reveal(ai, in: app); ai.tap()
         let review = app.buttons["reviewUpload"]; XCTAssertTrue(review.waitForExistence(timeout: 10))
         let draw = app.buttons["drawCovers"]
         XCTAssertTrue(draw.isHittable); XCTAssertTrue(review.isHittable)
@@ -276,11 +266,10 @@ extension ReceiptUploadUITests {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p805-upload-fixture", scenario] + flags
         app.launch()
-        for id in ["uploadFixture", "adjustPhotoContinue", "previewAI", "readingMethodContinue", "reviewUpload"] {
+        for id in ["uploadFixture", "previewAI", "reviewUpload"] {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 20), "\(id) should be available")
             if id == "previewAI" { reveal(button, in: app) }
-            if id == "readingMethodContinue" { XCTAssertEqual(button.label, "Hide sensitive details") }
             button.tap()
         }
         let consent = app.switches["uploadConsent"]
@@ -717,9 +706,7 @@ extension ReceiptUploadUITests {
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,' AND label CONTAINS '2036'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15), "Install the fictional Photos fixture from the import demo first")
         photo.tap()
-        let advance = app.buttons["adjustPhotoContinue"]
-        XCTAssertTrue(advance.waitForExistence(timeout: 12)); advance.tap()
-        let readingMethod = app.buttons["readingMethodContinue"]
+        let readingMethod = app.buttons["readLocal"]
         XCTAssertTrue(readingMethod.waitForExistence(timeout: 12))
         XCUIDevice.shared.press(.home)
         app.activate()
@@ -849,15 +836,14 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(app.buttons["uploadFixture"].waitForExistence(timeout: 20)); app.buttons["uploadFixture"].tap()
         let rotate = app.buttons["rotateImportPhoto"]
         XCTAssertTrue(rotate.waitForExistence(timeout: 10)); rotate.tap()
-        app.buttons["adjustPhotoContinue"].tap()
-        XCTAssertTrue(app.buttons["previewAI"].waitForExistence(timeout: 5))
+        let ai = app.buttons["previewAI"]
+        XCTAssertTrue(ai.waitForExistence(timeout: 5)); ai.tap()
+        XCTAssertTrue(app.buttons["reviewUpload"].waitForExistence(timeout: 5))
         app.buttons["back"].tap()
         XCTAssertTrue(rotate.waitForExistence(timeout: 5))
         app.buttons["resetImportPhoto"].tap()
-        app.buttons["adjustPhotoContinue"].tap()
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Reading choices on Check photo"; shot.lifetime = .keepAlways; add(shot)
         app.buttons["readLocal"].tap()
-        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Import reading choices"; shot.lifetime = .keepAlways; add(shot)
-        app.buttons["readingMethodContinue"].tap()
         XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["sendReceiptAI"].exists)
     }
@@ -886,10 +872,11 @@ extension ReceiptUploadUITests {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Inset white crop corners"; shot.lifetime = .keepAlways; add(shot)
         let start = corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: -45, dy: -30)))
-        app.buttons["adjustPhotoContinue"].tap()
+        XCTAssertFalse(app.buttons["readLocal"].exists)
+        XCTAssertFalse(app.buttons["previewAI"].exists)
+        app.buttons["applyImportCrop"].tap()
         XCTAssertTrue(app.staticTexts["Check photo"].waitForExistence(timeout: 5))
         XCTAssertFalse(corner.exists)
-        app.buttons["adjustPhotoContinue"].tap()
         XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 5))
     }
     func testReadingStatusVisibleAndCanStop() {
@@ -927,16 +914,19 @@ extension ReceiptUploadUITests {
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p805-upload-fixture", "--t05-light"]
         app.launch()
         XCTAssertTrue(app.buttons["uploadFixture"].waitForExistence(timeout: 20)); app.buttons["uploadFixture"].tap()
-        let photoNext = app.buttons["adjustPhotoContinue"]
+        let photoNext = app.buttons["readLocal"]
         XCTAssertTrue(photoNext.waitForExistence(timeout: 10))
         let photoTip = app.staticTexts["Check that the receipt is sharp, upright and complete. Your original stays unchanged."]
         XCTAssertTrue(photoTip.isHittable)
         XCTAssertLessThan(photoTip.frame.maxY, photoNext.frame.minY)
-        photoNext.tap()
-        let explanation = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "On-device uses Apple Vision offline.")).firstMatch
-        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
-        XCTAssertLessThan(explanation.frame.maxY, app.buttons["readingMethodContinue"].frame.minY)
-        app.buttons["previewAI"].tap(); app.buttons["readingMethodContinue"].tap()
+        let ai = app.buttons["previewAI"]
+        XCTAssertTrue(ai.isHittable)
+        XCTAssertEqual(ai.label, "Read with AI")
+        XCTAssertEqual(photoNext.label, "Read on device")
+        XCTAssertFalse(app.staticTexts["Choose reading method"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "P2402 reading choices on photo check"; shot.lifetime = .keepAlways; add(shot)
+        ai.tap()
         let draw = app.buttons["drawCovers"], undo = app.buttons["Undo"], delete = app.buttons["Delete selected cover"]
         XCTAssertTrue(draw.waitForExistence(timeout: 5))
         let initial = draw.frame

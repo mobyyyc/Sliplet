@@ -344,14 +344,14 @@ struct ReceiptHome: View {
     }
 
     @ToolbarContentBuilder private func workflowToolbar(_ screenFlow: ReceiptWorkspace.Flow, isSearchRoute: Bool) -> some ToolbarContent {
-        let canReturnToImportStep = screenFlow == .preparingUpload && workspace.importStep > 0 && workspace.photoDuplicatePrompt == nil
+        let previousImportStep = screenFlow == .preparingUpload && workspace.photoDuplicatePrompt == nil
+            ? workspace.importStep.previous : nil
         if screenFlow != .wallet && screenFlow != .reading && screenFlow != .loading {
             ToolbarItem(placement: .topBarLeading) {
-                Button(screenFlow == .preparingUpload ? (canReturnToImportStep ? "Back" : "Cancel") : screenFlow == .review ? "Cancel" : isSearchRoute ? "Search" : overviewReceiptID != nil ? "Purchase overview" : "Wallet", systemImage: "chevron.left") {
+                Button(screenFlow == .preparingUpload ? (previousImportStep != nil ? "Back" : "Cancel") : screenFlow == .review ? "Cancel" : isSearchRoute ? "Search" : overviewReceiptID != nil ? "Purchase overview" : "Wallet", systemImage: "chevron.left") {
                     if screenFlow == .preparingUpload && workspace.importCropping { workspace.importCropping = false }
-                    else if canReturnToImportStep {
-                        workspace.importForward = false; workspace.importStep -= 1
-                        workspace.checkpointImport()
+                    else if let previousImportStep {
+                        workspace.navigateImport(to: previousImportStep)
                     }
                     else if screenFlow == .review && !workspace.hasUnsavedReviewChanges { editing = nil; workspace.finishEditing() }
                     else if screenFlow == .review || screenFlow == .reading || screenFlow == .loading || screenFlow == .preparingUpload || (screenFlow == .failed && workspace.image != nil) { editing = nil; discard = true }
