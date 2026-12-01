@@ -145,6 +145,7 @@ final class ReceiptWorkspace {
     private struct ImportReplacement {
         let image: ReceiptImage
         let hash: Data
+        let preview: UIImage?
         let fromCamera: Bool
         let sharedReceiptID: UUID?
     }
@@ -179,7 +180,8 @@ final class ReceiptWorkspace {
     }
     @ObservationIgnored private var checkpointWrite: Task<Void, Never>?
     @ObservationIgnored private var checkpointDelay: Task<Void, Never>?
-    var image: ReceiptImage?
+    var image: ReceiptImage? { didSet { cameraImportPreview = nil } }
+    @ObservationIgnored private var cameraImportPreview: UIImage?
     private(set) var readerInput: ReceiptReviewDraft?
     private(set) var readerRevisionID: UUID?
     var extraction: ReceiptExtraction?
@@ -472,15 +474,21 @@ final class ReceiptWorkspace {
                 ReceiptImportTiming.end(.importInput, since: importStarted)
                 // Image validation is performed off the UI thread, preserving encoded bytes.
                 let validationStarted = ReceiptImportTiming.begin()
-                let decode = Task.detached(priority: .userInitiated) {
+                let decode = Task.detached(priority: .userInitiated) { () throws -> (ReceiptImage, Data, UIImage?) in
                     let image = try ReceiptImage.decode(data)
-                    return (image, Data(SHA256.hash(data: data)))
+                    let hash = Data(SHA256.hash(data: data))
+                    ReceiptImportTiming.end(.importValidate, since: validationStarted)
+                    try Task.checkCancellation()
+                    guard fromCamera && chooseRecognition else { return (image, hash, nil) }
+                    let previewStarted = ReceiptImportTiming.begin()
+                    let preview = try ReceiptPhotoAdjustment.displayImage(image)
+                    ReceiptImportTiming.end(.cameraPhotoPrepare, since: previewStarted)
+                    return (image, hash, preview)
                 }
-                let (image, hash) = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
+                let (image, hash, preview) = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
                 guard self.isCurrent(session), self.flow == .loading else { return }
-                ReceiptImportTiming.end(.importValidate, since: validationStarted)
                 if replacingPendingImport {
-                    self.importReplacement = ImportReplacement(image: image, hash: hash, fromCamera: fromCamera,
+                    self.importReplacement = ImportReplacement(image: image, hash: hash, preview: preview, fromCamera: fromCamera,
                                                                sharedReceiptID: sharedReceiptID)
                     self.flow = .wallet
                     return
@@ -495,7 +503,7 @@ final class ReceiptWorkspace {
                     self.hasPendingImport = true
                     ReceiptImportTiming.end(.shareAccept, since: shareStarted)
                 }
-                self.prepareImportPhoto(image, hash: hash, id: id, fromCamera: fromCamera)
+                self.prepareImportPhoto(image, hash: hash, preview: preview, id: id, fromCamera: fromCamera)
                 if sharedReceiptID == nil {
                     self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id), original: image.bytes)
                 }
@@ -526,14 +534,21 @@ final class ReceiptWorkspace {
         }
     }
 
-    private func prepareImportPhoto(_ image: ReceiptImage, hash: Data, id: UUID, fromCamera: Bool) {
+    private func prepareImportPhoto(_ image: ReceiptImage, hash: Data, preview: UIImage?, id: UUID, fromCamera: Bool) {
         self.image = image
+        cameraImportPreview = preview
         importPhotoHash = hash
         pendingImportID = id
         importFromCamera = fromCamera
         importStep = .photo
         importCropping = false
         importAdjustment = ReceiptPhotoAdjustment()
+    }
+
+    func takeCameraImportPreview() -> UIImage? {
+        defer { cameraImportPreview = nil }
+        guard importAdjustment.isIdentity, !privacyCovered else { return nil }
+        return cameraImportPreview
     }
 
     func cancelImportReplacement() { importReplacement = nil }
@@ -555,7 +570,8 @@ final class ReceiptWorkspace {
                                                    sharedHandoff: replacement.sharedReceiptID != nil, permit: lease)
                 if replacement.sharedReceiptID != nil { await self?.removeAcceptedShare(id) }
                 guard let self, self.isCurrent(session) else { return }
-                self.prepareImportPhoto(replacement.image, hash: replacement.hash, id: id, fromCamera: replacement.fromCamera)
+                self.prepareImportPhoto(replacement.image, hash: replacement.hash, preview: replacement.preview,
+                                        id: id, fromCamera: replacement.fromCamera)
                 self.importCheckpointError = nil
                 self.saving = false
                 self.flow = .preparingUpload

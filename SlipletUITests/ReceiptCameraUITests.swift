@@ -47,7 +47,7 @@ import XCTest
         XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 15)); app.buttons["original"].tap()
         XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10))
     }
-    func testCancelAndBackgroundDiscardUnacceptedPhoto() {
+    func testCancelDiscardsPhotoAndBackgroundPreservesUnfinishedImport() {
         let app = launch("live")
         app.buttons["cameraShutter"].tap()
         XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10)); app.buttons["back"].tap(); app.buttons["Discard changes"].tap()
@@ -57,9 +57,13 @@ import XCTest
         XCTAssertTrue(app.buttons["cameraShutter"].waitForExistence(timeout: 10)); app.buttons["cameraShutter"].tap()
         XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
         XCUIDevice.shared.press(.home); app.activate()
-        XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 15))
+        let resume = app.buttons["resumePendingImport"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["readLocal"].exists)
         XCTAssertFalse(app.buttons["receipt-0"].exists)
+        resume.tap()
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.images["uploadImage"].waitForExistence(timeout: 10))
     }
     func testDeniedRestrictedAndSimulatorFallback() {
         for fixture in ["denied", "restricted", "unavailable"] {

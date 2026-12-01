@@ -2,7 +2,7 @@
 
 ## Phase 24 · Faster receipt import
 
-P24-01 · Camera and Photos share baseline verified in Simulator. P24-02 · Direct reading choices on Check photo are implemented and verified in Simulator. P24-03 · Import waits profiled in Simulator. P24-04 · Improve the camera handoff and verify the shorter workflow on iPhone. [Plan and results](docs/PHASE24_IMPORT_SPEED.md).
+P24-01 · Camera and Photos share baseline verified in Simulator. P24-02 · Direct reading choices on Check photo are implemented and verified in Simulator. P24-03 · Import waits profiled in Simulator. P24-04 · Concurrent camera handoff implemented and verified in Simulator. Physical iPhone acceptance is pending. [Plan and results](docs/PHASE24_IMPORT_SPEED.md).
 
 ## Phase 23 · Wallet, reading, and review
 

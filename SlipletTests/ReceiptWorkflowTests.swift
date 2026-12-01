@@ -298,6 +298,43 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         reopened.suspend()
     }
 
+    @MainActor func testCameraHandoffUsesOrientedPreviewAndPreservesOriginalOnSingleSave() async throws {
+        let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let image = try SyntheticFixture.imageData()
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(image as CFData, nil))
+        let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let jpeg = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, frame, [kCGImagePropertyOrientation: CGImagePropertyOrientation.right.rawValue] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let original = jpeg as Data
+
+        let workspace = ReceiptWorkspace(directory: dir, keyProvider: Key())
+        workspace.activate(protectedDataAvailable: true); try await wait { workspace.availability == .ready }
+        workspace.startImport(chooseRecognition: true, fromCamera: true) { original }
+        try await wait { workspace.flow == .preparingUpload && workspace.hasPendingImport }
+        let preview = try XCTUnwrap(workspace.takeCameraImportPreview()?.cgImage)
+        XCTAssertEqual(preview.width, frame.height)
+        XCTAssertEqual(preview.height, frame.width)
+        XCTAssertNil(workspace.takeCameraImportPreview())
+        XCTAssertEqual(workspace.image?.bytes, original)
+
+        workspace.manualReview()
+        workspace.draft = draft()
+        workspace.save(asDraft: true)
+        workspace.save(asDraft: true)
+        try await wait { workspace.flow == .detail && !workspace.saving }
+        workspace.suspend()
+        workspace.activate(protectedDataAvailable: true); try await wait { workspace.availability == .ready }
+        XCTAssertEqual(workspace.receipts.count, 1)
+        XCTAssertFalse(workspace.hasPendingImport)
+        workspace.open(try XCTUnwrap(workspace.receipts.first))
+        try await wait { workspace.image != nil }
+        XCTAssertEqual(workspace.image?.bytes, original)
+        XCTAssertEqual(workspace.image?.orientation, .right)
+        workspace.suspend()
+    }
+
     @MainActor func testExactPhotoResumesAndOpensAnArchivedReceiptWithoutSavingAnother() async throws {
         let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
         let store = try ReceiptStore(directory: dir, keyProvider: Key())
@@ -309,7 +346,7 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
 
         let workspace = ReceiptWorkspace(directory: dir, keyProvider: Key())
         workspace.activate(protectedDataAvailable: true); try await wait { workspace.availability == .ready }
-        workspace.startImport(chooseRecognition: true) { image }
+        workspace.startImport(chooseRecognition: true, fromCamera: true) { image }
         try await wait { workspace.photoDuplicatePrompt?.id == archived.id && workspace.hasPendingImport }
         XCTAssertNil(workspace.extraction)
         workspace.suspend()
@@ -505,10 +542,12 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.suspend()
         model.activate(protectedDataAvailable: true)
         try await wait { model.availability == .ready }
-        model.startImport(fromCamera: true, replacingPendingImport: true) { replacement }
+        model.startImport(chooseRecognition: true, fromCamera: true, replacingPendingImport: true) { replacement }
         try await wait { model.importReplacementReady }
+        XCTAssertNil(model.takeCameraImportPreview())
         model.confirmImportReplacement()
         try await wait { model.flow == .preparingUpload }
+        XCTAssertNotNil(model.takeCameraImportPreview())
         model.suspend()
         model.activate(protectedDataAvailable: true)
         try await wait { model.availability == .ready }

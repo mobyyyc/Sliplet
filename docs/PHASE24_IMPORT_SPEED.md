@@ -58,6 +58,25 @@ The on-device Vision job itself had a 515 ms median. The six simulated AI respon
 
 Prioritize the camera-to-Check-photo transition, which contributes roughly 0.54 s on both camera routes. Start preparation during the existing camera dismissal and reuse a single correctly oriented preview where possible. Preserve the original bytes and their validation, retain the native transition, and leave the recognition model and upload consent rules intact. Measure the same handoff again before deciding how much time the change saves.
 
-## P24-04 · Verify the shorter workflow
+## P24-04 · Prepare the photo during the native camera transition
 
-Improve the camera-to-Check-photo transition and repeat the same camera measurements against P24-03. Repeat both original journeys on the iPhone and with the native Photos share sheet. Cover an interrupted import, a queued share while locked, a duplicate photo, and the AI failure path. Confirm the shorter tap counts from P24-02 and verify that each save creates only one receipt and keeps its original attached.
+When capture delivers encoded bytes, Sliplet begins validating the original and preparing its oriented preview as the full-screen camera closes. Check photo uses that preview for its initial image. Rotating, cropping, local recognition, and an explicitly confirmed AI upload continue to use the appropriate original or adjusted image bytes. An unfinished import replacement still requires confirmation before the new photo is saved.
+
+The timing comparison uses six camera runs at each revision on the iPhone 15 Pro Simulator, three with on-device reading and three with mock AI. Elapsed app time runs from the shutter through both camera dismissal and photo readiness, using the timestamps of those events.
+
+| Camera milestone | P24-03 | P24-04 |
+| --- | ---: | ---: |
+| Median elapsed app time from shutter through both milestones | 669 ms | 613 ms |
+| Median photo readiness relative to camera dismissal | 116 ms after | 547 ms before |
+| Median XCTest tap to enabled photo controls, on-device route | 1.87 s | 1.85 s |
+| Median XCTest tap to enabled photo controls, AI route | 1.86 s | 1.89 s |
+
+The photo was prepared before the cover closed in every new sample. The median combined app interval dropped by 56 ms. The native camera dismissal varied more in this run, and the automation-level tap timings showed mixed changes.
+
+All nine timing runs completed. The camera routes took five taps to save an on-device draft and eight to finish with mock AI. The native Photos share took ten taps and one app switch to finish with mock AI. Each tap count held across all three runs of its route.
+
+56 unit tests and seven additional Simulator UI checks passed, along with the unsigned iPhone Release build. Coverage includes an EXIF-rotated JPEG, byte-for-byte original retention after relaunch, repeated Save taps, photo replacement, a saved duplicate, retake, landscape, a Photos share queued while locked, AI timeout recovery, and upload consent after interruption. The old camera test expected the app to discard a captured photo on backgrounding. It failed the same way on P24-03. The revised test verifies explicit discard and confirms that the unfinished photo resumes after a background interruption.
+
+### iPhone verification
+
+Confirm the first photo and a retake are upright on a physical iPhone, then save and reopen one receipt to check that its original is present. Repeat using an image shared from Photos while Sliplet is locked. Record physical shutter-to-photo and live Gemini timings separately from Simulator results.

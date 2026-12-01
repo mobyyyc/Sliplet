@@ -11,7 +11,8 @@ struct ReceiptHome: View {
     @State private var importChoices = false
     @State private var photos = false
     @State private var camera = false
-    @State private var cameraResult: ReceiptCameraResult?
+    @State private var cameraSession: UUID?
+    @State private var chooseExistingAfterCamera = false
     @State private var cameraDismissalStarted: ReceiptImportTiming.Start = nil
     @State private var files = false
     @State private var discard = false
@@ -64,9 +65,47 @@ struct ReceiptHome: View {
     }
 
     @ViewBuilder private func photoSources(replacing: Bool) -> some View {
-        Button("Take a photo") { selectingReplacement = replacing; camera = true }
+        Button("Take a photo") { openCamera(replacing: replacing) }
         Button("Photo library") { selectingReplacement = replacing; photos = true }
         Button("Files") { selectingReplacement = replacing; files = true }
+    }
+
+    private func openCamera(replacing: Bool) {
+        selectingReplacement = replacing
+        cameraSession = workspace.sessionID
+        camera = true
+    }
+
+    private func finishCamera(_ result: ReceiptCameraResult) {
+        guard camera else { return }
+        camera = false
+        guard cameraSession == workspace.sessionID, workspace.active, !workspace.privacyCovered else { return }
+        switch result {
+        case .photo(let bytes):
+            cameraDismissalStarted = ReceiptImportTiming.begin()
+            let replacing = selectingReplacement
+            selectingReplacement = false
+            // Prepare Check photo underneath the closing camera.
+            workspace.startImport(chooseRecognition: true, fromCamera: true, replacingPendingImport: replacing) { bytes }
+        case .existingImage: chooseExistingAfterCamera = true
+        case .cancelled: break
+        }
+    }
+
+    private func cameraDidDismiss() {
+        let session = cameraSession
+        cameraSession = nil
+        ReceiptImportTiming.end(.cameraDismissal, since: cameraDismissalStarted)
+        cameraDismissalStarted = nil
+        let chooseExisting = chooseExistingAfterCamera
+        chooseExistingAfterCamera = false
+        guard session == workspace.sessionID, workspace.active, !workspace.privacyCovered else {
+            selectingReplacement = false
+            return
+        }
+        if chooseExisting { importChoices = true }
+        else { selectingReplacement = false }
+        confirmReplacement = workspace.importReplacementReady
     }
 
     private var readyReturnReminder: UUID? {
@@ -76,7 +115,8 @@ struct ReceiptHome: View {
               !showingReturnReminder, !settings, !sharingReceipt, !walletInformation,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
               !workspace.searchFiltersExpanded, !showingSavedDrafts, presentedPurchaseOverview == nil,
-              !camera, !photos, !files, !delete, !importChoices else { return nil }
+              cameraSession == nil, !workspace.importReplacementReady,
+              !photos, !files, !delete, !importChoices else { return nil }
         return returnReminderRoute.pending
     }
 
@@ -91,25 +131,8 @@ struct ReceiptHome: View {
             screen(isSearchRoute: false)
                 .navigationDestination(isPresented: $workspace.searching) { screen(isSearchRoute: true) }
         }
-        .fullScreenCover(isPresented: $camera, onDismiss: {
-            let result = cameraResult; cameraResult = nil
-            let dismissal = cameraDismissalStarted; cameraDismissalStarted = nil
-            guard session == workspace.sessionID, workspace.active else { return }
-            switch result {
-            case .photo(let bytes):
-                ReceiptImportTiming.end(.cameraDismissal, since: dismissal)
-                let replacing = selectingReplacement
-                selectingReplacement = false
-                workspace.startImport(chooseRecognition: true, fromCamera: true, replacingPendingImport: replacing) { bytes }
-            case .existingImage: importChoices = true
-            default: selectingReplacement = false
-            }
-        }) {
-            ReceiptCameraView { result in
-                if case .photo = result { cameraDismissalStarted = ReceiptImportTiming.begin() }
-                cameraResult = result
-                camera = false
-            }
+        .fullScreenCover(isPresented: $camera, onDismiss: cameraDidDismiss) {
+            ReceiptCameraView(completion: finishCamera)
         }
         .sheet(isPresented: $photos) {
             ReceiptPhotoPicker { loader in
@@ -221,7 +244,7 @@ struct ReceiptHome: View {
         }
         .disabled(workspace.saving)
         .alert("Import progress unavailable", isPresented: Binding(
-            get: { workspace.flow != .wallet && !workspace.openedFromSavedDraftShortcut && workspace.importCheckpointError != nil },
+            get: { cameraSession == nil && workspace.flow != .wallet && !workspace.openedFromSavedDraftShortcut && workspace.importCheckpointError != nil },
             set: { if !$0 { workspace.dismissCheckpointError() } }
         )) {
             Button("OK", role: .cancel) { workspace.dismissCheckpointError() }
@@ -279,7 +302,9 @@ struct ReceiptHome: View {
                 workspace.endSearch()
             }
         }
-        .onChange(of: workspace.importReplacementReady) { _, ready in confirmReplacement = ready }
+        .onChange(of: workspace.importReplacementReady) { _, ready in
+            if cameraSession == nil { confirmReplacement = ready }
+        }
         .onChange(of: workspace.aiConnection.canUseAI) { _, ready in
             if !ready && workspace.aiUploadStarted && workspace.flow == .reading { workspace.stopReading() }
         }
@@ -726,7 +751,7 @@ struct ReceiptHome: View {
             if let record = workspace.photoDuplicatePrompt {
                 duplicatePhoto(record)
             } else {
-                ReceiptUploadPreview(workspace: workspace, retake: { selectingReplacement = false; camera = true })
+                ReceiptUploadPreview(workspace: workspace, retake: { openCamera(replacing: false) })
             }
         case .loading, .reading:
             ReceiptReadingView(openingPhoto: workspace.flow == .loading,

@@ -377,7 +377,13 @@ struct ReceiptUploadPreview: View {
     private func loadPhoto() {
         guard let original = workspace.image else { return }
         let started = ReceiptImportTiming.begin()
-        cancelPreparation(); preparing = true; prepared = nil; preparedPhoto = nil
+        cancelPreparation()
+        if let cameraPreview = workspace.takeCameraImportPreview() {
+            photo = cameraPreview; prepared = original; preparedPhoto = cameraPreview
+            ReceiptImportTiming.end(.photoPrepare, since: started)
+            return
+        }
+        preparing = true; prepared = nil; preparedPhoto = nil
         let adjustment = workspace.importAdjustment
         let token = generation
         task = Task {

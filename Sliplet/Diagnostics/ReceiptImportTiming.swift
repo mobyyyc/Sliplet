@@ -6,7 +6,7 @@ import OSLog
 /// Opt-in local profiling. Every event contains a fixed stage and elapsed milliseconds.
 enum ReceiptImportTiming {
     enum Stage: String {
-        case cameraCapture, cameraPreviewDecode, cameraDismissal
+        case cameraCapture, cameraDismissal, cameraPhotoPrepare
         case importInput, importValidate, shareAccept, importToPhoto, photoPrepare, uploadPrepare
         case localImage, localVision, localReview
         case aiRequest, aiResponse, aiValidate, aiDecode, aiReview

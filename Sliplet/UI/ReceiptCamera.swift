@@ -1,6 +1,5 @@
 import SwiftUI
 @preconcurrency import AVFoundation
-import ImageIO
 
 /// A serial queue owns all capture configuration, start/stop and photo output work.
 /// The preview layer only reads the session; UI updates are delivered to the main actor.
@@ -96,15 +95,13 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
 }
 
 @MainActor @Observable final class ReceiptCameraModel {
-    enum State: Equatable { case starting, live, capturing, review, denied, restricted, unavailable, failed(String) }
+    enum State: Equatable { case starting, live, capturing, captured, denied, restricted, unavailable, failed(String) }
     var state: State = .starting
-    var preview: UIImage?
     @ObservationIgnored weak var previewLayer: AVCaptureVideoPreviewLayer?
     @ObservationIgnored let driver = ReceiptCameraDriver()
     @ObservationIgnored private var bytes: Data?
     @ObservationIgnored private var ended = false
     @ObservationIgnored private var preparing: Task<Void, Never>?
-    @ObservationIgnored private var decoding: Task<Void, Never>?
     @ObservationIgnored private var captureStarted: ReceiptImportTiming.Start = nil
     var fixture: String? {
         #if DEBUG
@@ -149,9 +146,9 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
             guard let self, !self.ended else { return }
             switch event {
             case .live: if self.state == .starting || self.state == .live { self.state = .live }
-            case .photo(let data): self.checkPhoto(data)
+            case .photo(let data): self.receivePhoto(data)
             case .failed(let message):
-                if self.state != .review { self.state = .failed(message) }
+                if self.state != .captured { self.state = .failed(message) }
             }
         }
     }
@@ -162,7 +159,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         #if DEBUG
         if fixture != nil {
             if fixture == "failure" { state = .failed("The photo couldn’t be captured. Try again.") }
-            else { checkPhoto(SyntheticNativePreview.demoFixture(index: 0).0) }
+            else { receivePhoto(SyntheticNativePreview.demoFixture(index: 0).0) }
             return
         }
         #endif
@@ -173,42 +170,22 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         }
         driver.capture(angle: connection.videoRotationAngle)
     }
-    private func checkPhoto(_ data: Data) {
+    private func receivePhoto(_ data: Data) {
+        guard state == .capturing, !ended else { return }
         ReceiptImportTiming.end(.cameraCapture, since: captureStarted)
         captureStarted = nil
-        let previewStarted = ReceiptImportTiming.begin()
-        driver.stop()
-        decoding?.cancel()
-        decoding = Task { [weak self] in
-            // Apply encoded orientation while downsampling only the confirmation preview.
-            // Keep original JPEG bytes intact for Vision and the saved original.
-            let work = Task.detached(priority: .userInitiated) { () -> CGImage? in
-                guard !Task.isCancelled, data.count <= ReceiptStore.maximumAssetBytes,
-                      let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 1600,
-                    kCGImageSourceShouldCacheImmediately: true
-                ] as CFDictionary)
-            }
-            let image = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
-            guard let self, !self.ended, !Task.isCancelled else { return }
-            guard let image else { self.state = .failed("The photo couldn’t be opened. Please retake it."); return }
-            self.bytes = data; self.preview = UIImage(cgImage: image); self.state = .review
-            ReceiptImportTiming.end(.cameraPreviewDecode, since: previewStarted)
-        }
+        bytes = data
+        state = .captured
     }
-    func retake() { bytes = nil; preview = nil; prepare() }
     func usePhoto() -> Data? {
-        guard state == .review, let bytes, !ended else { return nil }
-        close(clearPreview: false); return bytes
+        guard state == .captured, let bytes, !ended else { return nil }
+        close(); return bytes
     }
     func pause() { driver.stop() }
     func resume() { if state == .live && fixture == nil && !ended { run() } }
-    func close(clearPreview: Bool = true) {
-        ended = true; preparing?.cancel(); decoding?.cancel(); bytes = nil
-        if clearPreview { preview = nil }
+    func close() {
+        guard !ended else { return }
+        ended = true; preparing?.cancel(); bytes = nil
         driver.stop()
     }
 }
@@ -254,7 +231,7 @@ struct ReceiptCameraView: View {
                     }
                 }
                 if model.state == .starting { ProgressView("Opening camera").padding(20).background(.regularMaterial, in: .capsule) }
-            } else if model.state == .review {
+            } else if model.state == .captured {
                 ProgressView("Opening photo").tint(.white)
             } else {
                 VStack {
@@ -286,7 +263,7 @@ struct ReceiptCameraView: View {
         .task { model.prepare() }
         .onDisappear { model.close() }
         .onChange(of: model.state) { _, state in
-            if state == .review, let bytes = model.usePhoto() { completion(.photo(bytes)) }
+            if state == .captured, let bytes = model.usePhoto() { completion(.photo(bytes)) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { finish(.cancelled) }
@@ -359,7 +336,7 @@ struct ReceiptCameraView: View {
         default: "Choose a receipt image from Photos or Files."
         }
     }
-    private func finish(_ result: ReceiptCameraResult) { model.close(clearPreview: false); completion(result) }
+    private func finish(_ result: ReceiptCameraResult) { model.close(); completion(result) }
     #if DEBUG
     private var fictionalPreview: some View {
         ZStack {
