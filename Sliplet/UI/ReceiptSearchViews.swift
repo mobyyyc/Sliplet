@@ -28,41 +28,69 @@ struct ReceiptSearchDetailView: View {
     private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemReduceMotion) }
 
     var body: some View {
-        ScrollView {
-            if let record = workspace.selected {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let match = workspace.searchMatch,
-                       match.basis != .merchant || match.matchedText != record.current.fields.merchant {
-                        ReceiptSearchContext(workspace: workspace, match: match)
-                    }
-                    VStack(alignment: .leading, spacing: 20) {
-                        HStack(alignment: .top) {
-                            if !ReceiptCompletion.isComplete(record) { Label("Needs review", systemImage: "exclamationmark.circle") }
-                            Spacer()
-                            if record.isStarred { Image(systemName: "star.fill").accessibilityLabel("Starred") }
-                        }.font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                        ReceiptPaper(fields: record.current.fields,
-                                     input: workspace.readerInput, reviewed: ReceiptCompletion.isComplete(record),
-                                     taxedMarkers: record.original.paperTaxedMarkers, highlightedLineID: workspace.searchMatch?.originalOnly == false ? workspace.searchMatch?.itemID : nil, editLine: { workspace.openDetailLine($0) })
-                        VStack(alignment: .leading, spacing: 18) {
-                            if workspace.image == nil && workspace.errorMessage == nil { ProgressView("Loading original").font(.footnote) }
-                            if let error = workspace.errorMessage { Text(error).font(.subheadline) }
-                            if record.current.fields.currency == nil { Text("Currency needs confirmation. Edit to check the saved amounts.").font(.footnote) }
-                        }
-                    }
-                    .padding(.horizontal, 30)
-                    .opacity(revealed ? 1 : 0)
-                    .offset(y: reduceMotion || revealed ? 0 : 12)
-                }.padding(.top, 12).padding(.bottom, 24)
+        ScrollViewReader { proxy in
+            ScrollView {
+                if let record = workspace.selected {
+                    receipt(record, proxy: proxy)
+                }
             }
+            // Context and paper scroll together, including when jumping to a line.
+            .scrollClipDisabled().scrollEdgeEffectStyle(.soft, for: .vertical)
+            .accessibilityIdentifier("detailScreen")
         }
-        // Context and paper share normal scroll layout; there is no fixed search-header occlusion.
-        .scrollClipDisabled().scrollEdgeEffectStyle(.soft, for: .vertical)
-        .accessibilityIdentifier("detailScreen")
         .onAppear {
             withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.22)) { revealed = true }
         }
     }
+
+    private func receipt(_ record: ReceiptRecord, proxy: ScrollViewProxy) -> some View {
+        let match = workspace.searchMatch
+        let itemID = match.flatMap { currentItem($0, in: record) }
+        return VStack(alignment: .leading, spacing: 20) {
+            if let match, match.basis != .merchant || match.matchedText != record.current.fields.merchant {
+                ReceiptSearchContext(workspace: workspace, match: match, showMatchedItem: itemID.map { id in
+                    {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                            proxy.scrollTo(id, anchor: .center)
+                        }
+                    }
+                })
+            }
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .top) {
+                    if !ReceiptCompletion.isComplete(record) {
+                        Label("Needs review", systemImage: "exclamationmark.circle")
+                    }
+                    Spacer()
+                    if record.isStarred { Image(systemName: "star.fill").accessibilityLabel("Starred") }
+                }
+                .font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                ReceiptPaper(fields: record.current.fields, input: workspace.readerInput,
+                             reviewed: ReceiptCompletion.isComplete(record), taxedMarkers: record.original.paperTaxedMarkers,
+                             highlightedLineID: itemID, editLine: { workspace.openDetailLine($0) })
+                VStack(alignment: .leading, spacing: 18) {
+                    if workspace.image == nil && workspace.errorMessage == nil {
+                        ProgressView("Loading original").font(.footnote)
+                    }
+                    if let error = workspace.errorMessage { Text(error).font(.subheadline) }
+                    if record.current.fields.currency == nil {
+                        Text("Currency needs confirmation. Edit to check the saved amounts.").font(.footnote)
+                    }
+                }
+            }
+            .padding(.horizontal, 30)
+            .opacity(revealed ? 1 : 0)
+            .offset(y: reduceMotion || revealed ? 0 : 12)
+        }
+        .padding(.top, 12).padding(.bottom, 24)
+    }
+
+    private func currentItem(_ match: ReceiptSearchIndex.Match, in record: ReceiptRecord) -> UUID? {
+        guard !match.originalOnly, let id = match.itemID,
+              record.current.fields.items.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+
 }
 
 struct ReceiptSearchResultsView: View {
@@ -112,20 +140,17 @@ struct ReceiptSearchResultsView: View {
                 .scrollDismissesKeyboard(.never)
                 .scrollBounceBehavior(.always, axes: .vertical)
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
-                .opacity(pendingRestore == nil ? 1 : 0)
-                .task(id: pendingRestore?.rowID) {
-                    guard let pending = pendingRestore else { return }
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard !Task.isCancelled, pendingRestore?.rowID == pending.rowID else { return }
-                    // A future native List implementation can still show the stable row if
-                    // its backing scroll view is unavailable; never leave a blank surface.
-                    pendingRestore = nil
-                }
                 .onAppear { if isActiveSurface { restore(using: proxy) } }
+                .onChange(of: isActiveSurface) { _, active in
+                    userScrolled = false
+                    if active { restore(using: proxy) }
+                    else { pendingRestore = nil }
+                }
                 .onChange(of: workspace.browseVersion) { _, _ in
                     if isActiveSurface {
                         if workspace.browseAnchor == nil {
-                            pendingRestore = nil; scrollAccess.scrollToStart()
+                            pendingRestore = nil
+                            scrollAccess.scrollToStart()
                             proxy.scrollTo("browse-top", anchor: .top)
                         } else { restore(using: proxy) }
                     }
@@ -202,10 +227,18 @@ struct ReceiptSearchResultsView: View {
         }.frame(width: 0, height: 0).accessibilityHidden(true).allowsHitTesting(false)
     }
     private func restore(using proxy: ScrollViewProxy) {
-        guard let anchor = workspace.browseAnchor, workspace.browsing.indexByID[anchor.rowID] != nil else { return }
+        guard let anchor = workspace.browseAnchor, workspace.browsing.indexByID[anchor.rowID] != nil else {
+            pendingRestore = nil
+            return
+        }
         pendingRestore = anchor
-        proxy.scrollTo(anchor.rowID, anchor: .center)
-        completeRestore()
+        // The retained List normally already has the tapped row on screen.
+        // Resolve by identity only when a data change moved its replacement offscreen.
+        if scrollAccess.rowFrames[anchor.rowID] == nil {
+            proxy.scrollTo(anchor.rowID, anchor: .center)
+        } else {
+            completeRestore()
+        }
     }
     private func completeRestore() {
         guard let anchor = pendingRestore, let frame = scrollAccess.rowFrames[anchor.rowID], frame.maxY > 0 else { return }
@@ -219,6 +252,7 @@ struct ReceiptSearchResultsView: View {
     private func resultRow(_ row: ReceiptBrowsingSnapshot.Row, viewportBottom: CGFloat) -> some View {
         Button {
             remember(row)
+            dismissKeyboard()
             workspace.open(row.record, match: row.match)
         } label: {
             Group {
@@ -334,6 +368,7 @@ struct ReceiptSearchMatchLabel: View {
 struct ReceiptSearchContext: View {
     @Bindable var workspace: ReceiptWorkspace
     let match: ReceiptSearchIndex.Match
+    var showMatchedItem: (() -> Void)? = nil
     @State private var details = false
     @State private var history = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -354,14 +389,34 @@ struct ReceiptSearchContext: View {
                 .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("searchPurchaseHistory")
         }
     }
+    private func matchTitle(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+    }
+
     var body: some View {
         if let record = workspace.selected {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(record.current.fields.items.first(where: { $0.id == match.itemID })?.paperName ?? match.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                        if match.originalOnly { Text("Original text only").font(.caption).foregroundStyle(.secondary) }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    let title = record.current.fields.items.first(where: { $0.id == match.itemID })?.paperName ?? match.title
+                    if let showMatchedItem {
+                        Button(action: showMatchedItem) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                matchTitle(title)
+                                Label("Show on receipt", systemImage: "arrow.down.to.line")
+                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("searchShowOnReceipt")
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            matchTitle(title)
+                            if match.originalOnly { Text("Original text only").font(.caption).foregroundStyle(.secondary) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     Button { details = true } label: { Image(systemName: "info.circle").frame(width: 44, height: 44) }
                         .buttonStyle(.plain).accessibilityLabel("Match details").accessibilityIdentifier("searchMatchDetails")
                     dismissButton

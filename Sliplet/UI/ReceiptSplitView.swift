@@ -68,7 +68,7 @@ struct ReceiptSplitView: View {
                     if let result, let finalizedSummary, !editingFinalized, activePerson == nil {
                         completedSplit(result, summary: finalizedSummary)
                     } else {
-                        splitForm(prepared: prepared, result: result, error: error, finalizedSummary: finalizedSummary, proxy: proxy)
+                        splitForm(prepared: prepared, result: result, error: error, proxy: proxy)
                     }
                 }
             }
@@ -198,28 +198,30 @@ struct ReceiptSplitView: View {
                     Label("Split finalized", systemImage: "checkmark.circle.fill")
                         .font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("splitStatus")
                     Text(record?.current.fields.merchant ?? "Receipt").font(.title2.weight(.semibold))
-                    Text("Total " + money(result.total)).font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary).accessibilityIdentifier("splitExactTotal")
                 }
-                ForEach(plan.participants) { person in
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 10) {
-                            personBadge(person)
-                            Text(person.name).font(.headline)
-                        }
-                        Text(money(result.totals[person.id] ?? 0))
-                            .font(.largeTitle.weight(.semibold).monospacedDigit())
-                            .fixedSize(horizontal: false, vertical: true)
+                LazyVStack(spacing: 0) {
+                    ForEach(plan.participants) { person in
+                        settledPerson(person, amount: result.totals[person.id] ?? 0)
+                        Divider()
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("splitTotal-" + person.name)
+                    Text("Receipt total " + money(result.total))
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 14)
+                        .accessibilityIdentifier("splitExactTotal")
                 }
-                NavigationLink("View breakdown", value: Destination.summary)
-                    .frame(minHeight: 44).accessibilityIdentifier("splitBreakdown")
+                .padding(.horizontal, 16)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                NavigationLink(value: Destination.summary) {
+                    HStack {
+                        Text("View breakdown").font(.subheadline.weight(.medium))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold)).accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("splitBreakdown")
                 if copied {
                     Label("Copied on this device", systemImage: "checkmark")
                         .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("splitCopied")
@@ -228,7 +230,8 @@ struct ReceiptSplitView: View {
         }
         .accessibilityIdentifier("splitCompleted")
         .background(Color(uiColor: .systemGroupedBackground))
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             ReceiptPairedActions {
                 Button("Copy", systemImage: "doc.on.doc") {
                     guard workspace.active, !workspace.privacyCovered else { return }
@@ -241,12 +244,35 @@ struct ReceiptSplitView: View {
             }
             .modifier(ReceiptActionBarLayout())
             .frame(maxWidth: .infinity)
-            .background(Color(uiColor: .systemGroupedBackground))
         }
     }
 
+    private func settledPerson(_ person: SplitParticipant, amount: Int64) -> some View {
+        let amountText = money(amount)
+        let layout = effectiveTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        return layout {
+            HStack(spacing: 8) {
+                personBadge(person)
+                Text(person.name).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Text(amountText)
+                .font(.title2.weight(.semibold).monospacedDigit())
+                .lineLimit(effectiveTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.7).layoutPriority(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(person.name + ", " + amountText)
+        .accessibilityIdentifier("splitTotal-" + person.name)
+    }
+
     private func splitForm(prepared: ReceiptSplitPlan, result: ReceiptSplitResult?, error: SplitError?,
-                           finalizedSummary: String?, proxy: ScrollViewProxy) -> some View {
+                           proxy: ScrollViewProxy) -> some View {
         let policies = Dictionary(prepared.policies.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let components = Dictionary((result?.components ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let visibleAdjustments = (record?.current.fields.adjustments ?? []).filter {
@@ -255,13 +281,7 @@ struct ReceiptSplitView: View {
         return Form {
             if let person = plan.participants.first(where: { $0.id == activePerson }) {
                 Section {
-                    HStack(alignment: .top, spacing: 12) {
-                        personBadge(person)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(person.name).font(.headline).accessibilityIdentifier("splitActivePerson")
-                            Text("\(selectedItems.count) selected · \(sharedCount) shared").font(.subheadline)
-                        }.fixedSize(horizontal: false, vertical: true)
-                    }
+                    assignmentHeader(person)
                     Button {
                         selectedItems.formUnion(unassignedItems.map(\.id))
                     } label: {
@@ -269,7 +289,6 @@ struct ReceiptSplitView: View {
                     }
                     .disabled(unassignedItems.allSatisfy { selectedItems.contains($0.id) })
                     .accessibilityIdentifier("splitSelectUnassigned")
-                    Button("Edit name or color") { editingPerson = person }.accessibilityIdentifier("splitEditPerson")
                 }
             } else {
                 peopleSection
@@ -287,20 +306,8 @@ struct ReceiptSplitView: View {
                         LabeledContent(person.name) { Text(money(result.totals[person.id] ?? 0)).foregroundStyle(Color(uiColor: .label)) }.accessibilityIdentifier("splitTotal-\(person.name)")
                     }
                     LabeledContent("Exact total") { Text(money(result.total)).foregroundStyle(Color(uiColor: .label)) }.font(.headline).accessibilityElement(children: .combine).accessibilityIdentifier("splitExactTotal")
-                    if effectiveTypeSize.isAccessibilitySize && finalizedSummary == nil {
+                    if effectiveTypeSize.isAccessibilitySize && summary == nil {
                         saveChoicesButton
-                    }
-                    if let summary = finalizedSummary {
-                        Label("Split finalized", systemImage: "checkmark.circle")
-                            .accessibilityIdentifier("splitStatus")
-                        NavigationLink("View summary", value: Destination.summary)
-                        Button("Copy summary", systemImage: "doc.on.doc") {
-                            guard workspace.active, !workspace.privacyCovered else { return }
-                            UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: summary]], options: [.localOnly: true])
-                            copied = true
-                        }.accessibilityIdentifier("splitCopy")
-                        ShareLink(item: summary) { Label("Share summary", systemImage: "square.and.arrow.up") }.accessibilityIdentifier("splitShare")
-                        if copied { Text("Copied on this device.").accessibilityIdentifier("splitCopied") }
                     }
                 } header: {
                     Text("Amounts").id(SectionAnchor.amounts)
@@ -392,6 +399,29 @@ struct ReceiptSplitView: View {
                     }.accessibilityIdentifier("splitAdjustment-\(index)")
                 }
             }
+        }
+    }
+
+    private func assignmentHeader(_ person: SplitParticipant) -> some View {
+        HStack(spacing: 10) {
+            personBadge(person)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(person.name).font(.headline).accessibilityIdentifier("splitActivePerson")
+                Text(sharedCount == 0 ? "\(selectedItems.count) selected"
+                     : "\(selectedItems.count) selected · \(sharedCount) shared")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                editingPerson = person
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit name or color")
+            .accessibilityIdentifier("splitEditPerson")
         }
     }
 
@@ -611,41 +641,68 @@ struct ReceiptSplitView: View {
     private var sharedCount: Int {
         selectedItems.filter { item in plan.assignments[item, default: []].contains { $0 != activePerson } }.count
     }
-    private func personBadge(_ person: SplitParticipant) -> some View {
-        Text("\(plan.number(for: person))")
-            .font(.system(size: 13, weight: .bold, design: .monospaced))
+    private func personBadge(_ person: SplitParticipant, compact: Bool = false) -> some View {
+        let size: CGFloat = compact ? 21 : 30
+        return Text("\(plan.number(for: person))")
+            .font(.system(size: compact ? 10 : 13, weight: .bold, design: .monospaced))
             .lineLimit(1).minimumScaleFactor(0.65)
-            .frame(width: 30, height: 30)
+            .frame(width: size, height: size)
             .background(plan.color(for: person).tint.opacity(0.18), in: Circle())
             .overlay(Circle().strokeBorder(plan.color(for: person).tint, lineWidth: 1.5))
             .accessibilityHidden(true)
     }
     private func purchaseRow(_ item: ReceiptLine) -> some View {
         let selected = activePerson != nil && selectedItems.contains(item.id)
-        let ids = Set(plan.assignments[item.id, default: []].filter { $0 != activePerson })
-            .union(selected ? [activePerson!] : activePerson == nil ? plan.assignments[item.id, default: []] : [])
+        var ids = Set(plan.assignments[item.id, default: []])
+        if let activePerson {
+            if selected { ids.insert(activePerson) }
+            else { ids.remove(activePerson) }
+        }
+        let people = plan.participants.filter { ids.contains($0.id) }
         let highlight = plan.participants.first(where: { $0.id == activePerson })
-            .map { plan.color(for: $0).tint.opacity(0.07) } ?? .clear
-        return HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.description ?? "Purchase")
-                if let amount = item.amount { Text(money(amount.minorUnits)).font(.subheadline) }
-                HStack(spacing: 4) {
-                    ForEach(plan.participants.filter { ids.contains($0.id) }.prefix(5)) { person in personBadge(person) }
-                    Text(ids.isEmpty ? "Unassigned" : ids.count > 1 ? "Shared equally · \(ids.count) people" : plan.participants.first(where: { ids.contains($0.id) })?.name ?? "Assigned")
-                        .font(.caption)
+            .map { plan.color(for: $0).tint.opacity(0.13) } ?? .clear
+        let name = item.paperName
+        let amount = item.amount.map { money($0.minorUnits) }
+        let status = people.count > 1 ? "Shared equally · \(people.count) people" : people.first?.name ?? "Unassigned"
+        let priceLayout = effectiveTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                priceLayout {
+                    Text(name).fontWeight(.medium)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let amount {
+                        Text(amount).font(.subheadline.monospacedDigit())
+                            .lineLimit(effectiveTypeSize.isAccessibilitySize ? nil : 1)
+                            .minimumScaleFactor(0.7).layoutPriority(1)
+                    }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if activePerson != nil { Image(systemName: selected ? "checkmark.circle.fill" : "circle") }
-        }.foregroundStyle(.primary)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 48)
-            .background(selected ? highlight : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel((item.description ?? "Purchase") + ", " + (item.amount.map { money($0.minorUnits) } ?? "Amount missing") + ", " + (ids.isEmpty ? "Unassigned" : plan.participants.filter { ids.contains($0.id) }.map { "\($0.name), person \(plan.number(for: $0))" }.joined(separator: ", ")) + (ids.count > 1 ? ", Shared equally" : ""))
+                HStack(spacing: 5) {
+                    if !effectiveTypeSize.isAccessibilitySize {
+                        ForEach(people.prefix(3)) { person in personBadge(person, compact: true) }
+                    }
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if activePerson != nil {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.body.weight(.medium)).accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(.primary)
+        .padding(.vertical, 7)
+        .padding(.horizontal, 8)
+        .frame(minHeight: 48)
+        .background(selected ? highlight : .clear, in: .rect(cornerRadius: 12))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([name, amount ?? "Amount missing"] + (people.isEmpty ? ["Unassigned"]
+            : people.map { "\($0.name), person \(plan.number(for: $0))" })
+            + (people.count > 1 ? ["Shared equally"] : [])).joined(separator: ", "))
     }
+
     private func toggle(_ id: UUID, in ids: inout [UUID], selected: Bool) {
         ids.removeAll { $0 == id }; if selected { ids.append(id) }
     }

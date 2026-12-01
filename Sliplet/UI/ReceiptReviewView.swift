@@ -731,24 +731,31 @@ struct ReceiptPaper: View {
     }
 
     @ViewBuilder private func editableRow<Content: View>(_ id: UUID, @ViewBuilder content: () -> Content) -> some View {
-        let row = content().frame(maxWidth: .infinity, minHeight: minimumRowHeight, alignment: .leading)
+        let needsReview = reviewAttention.contains(.line(id))
+        let isHighlighted = highlightedLineID == id
+        let row = content()
+            .frame(maxWidth: .infinity, minHeight: minimumRowHeight, alignment: .leading)
+            .background {
+                if isHighlighted {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(.primary.opacity(0.10))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(.primary.opacity(0.48)).frame(width: 3).padding(.vertical, 3)
+                        }
+                        .padding(.horizontal, -8)
+                }
+            }
         if let editLine {
-            let needsReview = reviewAttention.contains(.line(id))
             Button { editLine(id) } label: {
                 if needsReview { attentionRow { row } }
                 else { row.contentShape(Rectangle()) }
             }
             .buttonStyle(ReceiptRowPressStyle())
-            .accessibilityValue(needsReview ? "Needs review" : "")
+            .accessibilityValue(needsReview ? "Needs review" : isHighlighted ? "Search match" : "")
             .accessibilityHint("Edit this line")
             .accessibilityIdentifier("paperLine-" + id.uuidString)
-        } else if highlightedLineID == id {
+        } else if isHighlighted {
             row
-                .background {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(.primary.opacity(0.08))
-                        .padding(.horizontal, -8)
-                }
                 .accessibilityHint("Purchase opened from history")
                 .accessibilityIdentifier("historyHighlightedPurchase")
         } else {

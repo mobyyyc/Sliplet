@@ -2,7 +2,7 @@
 
 ## Phase 23 · Wallet, reading, and review
 
-P23-01 · The Paper First layout with the Leather Pocket material is implemented and verified in Simulator. P23-02 · The Wallet-to-reader transition is refined and verified in Simulator. P23-03 · Paper-first receipt review is implemented and verified in Simulator. P23-04 · Refine search and split screens. [Design and verification](docs/PHASE23_WALLET_AND_REVIEW.md).
+P23-01 · The Paper First layout with the Leather Pocket material is implemented and verified in Simulator. P23-02 · The Wallet-to-reader transition is refined and verified in Simulator. P23-03 · Paper-first receipt review is implemented and verified in Simulator. P23-04 · Search highlighting, result restoration, and split layout are implemented and verified in Simulator. [Design and verification](docs/PHASE23_WALLET_AND_REVIEW.md).
 
 ## Phase 22 · Import from the iOS share sheet
 

@@ -293,9 +293,6 @@ struct ReceiptHome: View {
         let chrome = AnyView(content.toolbar { screenToolbar(screenFlow, isSearchRoute: isSearchRoute) })
         return chrome
         .safeAreaBar(edge: .top, spacing: 0) {
-            if isSearchRoute && screenFlow == .wallet && workspace.hasBrowseFilters && !workspace.privacyCovered {
-                ReceiptActiveFiltersBar(workspace: workspace)
-            }
             if screenFlow == .detail && !workspace.privacyCovered, let record = workspace.selected,
                let reminder = workspace.returnReminders?[record.id] {
                 returnReminderBanner(reminder)
@@ -681,22 +678,28 @@ struct ReceiptHome: View {
             let shortcutDetail = workspace.openedFromSavedDraftShortcut && screenFlow == .detail
             let hideHome = screenFlow == .review || shortcutDetail
             if isSearchRoute {
-                switch screenFlow {
-                case .review: ReceiptReviewView(workspace: workspace, editing: $editing)
-                case .detail: ReceiptSearchDetailView(workspace: workspace)
-                default:
-                    ReceiptSearchResultsView(workspace: workspace, requestDelete: requestBrowseDeletion) {
-                        searchFocused = false
+                let showingResults = screenFlow == .wallet
+                ZStack {
+                    VStack(spacing: 0) {
+                        if workspace.hasBrowseFilters { ReceiptActiveFiltersBar(workspace: workspace) }
+                        ReceiptSearchResultsView(workspace: workspace, requestDelete: requestBrowseDeletion) {
+                            searchFocused = false
+                        }
                     }
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            searchBar.modifier(ReceiptActionBarLayout())
-                        }
-                        .background {
-                            SearchScreenAppearance(action: focusSearchAfterPush)
-                                .frame(width: 0, height: 0)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        searchBar.modifier(ReceiptActionBarLayout())
+                    }
+                    .background {
+                        SearchScreenAppearance(action: focusSearchAfterPush)
+                            .frame(width: 0, height: 0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .opacity(showingResults ? 1 : 0)
+                    .allowsHitTesting(showingResults)
+                    .accessibilityHidden(true, isEnabled: !showingResults)
+                    if screenFlow == .review { ReceiptReviewView(workspace: workspace, editing: $editing) }
+                    else if screenFlow == .detail { ReceiptSearchDetailView(workspace: workspace) }
                 }
             } else {
                 ZStack {

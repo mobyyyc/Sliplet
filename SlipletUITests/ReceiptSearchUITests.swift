@@ -103,6 +103,47 @@ import Vision
         reveal(app.descendants(matching: .any)["receiptPaperTotal"], app: app)
         returnToResults(app); app.terminate()
     }
+    func testSearchJumpsToTheExactLateItemAndKeepsItEditable() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "long-wallet", "--search-long-paper", "--t05-dark"]
+        app.launch()
+        let searchButton = app.buttons["receiptSearch"]
+        XCTAssertTrue(searchButton.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 30))
+        searchButton.tap()
+        let query = app.searchFields.firstMatch
+        XCTAssertTrue(query.waitForExistence(timeout: 10))
+        query.tap()
+        query.typeText("TEST GROCERY 30")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        let match = matches(app).matching(NSPredicate(format: "label CONTAINS %@", "TEST GROCERY 30")).firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 12))
+        XCTAssertTrue(match.isHittable)
+        let identifier = match.identifier
+        match.tap()
+        let jump = app.buttons["searchShowOnReceipt"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        jump.tap()
+        let matchedRow = app.scrollViews["detailScreen"].buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'paperLine-' AND value == 'Search match'")).firstMatch
+        XCTAssertTrue(matchedRow.waitForExistence(timeout: 10))
+        XCTAssertTrue(matchedRow.isHittable)
+        XCTAssertTrue(matchedRow.label.contains("TEST GROCERY 30"), matchedRow.label)
+        XCTAssertLessThan(matchedRow.frame.maxY, app.buttons["edit"].frame.minY)
+        capture(app, "P2304-late-search-match")
+        matchedRow.tap()
+        XCTAssertTrue(app.buttons["editSavedLine"].waitForExistence(timeout: 10))
+        app.buttons["applyFocusedCorrection"].tap()
+        XCTAssertTrue(matchedRow.isHittable)
+        app.buttons["back"].tap()
+        XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons[identifier].isHittable)
+        XCTAssertEqual(query.value as? String, "TEST GROCERY 30")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.terminate()
+    }
+
     func testFictionalImageImportReviewSplitShareSearchAndEvidence() throws {
         let app = XCUIApplication(); app.launchArguments = ["--t05-synthetic-preview", "search-import", "--t05-light"]
         app.launch(); XCTAssertTrue(app.buttons["searchDemoImport"].waitForExistence(timeout: 30)); app.buttons["searchDemoImport"].tap()
@@ -164,6 +205,7 @@ import Vision
             if query == "removed apples" || query == "fennel" {
                 XCTAssertFalse(match.label.contains("CAD")); capture(app, query == "fennel" ? "unparsed-source-result" : "removed-original-result")
                 match.tap(); XCTAssertTrue(app.buttons["searchOriginal"].waitForExistence(timeout: 10))
+                XCTAssertFalse(app.buttons["searchShowOnReceipt"].exists)
                 XCTAssertFalse(app.staticTexts["CAD 0.99"].exists)
                 returnToResults(app)
             }
@@ -218,17 +260,30 @@ import Vision
         XCTAssertTrue(summary.waitForExistence(timeout: 10))
         XCTAssertTrue((summary.value as? String)?.contains("FICTIONAL GROVE") == true)
         capture(app, "P1106-compact-filters")
-        let identifier = matches(app).element(boundBy: 1).identifier
-        let target = app.buttons[identifier]
-        reveal(target, app: app)
+        for _ in 0..<3 { app.swipeUp(velocity: .slow) }
+        let visible = matches(app).allElementsBoundByIndex.filter {
+            $0.isHittable && $0.frame.midY > app.frame.midY - 100 && $0.frame.midY < app.frame.midY + 100
+        }
+        guard let target = visible.first else { return XCTFail("Expected a visible result midway through the filtered list") }
+        let identifier = target.identifier
+        let resultY = target.frame.minY
+        capture(app, "P2304-filtered-position-before-open")
         target.tap()
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 10)); app.buttons["back"].tap()
         XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons[identifier].isHittable)
+        XCTAssertEqual(app.buttons[identifier].frame.minY, resultY, accuracy: 4)
+        capture(app, "P2304-filtered-position-after-return")
         XCTAssertEqual(app.searchFields.firstMatch.value as? String, "苹果")
         XCTAssertFalse(app.buttons["searchMerchantFilter"].exists)
-        XCTAssertTrue(summary.isHittable)
-        summary.tap()
+        XCTAssertTrue((summary.value as? String)?.contains("FICTIONAL GROVE") == true)
+        let filterFrame = summary.frame
+        XCTAssertTrue(app.frame.contains(filterFrame))
+        // Tap the visible bar while still in the middle of the list. Do not let XCTest
+        // scroll a potentially covered control into view before the tap.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: filterFrame.midX - app.frame.minX, dy: filterFrame.midY - app.frame.minY)
+        ).tap()
         XCTAssertTrue(app.navigationBars["Active filters"].waitForExistence(timeout: 10))
         let clear = app.buttons["searchClearFilters"]
         XCTAssertTrue(clear.isHittable)

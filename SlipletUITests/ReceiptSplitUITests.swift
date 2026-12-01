@@ -93,15 +93,26 @@ import XCTest
         app.buttons["splitReviewTax"].tap()
         chooseTax(app)
         XCTAssertTrue(app.buttons["splitFinalize"].isEnabled); app.buttons["splitFinalize"].tap()
-        let copy = app.buttons["splitCopy"]; reveal(copy, app: app)
+        let copy = app.buttons["splitCopy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        XCTAssertTrue(copy.isHittable)
         XCTAssertTrue(app.staticTexts["splitExactTotal"].label.contains("15.63"))
         XCTAssertTrue(app.scrollViews["splitCompleted"].exists)
         XCTAssertFalse(app.buttons["splitAddPerson"].exists)
         XCTAssertFalse(app.buttons["splitAdjustmentOptions"].exists)
         XCTAssertFalse(app.buttons["splitFinalize"].exists)
+        let totals = ["Alex", "Blair", "Casey"].map { app.descendants(matching: .any)["splitTotal-" + $0].firstMatch }
+        for total in totals {
+            XCTAssertTrue(total.isHittable)
+            XCTAssertTrue(total.label.contains("CAD"))
+            XCTAssertLessThan(total.frame.maxY, copy.frame.minY)
+        }
+        XCTAssertLessThan(totals[0].frame.midY, totals[1].frame.midY)
+        XCTAssertLessThan(totals[1].frame.midY, totals[2].frame.midY)
         capture(app, "Completed split with prominent person amounts")
         copy.tap(); XCTAssertTrue(app.staticTexts["splitCopied"].waitForExistence(timeout: 5))
-        reveal(app.buttons["splitShare"], app: app); app.buttons["splitShare"].tap()
+        let share = app.buttons["splitShare"]
+        XCTAssertTrue(share.isHittable); share.tap()
         capture(app, "T06-native-share-sheet")
         let systemCopy = app.cells.matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
         XCTAssertTrue(systemCopy.waitForExistence(timeout: 10)); systemCopy.tap()
@@ -111,7 +122,8 @@ import XCTest
         app.terminate(); app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light"]; app.launch()
         let paper = app.buttons["receipt-0"]; XCTAssertTrue(paper.waitForExistence(timeout: 30)); paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 15)); openSplit(app)
-        reveal(app.buttons["splitCopy"], app: app); XCTAssertTrue(app.buttons["splitCopy"].exists)
+        XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        XCTAssertTrue(copy.isHittable)
         XCTAssertTrue(app.staticTexts["splitExactTotal"].label.contains("15.63")); capture(app, "T06-restarted-split")
         app.buttons["splitDone"].tap(); app.buttons["edit"].tap(); XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 10)); app.buttons["saveDraft"].tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10)); openSplit(app)
@@ -355,6 +367,8 @@ import XCTest
         capture(app, "Dark completed split")
         app.buttons["splitEditCompleted"].tap()
         XCTAssertTrue(app.buttons["splitAddPerson"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["splitCopy"].exists)
+        XCTAssertFalse(app.buttons["splitShare"].exists)
         app.terminate()
     }
 

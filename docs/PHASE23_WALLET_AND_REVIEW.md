@@ -26,6 +26,14 @@ The focused editors still compare against the original and apply changes explici
 
 Nine targeted UI tests and 38 unit tests passed. The Simulator covered clean and partial recognition, direct field correction and cancellation, comparison with the original at the same scroll position, manual fallback, draft recovery, and saved receipt editing. Light and dark captures were inspected. The unsigned iPhone Release build passed. Physical-device verification remains pending.
 
-## Next steps
+## P23-04 · Search matches and split totals
 
-- P23-04 · Refine search result highlights, return position, and the hierarchy of split assignments and completed totals.
+Search keeps the native results list mounted behind the receipt. Returning reuses the previous position and aligns the tapped result if the viewport or data changed. The active filter bar has its own layout above the list so it remains tappable while scrolled. If a result disappears after an edit or organization action, the existing neighbor fallback still applies. A matched current item has a subtle mark on the paper and stays editable. Show on receipt jumps to that exact row, including on a long receipt. Matches found only in the original still open the original evidence.
+
+The assignment screen puts the person's name and selection count together, keeps Select all unassigned available, and aligns item prices with their descriptions at standard text sizes. The completed view groups each person with their amount, followed by the receipt total and optional breakdown. Editing remains separate from copying and sharing a finalized split. Allocation, rounding, tax review and persistence still use the existing rules.
+
+The iPhone 15 Pro Simulator returned a tapped result in a scrolled filtered search on a 500-receipt wallet to within four points of its previous position and opened the active filters directly from that position. Opening a result with the keyboard visible dismissed it and restored the query on return. A match near the end of a 31-item receipt scrolled into view, remained highlighted, and opened line details. The split checks covered bulk selection, undo, larger text and Reduce Motion, explicit tax allocation, and copy, share, and persistence after finalization. Fourteen targeted UI cases passed across the verification runs, including archive recovery and Purchase History. The search, split calculation, and split persistence unit suites passed all 45 checks. The unsigned iPhone Release build passed.
+
+## Phase 23 device verification
+
+Simulator work for all four Phase 23 tasks is complete. When the owner requests a phone update, check Wallet motion and long receipt return, paper-first import review, search position, and the completed split on the iPhone.
