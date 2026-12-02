@@ -15,6 +15,9 @@ struct ReceiptStackProjection {
     private let amplitude: CGFloat = (150 - 48) / ReceiptWalletLayout.pitch
     private let width: CGFloat
     private let focus: CGFloat
+    private let anchorCurve: CGFloat
+
+    var logicalReadingY: CGFloat { focus }
 
     init(viewportHeight: CGFloat, readingY: CGFloat, anchor: CGFloat) {
         self.viewportHeight = viewportHeight; self.readingY = readingY; self.anchor = anchor
@@ -26,10 +29,11 @@ struct ReceiptStackProjection {
             if span < anchor - readingY { low = distance } else { high = distance }
         }
         focus = anchor - (low + high) / 2
+        anchorCurve = tanh((anchor - focus) / width)
     }
     func position(_ logicalY: CGFloat) -> CGFloat {
         anchor + minimum * (logicalY - anchor)
-        + amplitude * width * (tanh((logicalY - focus) / width) - tanh((anchor - focus) / width))
+        + amplitude * width * (tanh((logicalY - focus) / width) - anchorCurve)
     }
     func logicalPosition(_ displayedY: CGFloat) -> CGFloat {
         var low = anchor - 20_000, high = anchor + 20_000
@@ -71,10 +75,25 @@ private struct WalletStackOrigin: Equatable {
 
 private struct WalletDepartingPaper: Identifiable {
     let record: ReceiptRecord
+    let preview: ReceiptWalletPreview
     let index: Int
     let frame: CGRect
     let travel: CGFloat
     var id: UUID { record.id }
+}
+
+@MainActor private final class WalletScrollTracking {
+    var sectionCursor = ReceiptWalletSectionCursor()
+    var lastSectionFeedback: ContinuousClock.Instant?
+    private var cachedProjection: ReceiptStackProjection?
+
+    func projection(viewportHeight: CGFloat, readingY: CGFloat, anchor: CGFloat) -> ReceiptStackProjection {
+        if let cachedProjection, cachedProjection.viewportHeight == viewportHeight,
+           cachedProjection.readingY == readingY, cachedProjection.anchor == anchor { return cachedProjection }
+        let projection = ReceiptStackProjection(viewportHeight: viewportHeight, readingY: readingY, anchor: anchor)
+        cachedProjection = projection
+        return projection
+    }
 }
 
 /// One retained scene: papers leave in their screen order while the selected paper lifts in place.
@@ -109,10 +128,9 @@ struct ReceiptWalletScene: View {
     }
     @State private var jumpToNewest = 0
     @State private var stackSceneY: CGFloat?
-    @State private var sectionCursor = ReceiptWalletSectionCursor()
-    @State private var userScrollingSections = false
+    @State private var tracking = WalletScrollTracking()
+    @State private var walletScrollPhase: ScrollPhase = .idle
     @State private var sectionFeedback = 0
-    @State private var lastSectionFeedback: ContinuousClock.Instant?
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var accessiblePaperHeight: CGFloat = 190
     @ScaledMetric(relativeTo: .caption) private var accessibleHeadingHeight = ReceiptWalletLayout.headingHeight
@@ -225,6 +243,7 @@ struct ReceiptWalletScene: View {
                     }
                     .onChange(of: workspace.searching) { _, searching in
                         if searching {
+                            saveWalletPosition(in: geometry)
                             searchPosition = WalletSearchPosition(offset: scrollOffset, receiptIDs: layout.receiptIDs)
                         } else if let position = searchPosition {
                             searchPosition = nil
@@ -252,10 +271,9 @@ struct ReceiptWalletScene: View {
                         guard let id, let section = layout.sections.first(where: { $0.id == id }) else { return }
                         revealedID = nil
                         let curve = projection(in: geometry)
-                        let readingPosition = elastic ? curve.logicalPosition(curve.readingY) : curve.readingY
+                        let readingPosition = elastic ? curve.logicalReadingY : curve.readingY
                         let target = max(0, stackTop(in: geometry) + offset(section.indices.lowerBound) - readingPosition)
                         withAnimation(motion) { walletScroll.scrollTo(y: target) }
-                        workspace.walletMonthID = section.id
                         workspace.walletJumpID = nil
                     }
                     .opacity(presented == nil ? 1 : 0)
@@ -264,14 +282,15 @@ struct ReceiptWalletScene: View {
                     .accessibilityHidden(true, isEnabled: presented != nil)
                     .scrollBounceBehavior(.always)
                     .scrollPosition($walletScroll)
-                    .onScrollPhaseChange { _, phase in
-                        userScrollingSections = phase == .interacting || phase == .decelerating
+                    .onScrollPhaseChange { _, phase, context in
+                        walletScrollPhase = phase
+                        if phase == .idle && !workspace.searching {
+                            let offset = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                            saveWalletPosition(in: geometry, at: offset)
+                        }
                     }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                         scrollOffset = offset
-                        if positioned && presented == nil && !workspace.searching && !workspace.openedFromSavedDraftShortcut && !records.isEmpty {
-                            workspace.walletScrollOffset = offset
-                        }
                     }
                     .walletScreenEdges(in: geometry)
                 }
@@ -282,7 +301,7 @@ struct ReceiptWalletScene: View {
                         .zIndex(Double(records.count) + 1.9)
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        walletPocket { jumpToNewest += 1 }
+                        walletPocket(in: geometry) { jumpToNewest += 1 }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("walletScene")) } action: {
                                 walletHeight = $0.height
                                 if presented == nil { walletFrame = $0 }
@@ -303,7 +322,7 @@ struct ReceiptWalletScene: View {
                     // The entire live stack is hidden. Each visible neighbour has one frozen
                     // scene sibling, retaining its original depth for both directions.
                     ForEach(departingPapers) { paper in
-                        ReceiptPreviewSurface(record: paper.record, emphasized: paper.index == records.count - 1)
+                        ReceiptPreviewSurface(preview: paper.preview, emphasized: paper.index == records.count - 1)
                             .frame(width: paper.frame.width, height: paper.frame.height)
                             .rotationEffect(.degrees(elastic ? tilt(paper.index) : 0))
                             .offset(x: paper.frame.minX + walletShift.width,
@@ -324,7 +343,7 @@ struct ReceiptWalletScene: View {
                             .offset(y: pocketY + walletFrame.height - 12)
                             .opacity(expanded ? 0 : 1)
                             .zIndex(Double(records.count) + 1.9)
-                        walletPocket {}
+                        walletPocket(in: geometry) {}
                             .frame(width: walletFrame.width, height: walletFrame.height)
                             .offset(x: pocketX, y: pocketY)
                             .opacity(expanded ? 0 : 1)
@@ -344,6 +363,7 @@ struct ReceiptWalletScene: View {
                     positioned = false; stackSceneY = nil; scrollOffset = 0; openingOffset = 0
                 }
             }
+            .onDisappear { if !workspace.searching { saveWalletPosition(in: geometry) } }
             .onChange(of: workspace.selected) { _, current in
                 guard let current, presented?.id == current.id else { return }
                 presented = current
@@ -378,8 +398,29 @@ struct ReceiptWalletScene: View {
 
         }
     }
+    private func saveWalletPosition(in geometry: GeometryProxy, at finalOffset: CGFloat? = nil) {
+        guard positioned, presented == nil, workspace.active, !workspace.openedFromSavedDraftShortcut, !records.isEmpty else { return }
+        let position = finalOffset ?? scrollOffset
+        let curve = projection(in: geometry)
+        // Scroll phase can report the settled offset just before the geometry callback.
+        let baseY = (stackSceneY ?? stackTop(in: geometry)) + scrollOffset - position
+        let reading = (elastic ? curve.logicalReadingY : curve.readingY) - baseY
+        let index = min(records.count - 1, elastic ? layout.lowerBound(reading) : plainLayout.lowerBound(reading))
+        let y = baseY + offset(index)
+        let drift = reduceMotion ? 0 : -22 * tanh(position / 400) - endBounce * 0.22
+        workspace.walletScrollOffset = position
+        workspace.walletAnchorID = layout.receiptIDs[index]
+        workspace.walletAnchorY = (elastic ? curve.displayedPosition(y, endPull: endBounce) : y) + drift
+    }
+
+    private func preview(for record: ReceiptRecord) -> ReceiptWalletPreview {
+        if let preview = workspace.walletPreviews[record.id], preview.matches(record) { return preview }
+        return ReceiptWalletPreview(record: record)
+    }
+
     private func preparePresentation(_ record: ReceiptRecord, geometry: GeometryProxy, tappedFrame: CGRect? = nil) {
         openingOffset = scrollOffset
+        workspace.walletScrollOffset = openingOffset
         // Keep the transition at the same screen position while native bars change the scene's insets.
         walletSceneOrigin = geometry.frame(in: .global).origin
         let snapshot = records
@@ -404,7 +445,7 @@ struct ReceiptWalletScene: View {
             guard neighbour.id != record.id, let frame = frames[neighbour.id],
                   frame.maxY > -geometry.safeAreaInsets.top - 48,
                   frame.minY < geometry.size.height + geometry.safeAreaInsets.bottom + 48 else { return nil }
-            return WalletDepartingPaper(record: neighbour, index: index, frame: frame,
+            return WalletDepartingPaper(record: neighbour, preview: preview(for: neighbour), index: index, frame: frame,
                 travel: ReceiptDepartureGeometry.travel(frame: frame, selected: selectedFrame,
                     viewportHeight: geometry.size.height, topInset: geometry.safeAreaInsets.top,
                     bottomInset: geometry.safeAreaInsets.bottom))
@@ -453,7 +494,7 @@ struct ReceiptWalletScene: View {
         }
         departingPapers = records.enumerated().compactMap { index, record in
             guard record.id != presented?.id, let frame = frames[record.id] else { return nil }
-            return WalletDepartingPaper(record: record, index: index, frame: frame,
+            return WalletDepartingPaper(record: record, preview: preview(for: record), index: index, frame: frame,
                 travel: ReceiptDepartureGeometry.travel(frame: frame, selected: origin,
                     viewportHeight: geometry.size.height, topInset: geometry.safeAreaInsets.top,
                     bottomInset: geometry.safeAreaInsets.bottom))
@@ -464,7 +505,7 @@ struct ReceiptWalletScene: View {
     }
     private func projection(in geometry: GeometryProxy) -> ReceiptStackProjection {
         let fullHeight = geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
-        return ReceiptStackProjection(viewportHeight: geometry.size.height,
+        return tracking.projection(viewportHeight: geometry.size.height,
             readingY: fullHeight / 3 - geometry.safeAreaInsets.top,
             anchor: geometry.size.height - walletHeight - 20 + tuckedDepth - ReceiptWalletLayout.paperHeight)
     }
@@ -519,40 +560,30 @@ struct ReceiptWalletScene: View {
             stackSceneY = value
             updateSectionFeedback(layout: renderLayout, curve: curve, baseY: value,
                                   elastic: isElastic, plain: plain, headingHeight: header)
-            if presented == nil && !workspace.openedFromSavedDraftShortcut {
-                let logical = (isElastic ? curve.logicalPosition(curve.readingY) : curve.readingY) - value
-                if !renderLayout.receiptIDs.isEmpty {
-                    let index = min(renderLayout.receiptIDs.count - 1,
-                                    isElastic ? renderLayout.lowerBound(logical) : plain.lowerBound(logical))
-                    workspace.walletMonthID = renderLayout.sections[renderLayout.sectionIndices[index]].id
-                    workspace.walletAnchorID = renderLayout.receiptIDs[index]
-                    let logicalY = value + (isElastic ? renderLayout.offsets[index] : plain.offset(index))
-                    workspace.walletAnchorY = (isElastic ? curve.displayedPosition(logicalY, endPull: endBounce) : logicalY) + pocketMotion
-                }
-            }
+            // Initial placement and geometry changes at rest have no phase transition.
+            if walletScrollPhase == .idle && !workspace.searching { saveWalletPosition(in: geometry) }
         }
         .padding(.horizontal, 10)
     }
     private func updateSectionFeedback(layout: ReceiptWalletLayout, curve: ReceiptStackProjection,
                                        baseY: CGFloat, elastic: Bool, plain: ReceiptWalletPlainLayout,
                                        headingHeight: CGFloat) {
-        let userScrolling = userScrollingSections && positioned && presented == nil && workspace.flow == .wallet
+        let userScrolling = (walletScrollPhase == .interacting || walletScrollPhase == .decelerating)
+            && positioned && presented == nil && workspace.flow == .wallet
             && workspace.active && !workspace.privacyCovered && !workspace.searching && !workspace.openedFromSavedDraftShortcut
         let headingCenterShift = pocketMotion - headingHeight / 2
         let feedbackY = elastic ? curve.sectionFeedbackY(headingCenterShift: headingCenterShift, endPull: endBounce)
             : curve.readingY
-        var cursor = sectionCursor
-        let crossed = cursor.update(in: layout, readingY: feedbackY, userScrolling: userScrolling) { section in
+        let crossed = tracking.sectionCursor.update(in: layout, readingY: feedbackY, userScrolling: userScrolling) { section in
             let index = section.indices.lowerBound
             let logicalY = baseY + (elastic ? layout.offsets[index] : plain.offset(index))
             let paperY = elastic ? curve.displayedPosition(logicalY, endPull: endBounce) : logicalY
             return paperY + headingCenterShift
         }
-        if cursor != sectionCursor { sectionCursor = cursor }
         guard crossed, hapticFeedbackEnabled, scenePhase == .active else { return }
         let now = ContinuousClock.now
-        if let lastSectionFeedback, lastSectionFeedback.duration(to: now) < .milliseconds(110) { return }
-        lastSectionFeedback = now
+        if let last = tracking.lastSectionFeedback, last.duration(to: now) < .milliseconds(110) { return }
+        tracking.lastSectionFeedback = now
         sectionFeedback &+= 1
     }
     private func visibleIndices(_ curve: ReceiptStackProjection, baseY: CGFloat) -> Range<Int> {
@@ -596,12 +627,14 @@ struct ReceiptWalletScene: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     private func card(_ record: ReceiptRecord, index: Int, frame: CGRect, geometry: GeometryProxy) -> some View {
-        return ReceiptSwipePaper(record: record, identifier: "receipt-\(index)", emphasized: index == records.count - 1) {
+        return ReceiptSwipePaper(record: record, preview: preview(for: record), identifier: "receipt-\(index)",
+                                emphasized: index == records.count - 1) {
             guard workspace.walletLayout.indexByID[record.id] != nil else { return }
             // Freeze the screen rectangle before navigation changes native insets.
             preparePresentation(record, geometry: geometry, tappedFrame: frame)
             workspace.open(record)
         } perform: { action in
+            saveWalletPosition(in: geometry)
             if action == .delete { requestDelete(record) } else { workspace.organize(record, action: action) }
         } onPresentationChanged: { isPresented in
             if isPresented { revealedID = record.id }
@@ -620,10 +653,15 @@ struct ReceiptWalletScene: View {
     private func tilt(_ index: Int) -> Double {
         typeSize.isAccessibilitySize ? 0 : [-0.32, 0.40, -0.24, 0.34][index % 4]
     }
-    private func walletPocket(_ jump: @escaping () -> Void) -> some View {
+    private func walletPocket(in geometry: GeometryProxy, _ jump: @escaping () -> Void) -> some View {
         WalletCrown(count: records.count, filtered: workspace.hasBrowseFilters,
-                    draftCount: workspace.savedDraftShortcutCount, showDrafts: openSavedDrafts,
-                    showOverview: { openOverview(records.last.flatMap(ReceiptHistory.monthKey)) }, jumpToLatest: jump)
+                    draftCount: workspace.savedDraftShortcutCount, showDrafts: {
+                        saveWalletPosition(in: geometry)
+                        openSavedDrafts()
+                    }, showOverview: {
+                        saveWalletPosition(in: geometry)
+                        openOverview(records.last.flatMap(ReceiptHistory.monthKey))
+                    }, jumpToLatest: jump)
             .fixedSize(horizontal: false, vertical: true)
             .allowsHitTesting(presented == nil)
     }
@@ -654,7 +692,7 @@ struct ReceiptWalletScene: View {
     private func liftedPaper(_ record: ReceiptRecord, origin: CGRect) -> some View {
         let current = workspace.selected?.id == record.id ? workspace.selected! : record
         let emphasized = layout.indexByID[record.id] == records.count - 1
-        return WalletReadingScene(record: current, emphasized: emphasized, input: workspace.readerInput, contentReady: workspace.readerRevisionID == current.current.id || workspace.errorMessage != nil, expanded: expanded, settled: readerSettled, origin: origin,
+        return WalletReadingScene(record: current, preview: preview(for: current), emphasized: emphasized, input: workspace.readerInput, contentReady: workspace.readerRevisionID == current.current.id || workspace.errorMessage != nil, expanded: expanded, settled: readerSettled, origin: origin,
                            tilt: selectedTilt, reduceMotion: reduceMotion,
                            error: workspace.errorMessage,
                            loading: selectedID != nil && workspace.image == nil && workspace.errorMessage == nil,
@@ -677,6 +715,7 @@ struct ReceiptWalletScene: View {
 /// the wallet transition without making the scroll extent depend on animation geometry.
 private struct WalletReadingScene: View {
     let record: ReceiptRecord
+    let preview: ReceiptWalletPreview
     let emphasized: Bool
     let expanded: Bool
     let origin: CGRect
@@ -694,10 +733,10 @@ private struct WalletReadingScene: View {
     @State private var openingFrame: CGRect?
     @State private var readerPosition = WalletReaderPosition()
     let settled: Bool
-    init(record: ReceiptRecord, emphasized: Bool, input: ReceiptReviewDraft?, contentReady: Bool, expanded: Bool, settled: Bool, origin: CGRect, tilt: Double,
+    init(record: ReceiptRecord, preview: ReceiptWalletPreview, emphasized: Bool, input: ReceiptReviewDraft?, contentReady: Bool, expanded: Bool, settled: Bool, origin: CGRect, tilt: Double,
          reduceMotion: Bool, error: String?, loading: Bool, showingReader: Bool,
          editLine: ((UUID) -> Void)?, onReady: @escaping () -> Void) {
-        self.record = record; self.emphasized = emphasized; self.expanded = expanded; self.settled = settled; self.origin = origin; self.tilt = tilt
+        self.record = record; self.preview = preview; self.emphasized = emphasized; self.expanded = expanded; self.settled = settled; self.origin = origin; self.tilt = tilt
         self.reduceMotion = reduceMotion; self.error = error; self.loading = loading
         self.showingReader = showingReader
         self.onReady = onReady
@@ -716,14 +755,14 @@ private struct WalletReadingScene: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack {
-                            if !ReceiptCompletion.isComplete(record) { Label("Needs review", systemImage: "exclamationmark.circle") }
+                            if !preview.isComplete { Label("Needs review", systemImage: "exclamationmark.circle") }
                             Spacer()
                             if record.isStarred { Image(systemName: "star.fill").accessibilityLabel("Starred") }
                         }.font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 34).padding(.top, 10)
                             .opacity(expanded ? 1 : 0)
                         ReceiptPaper(fields: record.current.fields, input: reviewInput ?? retainedInput,
-                                     reviewed: ReceiptCompletion.isComplete(record), taxedMarkers: taxedMarkers, editLine: editLine)
+                                     reviewed: preview.isComplete, taxedMarkers: taxedMarkers, editLine: editLine)
                             .fixedSize(horizontal: false, vertical: true)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                                 // Retain the last visible reader bounds, including its actual scroll position.
@@ -751,7 +790,8 @@ private struct WalletReadingScene: View {
                 .allowsHitTesting(expanded)
                 .accessibilityIdentifier("detailScreen")
 
-                WalletMorphingPaper(reviewInput: reviewInput ?? retainedInput, record: record, emphasized: emphasized, taxedMarkers: taxedMarkers,
+                WalletMorphingPaper(reviewInput: reviewInput ?? retainedInput, record: record, preview: preview,
+                                    emphasized: emphasized, taxedMarkers: taxedMarkers,
                                     settled: settled, progress: expanded ? 1 : 0,
                                     origin: origin, destination: destination, tilt: tilt, reduceMotion: reduceMotion)
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
@@ -783,6 +823,7 @@ private struct WalletReadingScene: View {
 private struct WalletMorphingPaper: View, Animatable {
     let reviewInput: ReceiptReviewDraft?
     let record: ReceiptRecord
+    let preview: ReceiptWalletPreview
     let emphasized: Bool
     let taxedMarkers: Set<String>
     let settled: Bool
@@ -814,11 +855,11 @@ private struct WalletMorphingPaper: View, Animatable {
         let width = max(0, blend(start.width, destination.width))
         let height = max(0, blend(start.height, destination.height))
         return ZStack(alignment: .topLeading) {
-            WalletReadingContent(fields: record.current.fields, input: reviewInput, reviewed: ReceiptCompletion.isComplete(record), taxedMarkers: taxedMarkers).equatable()
+            WalletReadingContent(fields: record.current.fields, input: reviewInput, reviewed: preview.isComplete, taxedMarkers: taxedMarkers).equatable()
                 .frame(width: destination.width).fixedSize(horizontal: false, vertical: true)
                 .scaleEffect(x: destination.width > 0 ? width / destination.width : 1, y: 1, anchor: .topLeading)
                 .opacity(detailOpacity)
-            ReceiptPreviewPaper(record: record, emphasized: emphasized).equatable()
+            ReceiptPreviewPaper(preview: preview, emphasized: emphasized).equatable()
                 .frame(width: origin.width, height: origin.height, alignment: .topLeading)
                 .scaleEffect(x: origin.width > 0 ? width / origin.width : 1, y: 1, anchor: .topLeading)
                 .opacity(previewOpacity).accessibilityHidden(true)
@@ -1070,6 +1111,7 @@ struct ReceiptPaperBackground: View {
 
 private struct ReceiptSwipePaper: View {
     let record: ReceiptRecord
+    let preview: ReceiptWalletPreview
     let identifier: String
     let emphasized: Bool
     var open: () -> Void
@@ -1078,29 +1120,63 @@ private struct ReceiptSwipePaper: View {
 
     var body: some View {
         Button(action: open) {
-            ReceiptPreviewSurface(record: record, emphasized: emphasized)
+            ReceiptPreviewSurface(preview: preview, emphasized: emphasized)
                 .contentShape(ReceiptPaperEdge())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(summary)
+        .accessibilityLabel(preview.accessibilitySummary)
         .accessibilityHint("Opens receipt")
         .accessibilityIdentifier(identifier)
         .accessibilityAction(named: Text(record.isStarred ? "Unstar" : "Star")) { perform(.star) }
         .receiptSwipeActions(record, identifier: identifier, perform: perform,
                              onPresentationChanged: onPresentationChanged)
     }
-    private var summary: String {
-        [record.current.fields.merchant ?? "Merchant missing", ExactInput.dateText(record.current.fields.purchaseDate),
-         record.current.fields.total.map { "\($0.currency.code) \(ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale))" } ?? "Total missing",
-         record.isStarred ? "Starred" : "", ReceiptCompletion.isComplete(record) ? "Finished" : "Needs review"].filter { !$0.isEmpty }.joined(separator: ", ")
+}
+
+/// Presentation data shared by the paper, its accessibility label and the draft shortcut.
+struct ReceiptWalletPreview: Equatable, Sendable {
+    struct Item: Identifiable, Equatable, Sendable {
+        let id: UUID
+        let name: String
+        let amount: String
+    }
+
+    let revisionID: UUID
+    let merchant: String
+    let total: String
+    let date: String
+    let isStarred: Bool
+    let isComplete: Bool
+    let items: [Item]
+    let accessibilitySummary: String
+
+    init(record: ReceiptRecord, locale: Locale = .current) {
+        let fields = record.current.fields
+        revisionID = record.current.id
+        merchant = fields.merchant ?? "Merchant missing"
+        total = fields.total.map { "\($0.currency.code) \(ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale))" } ?? "Total missing"
+        date = PurchasePresentation.date(fields.purchaseDate, locale: locale)
+        isStarred = record.isStarred
+        isComplete = ReceiptCompletion.isComplete(record)
+        items = fields.items.prefix(2).map {
+            Item(id: $0.id, name: $0.paperName,
+                 amount: $0.amount.map { ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale) } ?? "—")
+        }
+        accessibilitySummary = [merchant, ExactInput.dateText(fields.purchaseDate), total,
+                                isStarred ? "Starred" : "", isComplete ? "Finished" : "Needs review"]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    func matches(_ record: ReceiptRecord) -> Bool {
+        revisionID == record.current.id && isStarred == record.isStarred
     }
 }
 
 private struct ReceiptPreviewSurface: View {
-    let record: ReceiptRecord
+    let preview: ReceiptWalletPreview
     let emphasized: Bool
     var body: some View {
-        ReceiptPreviewPaper(record: record, emphasized: emphasized).equatable()
+        ReceiptPreviewPaper(preview: preview, emphasized: emphasized).equatable()
             .frame(maxHeight: .infinity, alignment: .top)
             .background { ReceiptPaperBackground(walletPreview: true) }
             .receiptPaperStyle()
@@ -1109,29 +1185,27 @@ private struct ReceiptPreviewSurface: View {
 
 struct ReceiptPreviewPaper: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.record.id == rhs.record.id && lhs.record.current.id == rhs.record.current.id
-            && lhs.record.organization == rhs.record.organization && lhs.emphasized == rhs.emphasized
+        lhs.preview == rhs.preview && lhs.emphasized == rhs.emphasized
     }
-    let record: ReceiptRecord
+    let preview: ReceiptWalletPreview
     let emphasized: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var fields: ReceiptFields { record.current.fields }
     private var merchant: some View {
-        Text(fields.merchant ?? "Merchant missing")
+        Text(preview.merchant)
             .font(emphasized ? .title3.weight(.semibold) : .subheadline.weight(.semibold))
             .lineLimit(emphasized || typeSize.isAccessibilitySize ? 2 : 1)
     }
     private var total: some View {
-        Text(fields.total.map { "\($0.currency.code) \(ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale))" } ?? "Total missing")
+        Text(preview.total)
             .font(emphasized ? .subheadline.weight(.bold) : .footnote.weight(.semibold))
             .monospacedDigit().lineLimit(1)
     }
     private var metadata: some View {
         HStack(spacing: 7) {
-            Text(PurchasePresentation.date(fields.purchaseDate)).lineLimit(1)
-            if record.isStarred { Image(systemName: "star.fill") }
-            if !ReceiptCompletion.isComplete(record) {
+            Text(preview.date).lineLimit(1)
+            if preview.isStarred { Image(systemName: "star.fill") }
+            if !preview.isComplete {
                 Label("Needs review", systemImage: "exclamationmark.circle")
             } else if emphasized {
                 ReceiptReviewedMark()
@@ -1151,14 +1225,14 @@ struct ReceiptPreviewPaper: View, Equatable {
                 }
             }
             metadata
-            if !typeSize.isAccessibilitySize && !fields.items.isEmpty {
+            if !typeSize.isAccessibilitySize && !preview.items.isEmpty {
                 PaperRule().stroke(.primary.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .frame(height: 1).padding(.vertical, emphasized ? 2 : 0)
-                ForEach(fields.items.prefix(2)) { item in
+                ForEach(preview.items) { item in
                     HStack(alignment: .firstTextBaseline) {
-                        Text(item.paperName).lineLimit(1)
+                        Text(item.name).lineLimit(1)
                         Spacer(minLength: 12)
-                        Text(item.amount.map { ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale) } ?? "—")
+                        Text(item.amount)
                     }.font(.footnote).receiptPaperSecondaryInk()
                 }
             }

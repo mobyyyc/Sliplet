@@ -133,6 +133,43 @@ final class ReceiptWalletLayoutTests: XCTestCase {
         XCTAssertEqual(workspace.walletLayout.sections.map(\.id), ["latest"])
         XCTAssertEqual(workspace.walletLayout.receiptIDs, [second.id])
     }
+    @MainActor func testWalletPreviewTracksReviewEditsAndOrganizationChanges() throws {
+        let workspace = ReceiptWorkspace()
+        let original = SearchFixture.record()
+        workspace.receipts = [original]
+        let finished = try XCTUnwrap(workspace.walletPreviews[original.id])
+        XCTAssertTrue(finished.isComplete)
+        XCTAssertTrue(workspace.activeSavedDrafts.isEmpty)
+
+        var draft = original
+        draft.organization = ReceiptOrganization(archived: false, starred: true)
+        workspace.receipts = [draft]
+        XCTAssertTrue(try XCTUnwrap(workspace.walletPreviews[draft.id]).accessibilitySummary.contains("Starred"))
+
+        var fields = original.original.fields
+        fields.merchant = "UPDATED FICTIONAL STORE"
+        let revision = ReceiptRevision(id: UUID(), createdAt: original.updatedAt, fields: fields, review: .draft)
+        draft = ReceiptRecord(id: original.id, createdAt: original.createdAt, updatedAt: original.updatedAt,
+            original: original.original, asset: original.asset, revisions: original.revisions + [revision],
+            organization: draft.organization)
+        workspace.receipts = [draft]
+        let updated = try XCTUnwrap(workspace.walletPreviews[draft.id])
+        XCTAssertFalse(updated.isComplete)
+        XCTAssertEqual(updated.merchant, "UPDATED FICTIONAL STORE")
+        XCTAssertEqual(updated.total, "CAD 6.00")
+        XCTAssertEqual(updated.items.map(\.id), fields.items.prefix(2).map(\.id))
+        XCTAssertTrue(updated.accessibilitySummary.contains("Needs review"))
+        XCTAssertEqual(workspace.activeSavedDrafts.map(\.id), [draft.id])
+
+        draft.organization = ReceiptOrganization(archived: true, starred: true)
+        workspace.receipts = [draft]
+        XCTAssertEqual(workspace.walletPreviews[draft.id], updated)
+        XCTAssertTrue(workspace.activeSavedDrafts.isEmpty)
+
+        workspace.receipts = []
+        XCTAssertTrue(workspace.walletPreviews.isEmpty)
+    }
+
     private func dated(_ date: ReceiptDate) -> ReceiptRecord {
         let base = SearchFixture.record(); var fields = base.current.fields; fields.purchaseDate = date
         return ReceiptRecord(id: base.id, createdAt: base.createdAt, updatedAt: base.updatedAt, original: base.original, asset: base.asset,

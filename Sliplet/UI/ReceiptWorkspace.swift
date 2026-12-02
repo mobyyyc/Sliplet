@@ -15,7 +15,8 @@ final class ReceiptWorkspace {
         if let preparedSearchIndex { searchIndex = preparedSearchIndex; self.preparedSearchIndex = nil }
         else { searchIndex.update(receipts) }
         orderedReceipts = receipts.sorted(by: ReceiptHistory.newestFirst)
-        activeSavedDrafts = orderedReceipts.filter(Self.isActiveSavedDraft)
+        refreshWalletPreviews()
+        activeSavedDrafts = orderedReceipts.filter { !$0.isArchived && walletPreviews[$0.id]?.isComplete == false }
         let previousWallet = walletLayout
         browseMerchants = Array(Set(receipts.compactMap { $0.current.fields.merchant })).sorted()
         browseMonths = Array(Set(receipts.compactMap(ReceiptHistory.monthKey))).sorted(by: >)
@@ -24,7 +25,7 @@ final class ReceiptWorkspace {
         browseMonthTitles = titles
         refreshBrowsing()
         if walletReceipts.isEmpty {
-            walletFocus = nil; walletAnchorID = nil; walletAnchorY = nil; walletScrollOffset = nil; walletMonthID = nil
+            walletFocus = nil; walletAnchorID = nil; walletAnchorY = nil; walletScrollOffset = nil
         }
         if let anchor = walletAnchorID, let previousIndex = previousWallet.indexByID[anchor], !walletReceipts.isEmpty {
             let nextID = walletLayout.indexByID[anchor] == nil
@@ -53,12 +54,14 @@ final class ReceiptWorkspace {
     private(set) var purchaseOverviewRevision = 0
     private(set) var walletReceipts: [ReceiptRecord] = []
     private(set) var walletLayout = ReceiptWalletLayout()
+    private(set) var walletPreviews: [UUID: ReceiptWalletPreview] = [:]
+    @ObservationIgnored private var walletPreviewLocale = Locale.current
+    @ObservationIgnored private var preparedWalletPreviews: (locale: Locale, previews: [UUID: ReceiptWalletPreview])?
     private var walletGroupingDay = ReceiptBrowsingPeriod.today()
-    var walletScrollOffset: CGFloat?
-    var walletAnchorID: UUID?
-    var walletAnchorY: CGFloat?
+    @ObservationIgnored var walletScrollOffset: CGFloat?
+    @ObservationIgnored var walletAnchorID: UUID?
+    @ObservationIgnored var walletAnchorY: CGFloat?
     var walletFocus: ReceiptWalletFocus?
-    var walletMonthID: String?
     var walletJumpID: String?
     var searching = false
     var browsingFilter = ReceiptBrowsingFilter() { didSet { if browsingFilter != oldValue { refreshBrowsing(resetAnchor: true) } } }
@@ -285,11 +288,19 @@ final class ReceiptWorkspace {
                 #endif
                 let pending = try await opened.hasPendingImport()
                 let reminders = try? await opened.returnReminders()
-                let indexing = Task.detached(priority: .userInitiated) { ReceiptSearchIndex(records) }
-                let index = await withTaskCancellationHandler { await indexing.value } onCancel: { indexing.cancel() }
+                let locale = Locale.current
+                let preparation = Task.detached(priority: .userInitiated) {
+                    let index = ReceiptSearchIndex(records)
+                    let previews = Self.makeWalletPreviews(for: records, locale: locale)
+                    return (index, previews)
+                }
+                let (index, previews) = await withTaskCancellationHandler {
+                    await preparation.value
+                } onCancel: { preparation.cancel() }
                 try lease.check()
                 guard self.isCurrent(session) else { return }
                 self.preparedSearchIndex = index
+                self.preparedWalletPreviews = (locale, previews)
                 self.hasPendingImport = pending
                 self.returnReminders = reminders
                 self.receipts = records; self.walletSettings = settings; self.availability = .ready
@@ -323,14 +334,14 @@ final class ReceiptWorkspace {
             await lastSavedEdit?.value
             try? await closing?.close()
         }
-        preparedSearchIndex = nil; receipts = []; selected = nil; image = nil; extraction = nil
+        preparedSearchIndex = nil; preparedWalletPreviews = nil; receipts = []; selected = nil; image = nil; extraction = nil
         returnReminders = nil; scheduledReturnReminders = []
         readerInput = nil; readerRevisionID = nil
         draft = ReceiptReviewDraft(); reviewBaseline = nil; sourceVisible = false; detailLine = nil; splitVisible = false; sourceLineIDs = []
         savedDraftNavigation = nil; savedDraftOpenError = nil
         errorMessage = nil; notice = nil; saving = false; flow = .wallet; availability = .closed
         merchantFilter = .all; monthFilter = .all
-        walletScrollOffset = nil; walletAnchorID = nil; walletAnchorY = nil; walletFocus = nil; walletMonthID = nil; walletJumpID = nil
+        walletScrollOffset = nil; walletAnchorID = nil; walletAnchorY = nil; walletFocus = nil; walletJumpID = nil
         searching = false; browsingFilter = ReceiptBrowsingFilter()
         searchQuery = ""; searchMatch = nil; includeArchived = false
         searchFiltersExpanded = false; searchReturnID = nil; browseAnchor = nil
@@ -400,6 +411,30 @@ final class ReceiptWorkspace {
         searchReturnID = nil
     }
     func refreshCalendarGrouping() { refreshBrowsing() }
+
+    func refreshWalletPreviews() {
+        let locale = Locale.current
+        let prepared = preparedWalletPreviews
+        preparedWalletPreviews = nil
+        let previous = locale == walletPreviewLocale ? walletPreviews : [:]
+        let previews: [UUID: ReceiptWalletPreview]
+        if let prepared, prepared.locale == locale {
+            previews = prepared.previews
+        } else {
+            previews = Self.makeWalletPreviews(for: receipts, locale: locale, reusing: previous)
+        }
+        walletPreviewLocale = locale
+        if previews != walletPreviews { walletPreviews = previews }
+    }
+
+    nonisolated private static func makeWalletPreviews(
+        for records: [ReceiptRecord], locale: Locale, reusing previous: [UUID: ReceiptWalletPreview] = [:]
+    ) -> [UUID: ReceiptWalletPreview] {
+        Dictionary(uniqueKeysWithValues: records.map { record in
+            if let preview = previous[record.id], preview.matches(record) { return (record.id, preview) }
+            return (record.id, ReceiptWalletPreview(record: record, locale: locale))
+        })
+    }
     func retryOpen() { suspend(); activate(protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable) }
     private func isCurrent(_ session: UUID) -> Bool { active && sessionID == session && !Task.isCancelled }
     func refreshSharedReceipt() async {

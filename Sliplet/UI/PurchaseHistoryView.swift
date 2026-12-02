@@ -190,12 +190,12 @@ struct PurchaseItemHeading: View {
 }
 
 enum PurchasePresentation {
-    static func date(_ value: ReceiptDate?) -> String {
+    static func date(_ value: ReceiptDate?, locale: Locale = .current) -> String {
         guard let value,
               let date = ReceiptDateSelection.calendar().date(from: DateComponents(
                 year: value.year, month: value.month, day: value.day, hour: 12))
         else { return "Date unavailable" }
-        return date.formatted(.dateTime.year().month(.abbreviated).day())
+        return date.formatted(.dateTime.year().month(.abbreviated).day().locale(locale))
     }
 
     static func recordedUnitPrice(_ line: ReceiptLine) -> String? {

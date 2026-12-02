@@ -283,6 +283,9 @@ struct ReceiptHome: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             workspace.refreshCalendarGrouping()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
+            workspace.refreshWalletPreviews()
+        }
         .onChange(of: readyReturnReminder, initial: true) { _, token in
             guard let token else { return }
             returnReminderRoute.pending = nil
