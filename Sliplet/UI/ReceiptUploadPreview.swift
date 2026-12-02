@@ -47,7 +47,6 @@ struct ReceiptUploadPreview: View {
             let sideBySide = window.size.width >= 560 && window.size.width > window.size.height && !typeSize.isAccessibilitySize
             importPage(sideBySide: sideBySide)
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3), value: step)
         .onChange(of: step) { old, new in
             acknowledged = false; drawing = false; failure = nil
             if new.rawValue < old.rawValue {
@@ -96,33 +95,43 @@ struct ReceiptUploadPreview: View {
     private func importPage(sideBySide: Bool) -> some View {
         let inlinePhotoControls = step == .photo && sideBySide
         return GeometryReader { geometry in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    switch step {
-                    case .photo: photoStep(height: geometry.size.height - 24, sideBySide: inlinePhotoControls)
-                    case .privacy: privacyStep(height: geometry.size.height - 24)
-                    case .upload: confirmationStep
-                    }
-                    if let failure { Label(failure, systemImage: "exclamationmark.circle").font(.callout) }
-                    if let message = workspace.errorMessage { Text(message).font(.callout) }
-                }.padding(.horizontal, 20).padding(.vertical, 12)
+            ZStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        switch step {
+                        case .photo: photoStep(height: geometry.size.height - 24, sideBySide: inlinePhotoControls)
+                        case .privacy: privacyStep(height: geometry.size.height - 24)
+                        case .upload: confirmationStep(sideBySide: sideBySide)
+                        }
+                        if let failure { Label(failure, systemImage: "exclamationmark.circle").font(.callout) }
+                        if let message = workspace.errorMessage { Text(message).font(.callout) }
+                    }.padding(.horizontal, 20).padding(.vertical, 12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollClipDisabled()
+                .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .accessibilityIdentifier("importStepContent")
+                .id(step)
+                .transition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .opacity : .asymmetric(
+                    insertion: .offset(x: forward ? 28 : -28).combined(with: .opacity),
+                    removal: .offset(x: forward ? -28 : 28).combined(with: .opacity)))
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollClipDisabled()
-            .scrollEdgeEffectStyle(.soft, for: .vertical)
-            .accessibilityIdentifier("importStepContent")
-            .id(step)
-            .transition(reduceMotion ? .opacity : .asymmetric(
-                insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+            .animation(.easeInOut(duration: ReceiptAccessibility.reduceMotion(reduceMotion) ? 0.16 : 0.28), value: step)
         }
-        .safeAreaBar(edge: .top, spacing: 0) { header }
+        .safeAreaBar(edge: .top, spacing: 0) {
+            Text(title)
+                .font(typeSize.isAccessibilitySize ? .headline : .title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.18), value: title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.top, 5).padding(.bottom, 8)
+        }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if !inlinePhotoControls {
-                VStack(spacing: 12) {
+                VStack(spacing: 9) {
                     if step == .photo { photoControls }
-                    if step == .privacy { coverControls }
-                    if preparing { ProgressView("Preparing photo").font(.caption) }
+                    else if step == .privacy { coverControls }
                     stepActions
                 }.modifier(ReceiptActionBarLayout())
             }
@@ -165,44 +174,13 @@ struct ReceiptUploadPreview: View {
             .accessibilityHint("Reads offline on this iPhone")
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if step != .photo {
-                let current = step == .privacy ? 1 : 2
-                HStack(alignment: .top, spacing: 6) {
-                    ForEach(Array(["Photo", "Privacy", "Upload"].enumerated()), id: \.offset) { index, label in
-                        VStack(spacing: 7) {
-                            Capsule().fill(index <= current ? Color.primary : Color.primary.opacity(0.12)).frame(height: 4)
-                            if !typeSize.isAccessibilitySize {
-                                Text(label)
-                                    .font(.caption.weight(index == current ? .semibold : .regular))
-                                    .foregroundStyle(index <= current ? Color.primary : Color.secondary)
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Step \(current + 1) of 3")
-                if typeSize.isAccessibilitySize {
-                    Text("Photo · Privacy · Upload")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Text(title).font(typeSize.isAccessibilitySize ? .headline : .title2.bold()).accessibilityAddTraits(.isHeader)
-        }
-        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 10)
-    }
-
     @ViewBuilder private func photoStep(height: CGFloat, sideBySide: Bool) -> some View {
         if sideBySide {
-            HStack(alignment: .top, spacing: 20) {
-                photoCanvas.frame(maxWidth: .infinity).frame(height: max(132, height))
-                VStack(spacing: 8) {
-                    photoControls
+            HStack(alignment: .center, spacing: 20) {
+                photoCanvas.frame(maxWidth: .infinity).frame(height: max(154, height))
+                VStack(spacing: 12) {
                     photoGuidance(compact: true)
-                    retakeAction
-                    if preparing { ProgressView("Preparing photo").font(.caption) }
+                    photoControls
                     stepActions
                 }.frame(width: 264)
             }
@@ -210,21 +188,31 @@ struct ReceiptUploadPreview: View {
             ReceiptImportPageLayout(availableHeight: height) {
                 photoCanvas
                 photoGuidance(compact: false)
-                retakeAction
             }
         }
     }
 
     @ViewBuilder private var photoCanvas: some View {
-        if let photo {
-            if cropEditing {
-                ReceiptImportCanvas(image: photo, cropMode: true, regions: $crop, selected: $cropSelection)
-                    .accessibilityIdentifier("photoAdjustmentCanvas")
-            } else {
-                ReceiptImportCanvas(image: preparedPhoto ?? photo, regions: .constant([]), selected: .constant(nil))
-                    .accessibilityIdentifier("photoCheckCanvas")
+        ZStack {
+            if let photo {
+                if cropEditing {
+                    ReceiptImportCanvas(image: photo, cropMode: true, regions: $crop, selected: $cropSelection)
+                        .accessibilityIdentifier("photoAdjustmentCanvas")
+                } else {
+                    ReceiptImportCanvas(image: preparedPhoto ?? photo, regions: .constant([]), selected: .constant(nil))
+                        .accessibilityIdentifier("photoCheckCanvas")
+                }
             }
-        } else { ProgressView("Opening photo") }
+            if preparing || (photo == nil && failure == nil) {
+                ProgressView(photo == nil ? "Opening photo" : "Preparing photo")
+                    .padding(14).modifier(ReceiptImportSurface(radius: 14))
+            } else if photo == nil {
+                Image(systemName: "photo.badge.exclamationmark")
+                    .font(.title).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(ReceiptImportSurface(radius: 20))
     }
 
     private func photoGuidance(compact: Bool) -> some View {
@@ -232,26 +220,16 @@ struct ReceiptUploadPreview: View {
             ? "Drag the white corners. Keep the merchant, items and totals inside. Pinch to zoom."
             : "Check that the receipt is sharp, upright and complete. Your original stays unchanged."
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 8) {
-                guidance("Photo tips", text: compact && !cropEditing ? "Keep the receipt sharp and upright." : tip)
-                if compact && !cropEditing {
-                    Button("AI settings", systemImage: "gearshape") { settings = true }
-                        .labelStyle(.iconOnly).buttonStyle(ReceiptSecondaryStyle(circular: true))
-                        .accessibilityIdentifier("importAISettings")
-                }
-            }
-            if !compact && !cropEditing {
-                HStack(alignment: .center, spacing: 8) {
-                    if workspace.aiConnection.canUseAI {
-                        Text("With AI, review the image before upload.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
+            guidance(compact && !cropEditing ? "Keep the receipt sharp and upright." : tip,
+                     icon: cropEditing ? "viewfinder" : "info.circle")
+            if !cropEditing {
+                HStack {
+                    Spacer()
                     Button(workspace.aiConnection.canUseAI ? "AI settings" : workspace.aiConnection.settingsActionTitle) {
                         settings = true
                     }
                     .font(.footnote.weight(.medium))
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 44, alignment: .center)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("importAISettings")
                 }
@@ -259,105 +237,140 @@ struct ReceiptUploadPreview: View {
         }
     }
 
-    @ViewBuilder private var retakeAction: some View {
-        if workspace.importFromCamera && !cropEditing {
-            Button("Retake photo", systemImage: "camera", action: retake)
-                .buttonStyle(ReceiptSecondaryStyle()).frame(maxWidth: .infinity).accessibilityIdentifier("cameraRetake")
-        }
-    }
     private var photoControls: some View {
-        HStack(spacing: 10) {
-                tool(cropEditing ? "Cancel" : "Crop", icon: cropEditing ? "xmark" : "crop") {
-                    if cropEditing { crop = [workspace.importAdjustment.crop] }
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { cropEditing.toggle() }
-                }.accessibilityIdentifier("cropImportPhoto").accessibilityLabel(cropEditing ? "Cancel crop" : "Crop")
-                tool("Rotate", icon: "rotate.right") {
-                    workspace.importAdjustment.turns = (workspace.importAdjustment.turns + 1) % 4
-                    crop = [CGRect(x: 0, y: 0, width: 1, height: 1)]; workspace.importAdjustment.crop = crop[0]
-                    redactions = []; coverUndo = []; preparedPhoto = nil; loadPhoto()
-                }.accessibilityIdentifier("rotateImportPhoto")
-                tool("Reset", icon: "arrow.counterclockwise") {
-                    workspace.importAdjustment = ReceiptPhotoAdjustment(); crop = [workspace.importAdjustment.crop]
-                    redactions = []; coverUndo = []; preparedPhoto = nil; loadPhoto()
-                }.accessibilityIdentifier("resetImportPhoto")
-            }.disabled(preparing)
+        HStack(spacing: 4) {
+            tool(cropEditing ? "Cancel" : "Crop", icon: cropEditing ? "xmark" : "crop") {
+                if cropEditing { crop = [workspace.importAdjustment.crop] }
+                withAnimation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeInOut(duration: 0.2)) { cropEditing.toggle() }
+            }.accessibilityIdentifier("cropImportPhoto").accessibilityLabel(cropEditing ? "Cancel crop" : "Crop")
+            tool("Rotate", icon: "rotate.right") {
+                workspace.importAdjustment.turns = (workspace.importAdjustment.turns + 1) % 4
+                crop = [CGRect(x: 0, y: 0, width: 1, height: 1)]; workspace.importAdjustment.crop = crop[0]
+                redactions = []; coverUndo = []; preparedPhoto = nil; loadPhoto()
+            }.accessibilityIdentifier("rotateImportPhoto")
+            tool("Reset", icon: "arrow.counterclockwise") {
+                workspace.importAdjustment = ReceiptPhotoAdjustment(); crop = [workspace.importAdjustment.crop]
+                redactions = []; coverUndo = []; preparedPhoto = nil; loadPhoto()
+            }.accessibilityIdentifier("resetImportPhoto")
+            if workspace.importFromCamera && !cropEditing {
+                tool("Retake", icon: "camera", action: retake)
+                    .accessibilityLabel("Retake photo").accessibilityIdentifier("cameraRetake")
+            }
+        }.padding(4).modifier(ReceiptImportSurface()).disabled(preparing)
     }
-    private func tool(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func tool(_ title: String, icon: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(height: 22)
-                if !typeSize.isAccessibilitySize { Text(title).font(.caption.weight(.medium)).lineLimit(1) }
-            }.frame(maxWidth: .infinity, minHeight: 42)
-        }.buttonStyle(ReceiptSecondaryStyle()).accessibilityLabel(title)
+                Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(height: 21)
+                if !typeSize.isAccessibilitySize { Text(title).font(.caption2.weight(.medium)).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(.primary.opacity(selected ? 0.12 : 0), in: .rect(cornerRadius: 14))
+            .contentShape(.rect(cornerRadius: 14))
+        }.buttonStyle(ReceiptImportToolStyle())
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
-    private func guidance(_ title: String, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+    private func guidance(_ text: String, icon: String) -> some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: icon).accessibilityHidden(true)
+        }
+        .font(.footnote).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func privacyStep(height: CGFloat) -> some View {
         ReceiptImportPageLayout(availableHeight: height) {
-            Group {
+            ZStack {
                 if let preparedPhoto {
                     ReceiptImportCanvas(image: preparedPhoto, drawing: drawing, onEditBegan: rememberCovers, regions: Binding(get: { redactions }, set: { redactions = $0 }), selected: $selection)
-                } else { ProgressView("Preparing photo") }
+                }
+                if preparing || (preparedPhoto == nil && failure == nil) {
+                    ProgressView("Preparing photo").padding(14).modifier(ReceiptImportSurface(radius: 14))
+                } else if preparedPhoto == nil {
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .font(.title).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
             }
-            guidance(drawing ? "Draw to hide" : "Privacy tips", text: drawing
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(ReceiptImportSurface(radius: 20))
+            guidance(drawing
                 ? "Drag over sensitive details. Use two fingers to move the photo. Keep items and prices visible."
-                : "Cover personal or payment details. Tap a cover to move or resize it. Pinch to zoom.")
+                : "Cover personal or payment details. Tap a cover to move or resize it. Pinch to zoom.",
+                     icon: "hand.raised")
         }
     }
     private var coverControls: some View {
-        HStack(spacing: 10) {
-                tool(drawing ? "Done" : "Cover", icon: drawing ? "checkmark" : "rectangle.dashed") {
-                    drawing.toggle(); selection = nil
-                }.accessibilityLabel(drawing ? "Done drawing" : "Add cover").accessibilityIdentifier("drawCovers")
-                tool("Undo", icon: "arrow.uturn.backward") {
-                    if let previous = coverUndo.popLast() { redactions = previous }; selection = nil
-                }.disabled(coverUndo.isEmpty)
-                tool("Delete", icon: "trash") {
-                    if let selection, redactions.indices.contains(selection) { rememberCovers(); redactions.remove(at: selection) }
-                    selection = nil
-                }.disabled(selection == nil).accessibilityLabel("Delete selected cover")
-            }
+        HStack(spacing: 4) {
+            tool(drawing ? "Done" : "Cover", icon: drawing ? "checkmark" : "rectangle.dashed", selected: drawing) {
+                drawing.toggle(); selection = nil
+            }.accessibilityLabel(drawing ? "Done drawing" : "Add cover").accessibilityIdentifier("drawCovers")
+            tool("Undo", icon: "arrow.uturn.backward") {
+                if let previous = coverUndo.popLast() { redactions = previous }; selection = nil
+            }.disabled(coverUndo.isEmpty)
+            tool("Delete", icon: "trash") {
+                if let selection, redactions.indices.contains(selection) { rememberCovers(); redactions.remove(at: selection) }
+                selection = nil
+            }.disabled(selection == nil).accessibilityLabel("Delete selected cover")
+        }.padding(4).modifier(ReceiptImportSurface()).disabled(preparing || preparedPhoto == nil)
     }
-    private var confirmationStep: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let preview {
-                Button { expandedPreview = true } label: {
-                    HStack(spacing: 14) {
-                        Image(uiImage: preview).resizable().scaledToFit().frame(width: 48, height: 60)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Final image").font(.headline)
-                            Text("Tap to inspect").font(.subheadline).foregroundStyle(.secondary)
+    private func confirmationStep(sideBySide: Bool) -> some View {
+        let layout = sideBySide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 0) {
+                if let preview {
+                    Button { expandedPreview = true } label: {
+                        HStack(spacing: 12) {
+                            Image(uiImage: preview).resizable().scaledToFit().frame(width: 56, height: 64)
+                                .background(.primary.opacity(0.07), in: .rect(cornerRadius: 8))
+                                .accessibilityHidden(true)
+                            Text("Image to upload").font(.headline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary).accessibilityHidden(true)
                         }
-                        Spacer(); Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    }.padding(14).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
-                }.buttonStyle(.plain).accessibilityIdentifier("finalUploadPreview")
+                        .padding(12).contentShape(Rectangle())
+                    }
+                    .buttonStyle(ReceiptImportToolStyle()).accessibilityIdentifier("finalUploadPreview")
+                    .accessibilityHint("Opens a full-size preview")
+                }
+                Divider().padding(.horizontal, 14)
+                Button("Edit hidden areas", systemImage: "rectangle.dashed") { workspace.navigateImport(to: .privacy) }
+                    .font(.subheadline.weight(.medium)).buttonStyle(.plain)
+                    .frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .center)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Google · Gemini", systemImage: "sparkles").font(.headline)
+            .frame(maxWidth: .infinity)
+            .modifier(ReceiptImportSurface())
+
+            VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label("Send to Google Gemini", systemImage: "sparkles").font(.subheadline.weight(.semibold))
                     Text(workspace.aiConnection.preferences.model.title).font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Uses your API allowance. Free-tier uploads may be reviewed by people and used to improve Google’s products.")
-                    .font(.subheadline)
-                Text("Only this image and reading instructions are sent. Your original stays here; metadata and other receipts aren’t sent. Covers can’t guarantee anonymity.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text("Uses your API allowance. People may review free-tier uploads, and Google may use them to improve its products.")
+                    .font(.footnote)
+                Text("Gemini receives this image and reading instructions. Your original, photo metadata and other receipts stay on your device. Covering details cannot guarantee anonymity.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Link("Google data-use terms", destination: URL(string: "https://ai.google.dev/gemini-api/terms")!)
                     .font(.footnote)
+                Divider().padding(.top, 3)
+                Toggle(isOn: $acknowledged) {
+                    Text("Allow this upload to Google").font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .tint(.green).frame(minHeight: 44).accessibilityIdentifier("uploadConsent")
+                if !workspace.aiConnection.canUseAI {
+                    Button(workspace.aiConnection.settingsActionTitle) { settings = true }
+                        .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("importAISettings")
+                }
             }
-            Toggle(isOn: $acknowledged) { Text("Allow this upload to Google").font(.subheadline).fixedSize(horizontal: false, vertical: true) }
-                .tint(.green).accessibilityIdentifier("uploadConsent")
-            Button("Edit hidden areas") { workspace.navigateImport(to: .privacy) }
-                .buttonStyle(ReceiptSecondaryStyle()).frame(maxWidth: .infinity)
-            if !workspace.aiConnection.canUseAI {
-                Button(workspace.aiConnection.settingsActionTitle) { settings = true }
-                    .buttonStyle(ReceiptSecondaryStyle())
-                    .accessibilityIdentifier("importAISettings")
-            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(ReceiptImportSurface())
         }
     }
     private var canSendUpload: Bool {
@@ -377,6 +390,7 @@ struct ReceiptUploadPreview: View {
     private func loadPhoto() {
         guard let original = workspace.image else { return }
         let started = ReceiptImportTiming.begin()
+        failure = nil
         cancelPreparation()
         if let cameraPreview = workspace.takeCameraImportPreview() {
             photo = cameraPreview; prepared = original; preparedPhoto = cameraPreview
@@ -406,6 +420,7 @@ struct ReceiptUploadPreview: View {
     }
     private func prepareCrop() {
         guard let original = workspace.image else { return }
+        failure = nil
         cancelPreparation(); preparing = true; prepared = nil; preparedPhoto = nil
         let adjustment = workspace.importAdjustment, token = generation
         task = Task {
@@ -438,6 +453,7 @@ struct ReceiptUploadPreview: View {
     private func prepareUpload() {
         guard !preparing, let prepared else { return }
         let started = ReceiptImportTiming.begin()
+        failure = nil
         cancelPreparation(); preparing = true
         let covers = redactions, token = generation
         task = Task {

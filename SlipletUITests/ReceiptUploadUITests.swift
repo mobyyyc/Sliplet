@@ -859,7 +859,7 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(app.buttons["uploadFixture"].waitForExistence(timeout: 20)); app.buttons["uploadFixture"].tap()
         XCTAssertTrue(app.buttons["cropImportPhoto"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Check photo"].exists)
-        XCTAssertTrue(app.staticTexts["Photo tips"].exists)
+        XCTAssertTrue(app.staticTexts["Check that the receipt is sharp, upright and complete. Your original stays unchanged."].isHittable)
         app.buttons["cropImportPhoto"].tap()
         app.buttons["back"].tap()
         XCTAssertTrue(app.staticTexts["Check photo"].waitForExistence(timeout: 5))
@@ -894,9 +894,11 @@ extension ReceiptUploadUITests {
 
     func testLongWaitWithReduceMotionKeepsStopReachable() {
         let app = sendAuditFixture("--import-loading-fixture", flags: ["--t05-reduce-motion", "--p1201-large-reading"])
-        XCTAssertTrue(app.staticTexts["Still reading your receipt"].waitForExistence(timeout: 12))
+        let status = app.staticTexts["Taking longer than usual"]
+        XCTAssertTrue(status.waitForExistence(timeout: 12))
         let stop = app.buttons["cancelImport"]
         XCTAssertTrue(stop.isHittable)
+        XCTAssertLessThan(status.frame.maxY, stop.frame.minY)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Reading status with Reduce Motion and large text"
         shot.lifetime = .keepAlways
@@ -916,6 +918,10 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(app.buttons["uploadFixture"].waitForExistence(timeout: 20)); app.buttons["uploadFixture"].tap()
         let photoNext = app.buttons["readLocal"]
         XCTAssertTrue(photoNext.waitForExistence(timeout: 10))
+        let progress = app.descendants(matching: .any)["receiptImportProgress"].firstMatch
+        XCTAssertTrue(progress.exists)
+        XCTAssertEqual(progress.value as? String, "Photo, step 1 of 3")
+        let progressFrame = progress.frame
         let photoTip = app.staticTexts["Check that the receipt is sharp, upright and complete. Your original stays unchanged."]
         XCTAssertTrue(photoTip.isHittable)
         XCTAssertLessThan(photoTip.frame.maxY, photoNext.frame.minY)
@@ -925,10 +931,12 @@ extension ReceiptUploadUITests {
         XCTAssertEqual(photoNext.label, "Read on device")
         XCTAssertFalse(app.staticTexts["Choose reading method"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "P2402 reading choices on photo check"; shot.lifetime = .keepAlways; add(shot)
+        shot.name = "Import photo check"; shot.lifetime = .keepAlways; add(shot)
         ai.tap()
         let draw = app.buttons["drawCovers"], undo = app.buttons["Undo"], delete = app.buttons["Delete selected cover"]
         XCTAssertTrue(draw.waitForExistence(timeout: 5))
+        XCTAssertEqual(progress.value as? String, "Read, step 2 of 3")
+        XCTAssertEqual(progress.frame.minY, progressFrame.minY, accuracy: 2)
         let initial = draw.frame
         for tool in [undo, delete] {
             XCTAssertEqual(tool.frame.width, initial.width, accuracy: 1)
@@ -945,6 +953,8 @@ extension ReceiptUploadUITests {
         app.buttons["reviewUpload"].tap()
         let consent = app.switches["uploadConsent"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5)); XCTAssertTrue(consent.isHittable)
+        XCTAssertEqual(progress.value as? String, "Read, step 2 of 3")
+        XCTAssertEqual(progress.frame.minY, progressFrame.minY, accuracy: 2)
         let edit = app.buttons["Edit hidden areas"]
         XCTAssertTrue(edit.isHittable)
         XCTAssertLessThan(edit.frame.maxY, app.buttons["sendReceiptAI"].frame.minY)

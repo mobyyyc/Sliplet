@@ -11,35 +11,47 @@ struct ReceiptReadingView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let landscape = geometry.size.width > 560 && geometry.size.width > geometry.size.height
+                && !typeSize.isAccessibilitySize
+            let layout = landscape && usingAI
+                ? AnyLayout(HStackLayout(spacing: 28)) : AnyLayout(VStackLayout(spacing: 18))
             ScrollView {
-                VStack(spacing: 18) {
+                layout {
                     if usingAI {
                         ReceiptPrinter()
-                            .frame(width: typeSize.isAccessibilitySize ? 160 : 208,
-                                   height: typeSize.isAccessibilitySize ? 136 : 176)
+                            .frame(width: typeSize.isAccessibilitySize ? 112 : 182,
+                                   height: typeSize.isAccessibilitySize ? 90 : 152)
+                            .padding(10)
+                            .modifier(ReceiptImportSurface(radius: 26))
                             .accessibilityHidden(true)
                     } else {
                         ProgressView().controlSize(.large).accessibilityHidden(true)
                     }
 
-                    VStack(spacing: 6) {
-                        Text(title)
-                            .font(.title2.bold())
-                            .accessibilityAddTraits(.isHeader)
+                    VStack(alignment: landscape ? .leading : .center, spacing: 8) {
                         if !openingPhoto {
-                            Text(usingAI ? "Using Gemini" : "On your iPhone")
-                                .font(.subheadline)
+                            Label(usingAI ? "Using Gemini" : "On your iPhone",
+                                  systemImage: usingAI ? "sparkles" : "iphone")
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
+                        Text(title).font(typeSize.isAccessibilitySize ? .headline : .title2.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        if !openingPhoto {
+                            Text(stillReading ? "Taking longer than usual" : "Review opens when reading finishes.")
+                                .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                                .foregroundStyle(.secondary)
+                        }
+                        if usingAI {
+                            Text("Stopping won’t recall an image already sent to Google.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 4)
+                        }
                     }
-                    if !openingPhoto {
-                        Text("Keep Sliplet open. Review will open when reading finishes.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: 300)
-                    }
+                    .multilineTextAlignment(landscape ? .leading : .center)
+                    .frame(maxWidth: 340)
                 }
-                .multilineTextAlignment(.center)
                 .padding(24)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
@@ -47,21 +59,12 @@ struct ReceiptReadingView: View {
             .scrollEdgeEffectStyle(.soft, for: .vertical)
         }
         .accessibilityIdentifier("processing")
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             if !savingPhoto {
-                VStack(spacing: 8) {
-                    if usingAI {
-                        Text("Stopping won’t recall an image already sent to Google.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    Button(openingPhoto ? "Cancel import" : "Stop reading", role: .cancel, action: stop)
-                        .buttonStyle(ReceiptSecondaryStyle())
-                        .accessibilityIdentifier("cancelImport")
-                }
+                Button(openingPhoto ? "Cancel import" : "Stop reading", role: .cancel, action: stop)
+                    .buttonStyle(ReceiptSecondaryStyle())
+                    .accessibilityIdentifier("cancelImport")
                 .modifier(ReceiptActionBarLayout())
-                .background(Color(uiColor: .systemGroupedBackground))
             }
         }
         .task(id: usingAI) {
@@ -75,7 +78,6 @@ struct ReceiptReadingView: View {
     private var title: String {
         if savingPhoto { return "Saving new photo" }
         if openingPhoto { return "Opening photo" }
-        if stillReading { return "Still reading your receipt" }
         return usingAI ? "Reading your receipt" : "Reading receipt"
     }
 }

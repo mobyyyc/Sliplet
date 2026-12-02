@@ -210,7 +210,7 @@ struct ReceiptCameraView: View {
                 #endif
                 LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea().allowsHitTesting(false)
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     header("Receipt photo")
                     GeometryReader { geometry in
                         if geometry.size.width > geometry.size.height {
@@ -222,7 +222,7 @@ struct ReceiptCameraView: View {
                                 }.frame(width: min(280, geometry.size.width * 0.38))
                             }.padding(.horizontal, 20).padding(.bottom, 16)
                         } else {
-                            VStack(spacing: 16) {
+                            VStack(spacing: 12) {
                                 receiptGuide
                                 guideCaption.padding(.horizontal, 20)
                                 shutter.padding(.top, 12).padding(.bottom, 20)
@@ -287,7 +287,7 @@ struct ReceiptCameraView: View {
         let caption = VStack(spacing: 5) {
             Text("Keep all four edges in view").font(.headline).fixedSize(horizontal: false, vertical: true)
             Text("Hold steady and avoid glare.").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.multilineTextAlignment(.center).padding(14)
+        }.multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 10)
         if ReceiptAccessibility.reduceTransparency(opaque) {
             caption.background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 20))
         } else {

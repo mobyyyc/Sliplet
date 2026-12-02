@@ -325,7 +325,9 @@ struct ReceiptHome: View {
         let chrome = AnyView(content.toolbar { screenToolbar(screenFlow, isSearchRoute: isSearchRoute) })
         return chrome
         .safeAreaBar(edge: .top, spacing: 0) {
-            if screenFlow == .detail && !workspace.privacyCovered, let record = workspace.selected,
+            if let stage = importStage(for: screenFlow) {
+                ReceiptImportProgress(stage: stage)
+            } else if screenFlow == .detail && !workspace.privacyCovered, let record = workspace.selected,
                let reminder = workspace.returnReminders?[record.id] {
                 returnReminderBanner(reminder)
             }
@@ -336,6 +338,18 @@ struct ReceiptHome: View {
             }
         }
         .ignoresSafeArea(.keyboard, edges: !isSearchRoute && screenFlow == .wallet ? .bottom : [])
+    }
+
+    private func importStage(for flow: ReceiptWorkspace.Flow) -> ReceiptImportStage? {
+        guard workspace.availability == .ready, !workspace.privacyCovered, workspace.selected == nil else { return nil }
+        switch flow {
+        case .loading: return .photo
+        case .preparingUpload: return workspace.importStep == .photo ? .photo : .read
+        case .reading: return .read
+        case .failed: return workspace.image == nil ? .photo : .read
+        case .review: return .review
+        case .detail, .wallet: return nil
+        }
     }
 
     @ViewBuilder private func screenContent(_ screenFlow: ReceiptWorkspace.Flow, isSearchRoute: Bool) -> some View {
@@ -778,18 +792,19 @@ struct ReceiptHome: View {
                 ReceiptSummary(record: record)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                    .modifier(ReceiptImportSurface())
                 if let error = workspace.errorMessage { Text(error).foregroundStyle(.secondary) }
             }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            VStack(spacing: 12) {
-                Button("Open saved receipt") { workspace.openSavedDuplicate(record) }
-                    .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("openSavedDuplicate")
+            ReceiptPairedActions {
                 Button("Import another copy", action: workspace.continueDuplicatePhoto)
                     .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("continueDuplicatePhoto")
+            } primary: {
+                Button("Open saved receipt") { workspace.openSavedDuplicate(record) }
+                    .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("openSavedDuplicate")
             }
             .disabled(workspace.saving)
             .modifier(ReceiptActionBarLayout())
@@ -821,18 +836,24 @@ struct ReceiptHome: View {
     private var importRecovery: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(importRecoveryTitle, systemImage: workspace.image == nil ? "photo" : "doc.viewfinder")
-                        .font(.title2.weight(.semibold))
+                VStack(alignment: .leading, spacing: 10) {
+                    Image(systemName: workspace.image == nil ? "photo" : "doc.viewfinder")
+                        .font(.title2).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .background(.primary.opacity(0.07), in: .rect(cornerRadius: 12))
+                        .accessibilityHidden(true)
+                    Text(importRecoveryTitle).font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    if let message = workspace.errorMessage { Text(message).foregroundStyle(.secondary) }
+                    if let message = workspace.errorMessage { Text(message).font(.subheadline).foregroundStyle(.secondary) }
                     if workspace.image != nil && workspace.aiUploadStarted {
                         Text(retryUploadFirst
                              ? "Your photo and covers are still here. Review the image again before retrying."
                              : "Your photo is still here. You can read it on this iPhone.")
-                            .font(.subheadline)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(ReceiptImportSurface())
                 if workspace.image != nil {
                     VStack(alignment: .leading, spacing: 16) {
                         if workspace.aiUploadStarted {
