@@ -858,9 +858,7 @@ struct ReceiptHome: View {
                     VStack(alignment: .leading, spacing: 16) {
                         if workspace.aiUploadStarted {
                             if workspace.lastAIReadFailure == .rateOrQuotaLimit || workspace.lastAIReadFailure == .billingRequired {
-                                Link(destination: URL(string: "https://aistudio.google.com/usage")!) {
-                                    Label("Check Google usage", systemImage: "chart.bar")
-                                }
+                                ReceiptExternalLink(title: "Check Google usage", destination: ReceiptAISettingsView.usageURL)
                             }
                             if retryUploadFirst {
                                 Button("Read on device instead", systemImage: "iphone", action: workspace.readImage)

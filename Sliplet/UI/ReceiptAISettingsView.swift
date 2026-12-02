@@ -1,5 +1,22 @@
 import SwiftUI
 
+struct ReceiptExternalLink: View {
+    let title: LocalizedStringKey
+    let destination: URL
+
+    var body: some View {
+        Link(destination: destination) {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: "arrow.up.right.square")
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityHint("Opens in your browser")
+    }
+}
+
 struct ReceiptAISettingsView: View {
     @Bindable var connection: ReceiptAIConnection
     let privacyCovered: Bool
@@ -122,7 +139,7 @@ struct ReceiptAISettingsView: View {
                 .onSubmit { keyFocused = false }
                 .privacySensitive()
                 .accessibilityIdentifier("geminiAPIKey")
-            Link("Get a Gemini API key", destination: Self.keysURL)
+            ReceiptExternalLink(title: "Get a Gemini API key", destination: Self.keysURL)
             Text(testDisclosure).font(.footnote).foregroundStyle(.secondary)
             Button("Verify and save key") {
                 let candidate = key
@@ -139,7 +156,7 @@ struct ReceiptAISettingsView: View {
         Group {
             Text("Google processes the images you approve. Free-tier submissions may be reviewed by people and used to improve Google’s products. Avoid sending personal or sensitive information.")
                 .font(.subheadline)
-            Link("Google data-use terms", destination: Self.termsURL)
+            ReceiptExternalLink(title: "Google data-use terms", destination: Self.termsURL)
             Button("Agree and turn on") {
                 connection.setPrivacyConfirmed(true)
                 connection.setEnabled(true)
@@ -174,8 +191,8 @@ struct ReceiptAISettingsView: View {
                 if connection.status != .failed(.invalidKey) {
                     Button("Replace key") { enteringKey = true }
                 }
-                Link("Usage and limits", destination: URL(string: "https://aistudio.google.com/usage")!)
-                Link("Google data-use terms", destination: Self.termsURL)
+                ReceiptExternalLink(title: "Usage and limits", destination: Self.usageURL)
+                ReceiptExternalLink(title: "Google data-use terms", destination: Self.termsURL)
                 Button("Disconnect", role: .destructive) { confirmDisconnect = true }
                     .accessibilityIdentifier("disconnectAI")
             }
@@ -205,7 +222,8 @@ struct ReceiptAISettingsView: View {
     }
 
     private static let keysURL = URL(string: "https://aistudio.google.com/apikey")!
-    private static let termsURL = URL(string: "https://ai.google.dev/gemini-api/terms")!
+    static let termsURL = URL(string: "https://ai.google.dev/gemini-api/terms")!
+    static let usageURL = URL(string: "https://aistudio.google.com/usage")!
 
     private func clearKey() { key = ""; keyFocused = false }
     private func closeKeyEntry() { clearKey(); enteringKey = false; connection.clearReplacementFeedback() }

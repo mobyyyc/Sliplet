@@ -21,8 +21,6 @@ struct ReceiptReadingView: View {
                         ReceiptPrinter()
                             .frame(width: typeSize.isAccessibilitySize ? 112 : 182,
                                    height: typeSize.isAccessibilitySize ? 90 : 152)
-                            .padding(10)
-                            .modifier(ReceiptImportSurface(radius: 26))
                             .accessibilityHidden(true)
                     } else {
                         ProgressView().controlSize(.large).accessibilityHidden(true)

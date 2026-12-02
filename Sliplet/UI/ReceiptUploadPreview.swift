@@ -145,17 +145,18 @@ struct ReceiptUploadPreview: View {
                 Button("Apply crop", action: applyCrop)
                     .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("applyImportCrop")
                     .disabled(preparing || photo == nil)
-            } else if workspace.aiConnection.canUseAI {
-                ReceiptPairedActions {
-                    Button("Read with AI", systemImage: "sparkles", action: startAI)
+            } else {
+                VStack(spacing: 8) {
+                    if workspace.aiConnection.canUseAI {
+                        Button(action: startAI) {
+                            Label("Read with AI", systemImage: "sparkles").frame(maxWidth: .infinity)
+                        }
                         .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("previewAI")
                         .accessibilityHint("Opens privacy tools before upload")
-                } primary: {
+                    }
                     localReadingAction
                 }
                 .disabled(preparing || prepared == nil)
-            } else {
-                localReadingAction.disabled(preparing || prepared == nil)
             }
         case .privacy:
             Button(action: prepareUpload) { Text("Review upload").frame(maxWidth: .infinity) }
@@ -169,7 +170,9 @@ struct ReceiptUploadPreview: View {
     }
 
     private var localReadingAction: some View {
-        Button("Read on device", action: workspace.readImage)
+        Button(action: workspace.readImage) {
+            Text("Read on device").frame(maxWidth: .infinity)
+        }
             .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("readLocal")
             .accessibilityHint("Reads offline on this iPhone")
     }
@@ -256,7 +259,7 @@ struct ReceiptUploadPreview: View {
                 tool("Retake", icon: "camera", action: retake)
                     .accessibilityLabel("Retake photo").accessibilityIdentifier("cameraRetake")
             }
-        }.padding(4).modifier(ReceiptImportSurface()).disabled(preparing)
+        }.padding(4).clipShape(.capsule).modifier(ReceiptImportSurface(capsule: true)).disabled(preparing)
     }
     private func tool(_ title: String, icon: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -265,8 +268,8 @@ struct ReceiptUploadPreview: View {
                 if !typeSize.isAccessibilitySize { Text(title).font(.caption2.weight(.medium)).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(.primary.opacity(selected ? 0.12 : 0), in: .rect(cornerRadius: 14))
-            .contentShape(.rect(cornerRadius: 14))
+            .background(.primary.opacity(selected ? 0.12 : 0), in: .capsule)
+            .contentShape(.capsule)
         }.buttonStyle(ReceiptImportToolStyle())
             .accessibilityLabel(title)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -314,7 +317,8 @@ struct ReceiptUploadPreview: View {
                 if let selection, redactions.indices.contains(selection) { rememberCovers(); redactions.remove(at: selection) }
                 selection = nil
             }.disabled(selection == nil).accessibilityLabel("Delete selected cover")
-        }.padding(4).modifier(ReceiptImportSurface()).disabled(preparing || preparedPhoto == nil)
+        }.padding(4).clipShape(.capsule).modifier(ReceiptImportSurface(capsule: true))
+            .disabled(preparing || preparedPhoto == nil)
     }
     private func confirmationStep(sideBySide: Bool) -> some View {
         let layout = sideBySide
@@ -356,7 +360,7 @@ struct ReceiptUploadPreview: View {
                     .font(.footnote)
                 Text("Gemini receives this image and reading instructions. Your original, photo metadata and other receipts stay on your device. Covering details cannot guarantee anonymity.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Link("Google data-use terms", destination: URL(string: "https://ai.google.dev/gemini-api/terms")!)
+                ReceiptExternalLink(title: "Google data-use terms", destination: ReceiptAISettingsView.termsURL)
                     .font(.footnote)
                 Divider().padding(.top, 3)
                 Toggle(isOn: $acknowledged) {

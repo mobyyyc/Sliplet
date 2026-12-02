@@ -929,6 +929,11 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(ai.isHittable)
         XCTAssertEqual(ai.label, "Read with AI")
         XCTAssertEqual(photoNext.label, "Read on device")
+        XCTAssertLessThanOrEqual(ai.frame.maxY, photoNext.frame.minY)
+        XCTAssertEqual(ai.frame.minX, photoNext.frame.minX, accuracy: 1)
+        XCTAssertEqual(ai.frame.maxX, photoNext.frame.maxX, accuracy: 1)
+        XCTAssertEqual(ai.frame.minX, app.buttons["cropImportPhoto"].frame.minX - 4, accuracy: 1)
+        XCTAssertEqual(ai.frame.maxX, app.buttons["resetImportPhoto"].frame.maxX + 4, accuracy: 1)
         XCTAssertFalse(app.staticTexts["Choose reading method"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Import photo check"; shot.lifetime = .keepAlways; add(shot)
@@ -953,6 +958,7 @@ extension ReceiptUploadUITests {
         app.buttons["reviewUpload"].tap()
         let consent = app.switches["uploadConsent"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5)); XCTAssertTrue(consent.isHittable)
+        XCTAssertTrue(app.descendants(matching: .any)["Google data-use terms"].firstMatch.isHittable)
         XCTAssertEqual(progress.value as? String, "Read, step 2 of 3")
         XCTAssertEqual(progress.frame.minY, progressFrame.minY, accuracy: 2)
         let edit = app.buttons["Edit hidden areas"]

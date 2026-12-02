@@ -58,13 +58,14 @@ struct ReceiptImportProgress: View {
 
 struct ReceiptImportSurface: ViewModifier {
     var radius: CGFloat = 18
+    var capsule = false
 
     func body(content: Content) -> some View {
+        let shape = capsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: radius))
         content
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: radius))
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
             .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
+                shape.stroke(.primary.opacity(0.10), lineWidth: 1)
                     .allowsHitTesting(false)
             }
     }
