@@ -1,5 +1,9 @@
 # Task registry
 
+## Phase 25 · Collect receipts now, read them later
+
+P25-01 · Consecutive Photos shares verified in Simulator. One of three photos can wait in the existing inbox. P25-02 · A bounded inbox for individually shared receipts is the next implementation task. [Baseline and plan](docs/PHASE25_DEFERRED_RECEIPT_CAPTURE.md).
+
 ## Phase 24 · Faster receipt import
 
 P24-01 · Camera and Photos share baseline verified in Simulator. P24-02 · Direct reading choices on Check photo are implemented and verified in Simulator. P24-03 · Import waits profiled in Simulator. P24-04 · Concurrent camera handoff implemented and verified in Simulator. Physical iPhone acceptance is pending. [Plan and results](docs/PHASE24_IMPORT_SPEED.md).
