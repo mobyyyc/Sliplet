@@ -481,23 +481,25 @@ final class ReceiptWorkspace {
         }
     }
 
-    func queueLibraryPhotos(_ photos: [PhotoImageLoader], onQueued: @escaping @MainActor () -> Void) {
-        guard active, !privacyCovered, availability == .ready, !saving, !photos.isEmpty,
+    func queuePhotos(count: Int, load: @escaping @Sendable (Int) async throws -> Data,
+                     onQueued: @escaping @MainActor () -> Void) {
+        guard active, !privacyCovered, availability == .ready, !saving, count > 0,
               flow == .wallet || (flow == .failed && image == nil) else { return }
         if flow == .failed { resetImport() }
         let session = sessionID, lease = permit, inbox = sharedInbox
         sharedReceiptRefreshID = UUID()
         sharedReceiptError = nil
-        photoQueueProgress = PhotoQueueProgress(total: photos.count)
+        photoQueueProgress = PhotoQueueProgress(total: count)
         saving = true
 
         task = Task { [weak self] in
             do {
                 let ids = try await inbox.addPhotoSelection(
-                    count: photos.count,
-                    didStage: { [weak self] count in self?.photoQueueProgress?.prepared = count },
-                    commit: { try lease.committing($0) }
-                ) { try await photos[$0].load(boundedFile: true) }
+                    count: count,
+                    didStage: { [weak self] prepared in self?.photoQueueProgress?.prepared = prepared },
+                    commit: { try lease.committing($0) },
+                    load: load
+                )
                 guard let self, self.isCurrent(session) else { return }
                 self.sharedReceiptIDs.append(contentsOf: ids)
                 self.photoQueueProgress = nil
@@ -515,7 +517,7 @@ final class ReceiptWorkspace {
         }
     }
 
-    func cancelAddingLibraryPhotos() {
+    func cancelAddingPhotos() {
         guard let progress = photoQueueProgress, progress.prepared < progress.total else { return }
         task?.cancel()
         photoQueueProgress = nil
@@ -831,15 +833,40 @@ final class ReceiptWorkspace {
         }
     }
 
+    func queueFiles(_ urls: [URL], onQueued: @escaping @MainActor () -> Void) {
+        queuePhotos(count: urls.count, load: { try await Self.readImportFile(urls[$0]) }, onQueued: onQueued)
+    }
+
     func importFile(_ url: URL, chooseRecognition: Bool = false, replacingPendingImport: Bool = false) {
         startImport(chooseRecognition: chooseRecognition, replacingPendingImport: replacingPendingImport) {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw ImportFailure.unavailableFile }
-            guard size > 0, size <= ReceiptStore.maximumAssetBytes else { throw ImportFailure.tooLarge }
-            return try Data(contentsOf: url, options: [])
+            try await Self.readImportFile(url)
         }
     }
+
+    private nonisolated static func readImportFile(_ url: URL) async throws -> Data {
+        let reading = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            guard url.startAccessingSecurityScopedResource() else {
+                return try SharedReceiptInbox.readImage(at: url)
+            }
+            defer { url.stopAccessingSecurityScopedResource() }
+
+            var coordinationError: NSError?
+            var read: Result<Data, Error>?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { selected in
+                read = Result {
+                    try Task.checkCancellation()
+                    return try SharedReceiptInbox.readImage(at: selected)
+                }
+            }
+            guard coordinationError == nil, let read else { throw ImportFailure.unavailableFile }
+            return try read.get()
+        }
+        return try await withTaskCancellationHandler {
+            try await reading.value
+        } onCancel: { reading.cancel() }
+    }
+
     func navigateImport(to target: ReceiptImportStep) {
         importForward = target.rawValue > importStep.rawValue
         importStep = target

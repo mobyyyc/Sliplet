@@ -9,22 +9,23 @@ struct ReceiptHome: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingReturnReminder = false
     @State private var importChoices = false
-    private enum PhotoPickerMode: String, Identifiable {
+    private enum ImportPickerMode: String, Identifiable {
         case check, replace, queue
         var id: Self { self }
     }
     private struct PhotoPickerResult {
         let session: UUID
-        let mode: PhotoPickerMode
+        let mode: ImportPickerMode
         let photos: [PhotoImageLoader]
     }
-    @State private var photoPickerMode: PhotoPickerMode?
+    @State private var photoPickerMode: ImportPickerMode?
     @State private var photoPickerResult: PhotoPickerResult?
     @State private var camera = false
     @State private var cameraSession: UUID?
     @State private var chooseExistingAfterCamera = false
     @State private var cameraDismissalStarted: ReceiptImportTiming.Start = nil
     @State private var files = false
+    @State private var filePickerMode: ImportPickerMode = .check
     @State private var discard = false
     @State private var discardStaleEdit = false
     @State private var discardPending = false
@@ -75,9 +76,10 @@ struct ReceiptHome: View {
 
     private func anchoredImportChoices<Trigger: View>(@ViewBuilder trigger: () -> Trigger) -> some View {
         trigger()
-            .confirmationDialog("Import a receipt", isPresented: $importChoices, titleVisibility: .visible) {
+            .confirmationDialog(selectingReplacement ? "Choose another photo" : "Import receipts",
+                                isPresented: $importChoices, titleVisibility: .visible) {
                 photoSources(replacing: selectingReplacement)
-            } message: { Text("Choose your receipt photo. You’ll select how to read it next.") }
+            }
     }
 
     @ViewBuilder private func photoSources(replacing: Bool) -> some View {
@@ -86,7 +88,7 @@ struct ReceiptHome: View {
             photoPickerMode = replacing ? .replace : .check
             selectingReplacement = false
         }
-        Button("Files") { selectingReplacement = replacing; files = true }
+        Button("Files") { openFiles(replacing ? .replace : .check) }
     }
 
     private var availableQueueSlots: Int {
@@ -98,10 +100,41 @@ struct ReceiptHome: View {
         photoPickerResult = nil
         guard result.session == workspace.sessionID, let first = result.photos.first else { return }
         if result.mode == .queue || (result.mode == .check && result.photos.count > 1) {
-            workspace.queueLibraryPhotos(result.photos) { showingSharedReceipts = true }
+            let photos = result.photos
+            workspace.queuePhotos(count: photos.count, load: { try await photos[$0].load(boundedFile: true) }) {
+                showingSharedReceipts = true
+            }
         } else {
             workspace.startImport(chooseRecognition: true, replacingPendingImport: result.mode == .replace) {
                 try await first.load()
+            }
+        }
+    }
+
+    private func openFiles(_ mode: ImportPickerMode) {
+        filePickerMode = mode
+        selectingReplacement = false
+        files = true
+    }
+
+    private func finishFilePicker(_ result: Result<[URL], Error>, session: UUID) {
+        let mode = filePickerMode
+        filePickerMode = .check
+        guard session == workspace.sessionID else { return }
+        switch result {
+        case .success(let urls):
+            guard let first = urls.first else { return }
+            if mode == .queue || (mode == .check && urls.count > 1) {
+                workspace.queueFiles(urls) { showingSharedReceipts = true }
+            } else {
+                workspace.importFile(first, chooseRecognition: true, replacingPendingImport: mode == .replace)
+            }
+        case .failure(let error):
+            guard (error as NSError).code != CocoaError.userCancelled.rawValue else { return }
+            if mode == .queue {
+                workspace.sharedReceiptError = "Couldn’t open the selected files. Try again."
+            } else {
+                workspace.reportImportPickerFailure(replacingPendingImport: mode == .replace)
             }
         }
     }
@@ -177,18 +210,9 @@ struct ReceiptHome: View {
                 photoPickerMode = nil
             }.ignoresSafeArea()
         }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.png, .jpeg, .heic, .heif], allowsMultipleSelection: false) { result in
-            let replacing = selectingReplacement
-            selectingReplacement = false
-            guard session == workspace.sessionID else { return }
-            switch result {
-            case .success(let urls):
-                if let url = urls.first { workspace.importFile(url, chooseRecognition: true, replacingPendingImport: replacing) }
-            case .failure(let error):
-                if (error as NSError).code != CocoaError.userCancelled.rawValue {
-                    workspace.reportImportPickerFailure(replacingPendingImport: replacing)
-                }
-            }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.png, .jpeg, .heic, .heif],
+                      allowsMultipleSelection: filePickerMode != .replace && availableQueueSlots > 1) { result in
+            finishFilePicker(result, session: session)
         }
         .confirmationDialog(workspace.canPauseImport ? "Leave this import?" : "Discard unsaved changes?",
                             isPresented: $discard, titleVisibility: .visible) {
@@ -308,7 +332,7 @@ struct ReceiptHome: View {
         .accessibilityHidden(workspace.photoQueueProgress != nil)
         .overlay {
             if let progress = workspace.photoQueueProgress, !workspace.privacyCovered {
-                ReceiptPhotoQueueProgressView(progress: progress, cancel: workspace.cancelAddingLibraryPhotos)
+                ReceiptPhotoQueueProgressView(progress: progress, cancel: workspace.cancelAddingPhotos)
             }
         }
         .alert("Import progress unavailable", isPresented: Binding(
@@ -1064,6 +1088,9 @@ struct ReceiptHome: View {
                 }
                 .disabled(availableQueueSlots <= 0)
                 .accessibilityIdentifier("pickPhotosForReview")
+                Button("Add files to review", systemImage: "folder") { openFiles(.queue) }
+                    .disabled(availableQueueSlots <= 0)
+                    .accessibilityIdentifier("pickFilesForReview")
                 Menu("Choose another photo", systemImage: "photo") {
                     photoSources(replacing: true)
                 }

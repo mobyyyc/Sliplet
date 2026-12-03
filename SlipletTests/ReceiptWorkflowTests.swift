@@ -298,6 +298,53 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         reopened.suspend()
     }
 
+    @MainActor func testQueueFilesKeepsTheUnfinishedImportAndRejectsAPartialBatch() async throws {
+        let dir = directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let inbox = SharedReceiptInbox(directory: dir.appendingPathComponent("inbox"))
+        let original = try SyntheticFixture.imageData()
+        let second = try XCTUnwrap(UIImage(data: original)?.jpegData(compressionQuality: 0.80))
+        try inbox.add(second)
+        let previouslyWaiting = try inbox.pendingIDs()
+        let firstURL = dir.appendingPathComponent("first.png")
+        let secondURL = dir.appendingPathComponent("second.jpg")
+        let invalidURL = dir.appendingPathComponent("invalid.png")
+        try original.write(to: firstURL)
+        try second.write(to: secondURL)
+        try Data("not an image".utf8).write(to: invalidURL)
+
+        let model = ReceiptWorkspace(directory: dir.appendingPathComponent("wallet"), keyProvider: Key(), sharedInbox: inbox)
+        defer { model.suspend() }
+        model.activate(protectedDataAvailable: true)
+        try await wait { model.availability == .ready }
+        await model.refreshSharedReceipts()
+        model.importFile(firstURL, chooseRecognition: true)
+        try await wait { model.flow == .preparingUpload && model.hasPendingImport }
+        let adjustment = ReceiptPhotoAdjustment(turns: 1)
+        model.importAdjustment = adjustment
+        model.pauseImport()
+        try await wait { model.flow == .wallet && !model.saving && model.hasPendingImport }
+
+        model.queueFiles([secondURL, invalidURL]) { XCTFail("An invalid file should reject the whole batch") }
+        try await wait { !model.saving && model.sharedReceiptError != nil }
+        XCTAssertEqual(try inbox.pendingIDs(), previouslyWaiting)
+        XCTAssertTrue(model.hasPendingImport)
+
+        var openedInbox = false
+        model.queueFiles([firstURL, secondURL]) { openedInbox = true }
+        try await wait { openedInbox }
+        let waiting = try inbox.pendingIDs()
+        XCTAssertEqual(waiting, model.sharedReceiptIDs)
+        XCTAssertEqual(Array(waiting.prefix(previouslyWaiting.count)), previouslyWaiting)
+        XCTAssertEqual(try waiting.dropFirst(previouslyWaiting.count).map { try inbox.read($0) }, [original, second])
+        XCTAssertTrue(model.hasPendingImport)
+
+        model.resumePendingImport()
+        try await wait { model.flow == .preparingUpload }
+        XCTAssertEqual(model.image?.bytes, original)
+        XCTAssertEqual(model.importAdjustment, adjustment)
+    }
+
     @MainActor func testNewSaveCanReviewNextWaitingPhotoDirectly() async throws {
         let dir = directory()
         defer { try? FileManager.default.removeItem(at: dir) }

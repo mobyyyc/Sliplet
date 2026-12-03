@@ -56,4 +56,12 @@ After saving a new receipt or draft, the detail screen shows the waiting count a
 
 The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough is to save a receipt from a three-photo queue, check the next photo from the detail screen, and verify the saved receipt and the remaining queued photo are still available.
 
+## P25-07 · Multiple images from Files
+
+Use **Import → Files** to select receipt images. A single image opens **Check photo**. A multi-file selection opens **To review** after the batch is saved, in the order returned by the system picker. Files and Photos share the eight-photo and 96 MiB inbox limits. Existing supported image formats apply. If an import is unfinished, **Add files to review** queues more images and preserves the current checkpoint. **Choose another photo** still selects one replacement and asks for confirmation.
+
+Sliplet opens each selected file with scoped access and coordinates reads for file providers. It releases access after the bounded read. The batch uses the same cancelable preparation and atomic local publication as Photos. If any selected file fails or the batch exceeds the remaining limits, the existing inbox and unfinished import are preserved. [Apple’s multiple-file importer](https://developer.apple.com/documentation/swiftui/view/fileimporter%28ispresented%3Aallowedcontenttypes%3Aallowsmultipleselection%3Aoncompletion%3A%29)
+
+The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers one file, a batch of local Files images, a file-provider image, and adding files while an import is paused.
+
 Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.
