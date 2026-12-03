@@ -47,10 +47,26 @@ struct ReceiptStackProjection {
         // Beyond the last receipt, preserve the shared paper-and-wallet rubber band.
         position(logicalY + endPull) - endPull
     }
-    /// Only the space above the reading line tapers, in both axes together.
-    func paperScale(at y: CGFloat, topInset: CGFloat) -> CGFloat {
-        let depth = min(1, max(0, (readingY - y) / max(1, readingY + topInset)))
-        return 1 - 0.06 * depth * depth * (3 - 2 * depth)
+    /// Taper above the reading line and continue until the paper clears the screen.
+    func paperScale(at y: CGFloat, topInset: CGFloat, paperHeight: CGFloat) -> CGFloat {
+        let screenTop = -topInset
+        let scaleAtTop: CGFloat = 0.94
+        let scaleAtExit: CGFloat = 0.82
+        let depth: CGFloat
+        let start: CGFloat
+        let end: CGFloat
+        if y < screenTop {
+            // At this distance the scaled paper's bottom has reached the top edge.
+            let exitDistance = max(1, paperHeight * scaleAtExit)
+            depth = min(1, (screenTop - y) / exitDistance)
+            start = scaleAtTop
+            end = scaleAtExit
+        } else {
+            depth = min(1, max(0, (readingY - y) / max(1, readingY - screenTop)))
+            start = 1
+            end = scaleAtTop
+        }
+        return start + (end - start) * depth * depth * (3 - 2 * depth)
     }
     func visibleIndices(baseY: CGFloat, count: Int, endPull: CGFloat) -> Range<Int> {
         guard count > 0 else { return 0..<0 }
@@ -556,7 +572,7 @@ struct ReceiptWalletScene: View {
             let logicalY = baseY + (useDepth ? offsets[index] : plain.offset(index))
             let y = (useDepth ? curve.displayedPosition(logicalY, endPull: endPull) : logicalY) + drift
             return (index, ReceiptWalletPaperPose(frame: CGRect(origin: CGPoint(x: 30, y: y), size: size),
-                                                 scale: useDepth ? curve.paperScale(at: y, topInset: topInset) : 1,
+                                                 scale: useDepth ? curve.paperScale(at: y, topInset: topInset, paperHeight: size.height) : 1,
                                                  tilt: useDepth ? tilt(index) : 0))
         }
     }

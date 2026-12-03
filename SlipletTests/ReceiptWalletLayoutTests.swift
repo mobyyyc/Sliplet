@@ -78,17 +78,28 @@ final class ReceiptWalletLayoutTests: XCTestCase {
     func testWalletDepthScalesBothAxesWithoutMovingTheTopCenter() {
         let curve = ReceiptStackProjection(viewportHeight: 700, readingY: 215, anchor: 380)
         let topInset: CGFloat = 70
-        XCTAssertEqual(curve.paperScale(at: -topInset, topInset: topInset), 0.94, accuracy: 0.001)
-        XCTAssertEqual(curve.paperScale(at: -topInset - 120, topInset: topInset), 0.94, accuracy: 0.001)
-        XCTAssertEqual(curve.paperScale(at: curve.readingY, topInset: topInset), 1, accuracy: 0.001)
-        XCTAssertEqual(curve.paperScale(at: 455, topInset: topInset), 1, accuracy: 0.001)
+        let paperHeight: CGFloat = 190
+        func scale(at y: CGFloat) -> CGFloat {
+            curve.paperScale(at: y, topInset: topInset, paperHeight: paperHeight)
+        }
+
+        let exitY = -topInset - paperHeight * 0.82
+        XCTAssertEqual(scale(at: -topInset), 0.94, accuracy: 0.001)
+        XCTAssertEqual(scale(at: -topInset - 0.01), scale(at: -topInset + 0.01), accuracy: 0.001)
+        XCTAssertLessThan(scale(at: -topInset - 90), scale(at: -topInset - 30))
+        XCTAssertEqual(scale(at: exitY), 0.82, accuracy: 0.001)
+        XCTAssertEqual(scale(at: exitY - 100), scale(at: exitY), accuracy: 0.001)
+        XCTAssertEqual(exitY + paperHeight * scale(at: exitY), -topInset, accuracy: 0.001)
+        XCTAssertGreaterThan(exitY + 10 + paperHeight * scale(at: exitY + 10), -topInset)
+        XCTAssertEqual(scale(at: curve.readingY), 1, accuracy: 0.001)
+        XCTAssertEqual(scale(at: 455), 1, accuracy: 0.001)
 
         var previous: CGFloat = 0
-        for height in stride(from: -topInset, to: curve.readingY, by: 10) {
-            let scale = curve.paperScale(at: height, topInset: topInset)
-            let frame = CGRect(x: 30, y: height, width: 333, height: 190)
-            let pose = ReceiptWalletPaperPose(frame: frame, scale: scale, tilt: 0.4)
-            XCTAssertGreaterThanOrEqual(scale, previous)
+        for height in stride(from: exitY, to: curve.readingY, by: 10) {
+            let factor = scale(at: height)
+            let frame = CGRect(x: 30, y: height, width: 333, height: paperHeight)
+            let pose = ReceiptWalletPaperPose(frame: frame, scale: factor, tilt: 0.4)
+            XCTAssertGreaterThanOrEqual(factor, previous)
             XCTAssertEqual(pose.scaledFrame.minY, frame.minY, accuracy: 0.001)
             XCTAssertEqual(pose.scaledFrame.midX, frame.midX, accuracy: 0.001)
             XCTAssertEqual(pose.scaledFrame.width / pose.scaledFrame.height, frame.width / frame.height, accuracy: 0.001)
@@ -96,7 +107,7 @@ final class ReceiptWalletLayoutTests: XCTestCase {
             XCTAssertEqual(shifted.scaledFrame.width, pose.scaledFrame.width, accuracy: 0.001)
             XCTAssertEqual(shifted.scaledFrame.minY, pose.scaledFrame.minY - 20, accuracy: 0.001)
             XCTAssertEqual(shifted.tilt, pose.tilt, accuracy: 0.001)
-            previous = scale
+            previous = factor
         }
     }
 
