@@ -482,11 +482,13 @@ final class ReceiptWorkspace {
     }
 
     func queuePhotos(count: Int, load: @escaping @Sendable (Int) async throws -> Data,
-                     onQueued: @escaping @MainActor () -> Void) {
-        guard active, !privacyCovered, availability == .ready, !saving, count > 0,
+                     onQueued: @escaping @MainActor (SharedReceiptInbox.Addition) -> Void) {
+        guard active, !privacyCovered, availability == .ready, !saving, count > 0, let store,
               flow == .wallet || (flow == .failed && image == nil) else { return }
         if flow == .failed { resetImport() }
         let session = sessionID, lease = permit, inbox = sharedInbox
+        let savedHashes = Set(orderedReceipts.map(\.asset.sha256))
+        let checkPendingImport = hasPendingImport
         sharedReceiptRefreshID = UUID()
         sharedReceiptError = nil
         photoQueueProgress = PhotoQueueProgress(total: count)
@@ -494,17 +496,23 @@ final class ReceiptWorkspace {
 
         task = Task { [weak self] in
             do {
-                let ids = try await inbox.addPhotoSelection(
+                var knownPhotos = savedHashes
+                if checkPendingImport, let hash = try? await store.pendingImportPhotoHash() {
+                    knownPhotos.insert(hash)
+                }
+                try Task.checkCancellation()
+                let addition = try await inbox.addPhotoSelection(
                     count: count,
+                    excluding: knownPhotos,
                     didStage: { [weak self] prepared in self?.photoQueueProgress?.prepared = prepared },
                     commit: { try lease.committing($0) },
                     load: load
                 )
                 guard let self, self.isCurrent(session) else { return }
-                self.sharedReceiptIDs.append(contentsOf: ids)
+                self.sharedReceiptIDs.append(contentsOf: addition.ids)
                 self.photoQueueProgress = nil
                 self.saving = false
-                if !self.privacyCovered { onQueued() }
+                if !self.privacyCovered { onQueued(addition) }
             } catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.photoQueueProgress = nil
@@ -833,7 +841,7 @@ final class ReceiptWorkspace {
         }
     }
 
-    func queueFiles(_ urls: [URL], onQueued: @escaping @MainActor () -> Void) {
+    func queueFiles(_ urls: [URL], onQueued: @escaping @MainActor (SharedReceiptInbox.Addition) -> Void) {
         queuePhotos(count: urls.count, load: { try await Self.readImportFile(urls[$0]) }, onQueued: onQueued)
     }
 

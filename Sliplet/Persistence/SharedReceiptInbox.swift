@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import ImageIO
@@ -32,24 +33,29 @@ struct SharedReceiptInbox: Sendable {
         try withLock { try pendingFiles(in: $0).map(\.id) }
     }
 
-    func add(_ bytes: Data) throws {
-        _ = try publish(count: 1) { _ in bytes }
+    struct Addition: Sendable {
+        let ids: [UUID]
+        let duplicatesSkipped: Int
     }
 
     @discardableResult
-    func addBatch(from urls: [URL], commit: (() throws -> Void) throws -> Void = { try $0() }) throws -> [UUID] {
+    func add(_ bytes: Data) throws -> Addition {
+        try publish(count: 1) { _ in bytes }
+    }
+
+    @discardableResult
+    func addBatch(from urls: [URL], commit: (() throws -> Void) throws -> Void = { try $0() }) throws -> Addition {
         try publish(count: urls.count, commit: commit) { try Self.readImage(at: urls[$0]) }
     }
 
     @MainActor
     func addPhotoSelection(count: Int,
+                           excluding knownPhotos: Set<Data> = [],
                            didStage: (Int) -> Void = { _ in },
                            commit: @escaping @Sendable (() throws -> Void) throws -> Void = { try $0() },
-                           load: (Int) async throws -> Data) async throws -> [UUID] {
+                           load: (Int) async throws -> Data) async throws -> Addition {
         guard count > 0 else { throw ImportFailure.unavailableFile }
         guard count <= Self.maximumCount else { throw Failure.full }
-        let available = try await Task.detached(priority: .userInitiated) { Self.maximumCount - (try pendingIDs().count) }.value
-        guard count <= available else { throw Failure.full }
 
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -57,81 +63,112 @@ struct SharedReceiptInbox: Sendable {
         defer { try? manager.removeItem(at: directory) }
 
         var urls: [URL] = []
+        var seen = knownPhotos
         var remainingBytes = Self.maximumBytes
         for index in 0..<count {
             try Task.checkCancellation()
             let bytes = try await load(index)
+            guard !bytes.isEmpty, bytes.count <= ReceiptImage.maximumBytes else { throw ImportFailure.tooLarge }
+            let hash = await Task.detached(priority: .userInitiated) { Data(SHA256.hash(data: bytes)) }.value
             try Task.checkCancellation()
-            guard bytes.count <= remainingBytes else { throw Failure.selectionTooLarge }
-            let url = directory.appendingPathComponent(String(index))
-            try await Task.detached(priority: .userInitiated) {
-                try bytes.write(to: url, options: .completeFileProtection)
-            }.value
-            try Task.checkCancellation()
-            remainingBytes -= bytes.count
-            urls.append(url)
-            didStage(urls.count)
+            if seen.insert(hash).inserted {
+                guard bytes.count <= remainingBytes else { throw Failure.selectionTooLarge }
+                let url = directory.appendingPathComponent(String(index))
+                try await Task.detached(priority: .userInitiated) {
+                    try bytes.write(to: url, options: .completeFileProtection)
+                }.value
+                try Task.checkCancellation()
+                remainingBytes -= bytes.count
+                urls.append(url)
+            }
+            didStage(index + 1)
         }
 
         try Task.checkCancellation()
+        guard !urls.isEmpty else { return Addition(ids: [], duplicatesSkipped: count) }
         let photos = urls
         let publish = Task.detached(priority: .userInitiated) { try addBatch(from: photos, commit: commit) }
-        return try await withTaskCancellationHandler {
+        let result = try await withTaskCancellationHandler {
             try await publish.value
         } onCancel: { publish.cancel() }
+        return Addition(ids: result.ids, duplicatesSkipped: count - result.ids.count)
     }
 
     private func publish(count: Int, commit: (() throws -> Void) throws -> Void = { try $0() },
-                         load: (Int) throws -> Data) throws -> [UUID] {
+                         load: (Int) throws -> Data) throws -> Addition {
         guard count > 0 else { throw ImportFailure.unavailableFile }
         return try withLock { directory in
             try Task.checkCancellation()
             let files = try pendingFiles(in: directory)
-            guard count <= Self.maximumCount - files.count else { throw Failure.full }
-            let usedBytes = try files.reduce(0) { total, file in
+            var remainingBytes = Self.maximumBytes
+            var seen: Set<Data> = []
+            for file in files {
+                try Task.checkCancellation()
                 guard let count = try file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
                     throw Failure.unavailable
                 }
-                return total + count
+                remainingBytes -= count
+                seen.insert(try Self.fingerprint(of: file.url))
             }
-            let lastOrder = files.last?.order ?? 0
-            let (_, overflow) = lastOrder.addingReportingOverflow(count)
-            guard !overflow else { throw Failure.unavailable }
 
             let temporary = directory.appendingPathComponent(".incoming", isDirectory: true)
             let manager = FileManager.default
             try manager.createDirectory(at: temporary, withIntermediateDirectories: false)
             defer { try? manager.removeItem(at: temporary) }
 
-            let ids = (0..<count).map { _ in UUID() }
-            let staged = ids.enumerated().map { index, id in
-                temporary.appendingPathComponent("\(lastOrder + index + 1)-\(id.uuidString).image")
-            }
-            var remainingBytes = Self.maximumBytes - usedBytes
-            for (index, target) in staged.enumerated() {
+            var ids: [UUID] = []
+            var order = files.last?.order ?? 0
+            var firstFile: URL?
+            for index in 0..<count {
                 try Task.checkCancellation()
                 let bytes = try load(index)
-                guard bytes.count <= remainingBytes else { throw Failure.full }
                 try ReceiptImage.validateForHandoff(bytes)
+                guard seen.insert(Data(SHA256.hash(data: bytes))).inserted else { continue }
+                guard ids.count < Self.maximumCount - files.count, bytes.count <= remainingBytes else {
+                    throw Failure.full
+                }
+                guard order < Int.max else { throw Failure.unavailable }
+                order += 1
+
+                let id = UUID()
+                let target = temporary.appendingPathComponent("\(order)-\(id.uuidString).image")
                 try bytes.write(to: target, options: .completeFileProtection)
                 let file = try FileHandle(forWritingTo: target)
                 defer { try? file.close() }
                 try file.synchronize()
+                ids.append(id)
                 remainingBytes -= bytes.count
+                if firstFile == nil { firstFile = target }
             }
 
             try Task.checkCancellation()
-            try commit {
-                if count == 1, let file = staged.first {
-                    try manager.moveItem(at: file, to: directory.appendingPathComponent(file.lastPathComponent))
-                } else {
-                    // A directory rename publishes the entire batch in one filesystem operation.
-                    let destination = directory.appendingPathComponent("\(UUID().uuidString).batch", isDirectory: true)
-                    try manager.moveItem(at: temporary, to: destination)
+            if let firstFile {
+                try commit {
+                    if ids.count == 1 {
+                        try manager.moveItem(at: firstFile, to: directory.appendingPathComponent(firstFile.lastPathComponent))
+                    } else {
+                        // A directory rename publishes all new images in one filesystem operation.
+                        let destination = directory.appendingPathComponent("\(UUID().uuidString).batch", isDirectory: true)
+                        try manager.moveItem(at: temporary, to: destination)
+                    }
                 }
             }
-            return ids
+            return Addition(ids: ids, duplicatesSkipped: count - ids.count)
         }
+    }
+
+    private static func fingerprint(of url: URL) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        var total = 0
+        while let data = try file.read(upToCount: 1024 * 1024), !data.isEmpty {
+            try Task.checkCancellation()
+            total += data.count
+            guard total <= ReceiptImage.maximumBytes else { throw ImportFailure.tooLarge }
+            hash.update(data: data)
+        }
+        return Data(hash.finalize())
     }
 
     func read(_ id: UUID) throws -> Data {

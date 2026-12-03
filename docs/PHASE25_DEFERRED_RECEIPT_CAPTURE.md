@@ -64,4 +64,12 @@ Sliplet opens each selected file with scoped access and coordinates reads for fi
 
 The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers one file, a batch of local Files images, a file-provider image, and adding files while an import is paused.
 
+## P25-08 · Skip exact duplicates at intake
+
+The review inbox compares the bytes of incoming photos against each other and against photos already waiting. It keeps the first copy and reports how many were skipped. Sliplet’s own batch picker also checks originals already saved in the Wallet and the current unfinished import. The share extension can see only the shared review inbox. An exact saved-photo match from that entry point still uses the existing **Check photo** prompt after the Wallet is opened.
+
+Matching uses the local SHA-256 digest of the original bytes. Different crops, photos, and encodings remain separate. The capacity limit and atomic publication apply to the new images that remain. The existing single-photo review flow still offers the choice to import another copy.
+
+The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers a repeated share, a mixed selection with a saved and an unfinished photo, and distinct photos of the same receipt.
+
 Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.

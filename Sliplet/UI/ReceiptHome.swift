@@ -33,6 +33,7 @@ struct ReceiptHome: View {
     @State private var confirmReplacement = false
     @State private var discardSharedReceipt: UUID?
     @State private var showingSharedReceipts = false
+    @State private var sharedReceiptAddition: SharedReceiptInbox.Addition?
     @State private var sharedReceiptSelection: SharedReceiptSelection?
     private enum SharedReceiptSelection {
         case review(UUID), resume
@@ -101,9 +102,8 @@ struct ReceiptHome: View {
         guard result.session == workspace.sessionID, let first = result.photos.first else { return }
         if result.mode == .queue || (result.mode == .check && result.photos.count > 1) {
             let photos = result.photos
-            workspace.queuePhotos(count: photos.count, load: { try await photos[$0].load(boundedFile: true) }) {
-                showingSharedReceipts = true
-            }
+            workspace.queuePhotos(count: photos.count, load: { try await photos[$0].load(boundedFile: true) },
+                                  onQueued: showQueuedPhotos)
         } else {
             workspace.startImport(chooseRecognition: true, replacingPendingImport: result.mode == .replace) {
                 try await first.load()
@@ -125,7 +125,7 @@ struct ReceiptHome: View {
         case .success(let urls):
             guard let first = urls.first else { return }
             if mode == .queue || (mode == .check && urls.count > 1) {
-                workspace.queueFiles(urls) { showingSharedReceipts = true }
+                workspace.queueFiles(urls, onQueued: showQueuedPhotos)
             } else {
                 workspace.importFile(first, chooseRecognition: true, replacingPendingImport: mode == .replace)
             }
@@ -319,7 +319,7 @@ struct ReceiptHome: View {
             if workspace.privacyCovered {
                 ReceiptLockScreen()
             } else {
-                ReceiptSharedInboxView(workspace: workspace, review: { id in
+                ReceiptSharedInboxView(workspace: workspace, addition: sharedReceiptAddition, review: { id in
                     sharedReceiptSelection = .review(id)
                     showingSharedReceipts = false
                 }, resume: {
@@ -717,7 +717,13 @@ struct ReceiptHome: View {
         .frame(minHeight: 48)
     }
 
+    private func showQueuedPhotos(_ addition: SharedReceiptInbox.Addition) {
+        sharedReceiptAddition = addition
+        showingSharedReceipts = true
+    }
+
     private func finishSharedReceiptSelection() {
+        sharedReceiptAddition = nil
         let selection = sharedReceiptSelection
         sharedReceiptSelection = nil
         guard workspace.active, !workspace.privacyCovered else { return }

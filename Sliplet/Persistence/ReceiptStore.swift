@@ -362,12 +362,20 @@ actor ReceiptStore {
         return checkpoint
     }
 
-    func readPendingImport() throws -> (ReceiptImportCheckpoint, ReceiptImage) {
-        guard let checkpoint = try pendingImportCheckpoint(),
-              let photo = try database.run("SELECT value FROM metadata WHERE name = 'pending-import-photo'").first,
+    private func pendingImportPhoto(id: UUID) throws -> Data {
+        guard let photo = try database.run("SELECT value FROM metadata WHERE name = 'pending-import-photo'").first,
               case .blob(let payload) = photo[0] else { throw ReceiptStoreError.corruptStore }
-        let bytes = try cipher.open(payload, context: Self.pendingImportPhotoContext + checkpoint.id.uuidString)
-        return (checkpoint, try ReceiptImage.decode(bytes))
+        return try cipher.open(payload, context: Self.pendingImportPhotoContext + id.uuidString)
+    }
+
+    func pendingImportPhotoHash() throws -> Data? {
+        guard let checkpoint = try pendingImportCheckpoint() else { return nil }
+        return Data(SHA256.hash(data: try pendingImportPhoto(id: checkpoint.id)))
+    }
+
+    func readPendingImport() throws -> (ReceiptImportCheckpoint, ReceiptImage) {
+        guard let checkpoint = try pendingImportCheckpoint() else { throw ReceiptStoreError.corruptStore }
+        return (checkpoint, try ReceiptImage.decode(pendingImportPhoto(id: checkpoint.id)))
     }
 
     func discardPendingImport(permit: ReceiptOperationPermit) throws {

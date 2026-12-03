@@ -16,11 +16,11 @@ final class ShareViewController: UIViewController {
                 }
                 if images.count == 1, let provider = images.first {
                     let bytes = try await Self.read(provider)
-                    try await Task.detached(priority: .userInitiated) {
+                    return try await Task.detached(priority: .userInitiated) {
                         try SharedReceiptInbox().add(bytes)
                     }.value
                 } else {
-                    _ = try await SharedReceiptInbox().addPhotoSelection(count: images.count) {
+                    return try await SharedReceiptInbox().addPhotoSelection(count: images.count) {
                         try await Self.read(images[$0])
                     }
                 }
@@ -56,10 +56,10 @@ final class ShareViewController: UIViewController {
 
 private struct ShareReceiptView: View {
     let photoCount: Int
-    let add: @MainActor () async throws -> Void
+    let add: @MainActor () async throws -> SharedReceiptInbox.Addition
     let finish: @MainActor () -> Void
     @State private var adding = false
-    @State private var added = false
+    @State private var addition: SharedReceiptInbox.Addition?
     @State private var error: String?
 
     private var canAdd: Bool {
@@ -67,12 +67,21 @@ private struct ShareReceiptView: View {
     }
 
     private var title: LocalizedStringKey {
-        if added { return photoCount == 1 ? "Added for review" : "Added \(photoCount) photos for review" }
+        if let addition {
+            if addition.ids.isEmpty { return "Already waiting for review" }
+            if addition.ids.count == 1 { return "Added for review" }
+            return "Added \(addition.ids.count) photos for review"
+        }
         return canAdd && photoCount > 1 ? "Save \(photoCount) photos for later" : "Save for later"
     }
 
     private var detail: LocalizedStringKey {
-        if added { return photoCount == 1 ? "Review this photo later in Sliplet." : "Review these photos later in Sliplet." }
+        if let addition {
+            if addition.duplicatesSkipped > 0 {
+                return addition.duplicatesSkipped == 1 ? "1 duplicate skipped." : "\(addition.duplicatesSkipped) duplicates skipped."
+            }
+            return photoCount == 1 ? "Review this photo later in Sliplet." : "Review these photos later in Sliplet."
+        }
         if !canAdd { return "Choose up to \(SharedReceiptInbox.maximumCount) receipt photos in Photos or Files." }
         return photoCount == 1
             ? "Keep this photo on your device until you’re ready to read it."
@@ -83,7 +92,7 @@ private struct ShareReceiptView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Image(systemName: added ? "checkmark.circle" : "tray.and.arrow.down")
+                    Image(systemName: addition != nil ? "checkmark.circle" : "tray.and.arrow.down")
                         .font(.largeTitle)
                         .accessibilityHidden(true)
                     Text(title)
@@ -92,7 +101,7 @@ private struct ShareReceiptView: View {
                     Text(detail)
                         .foregroundStyle(.secondary)
                     if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
-                    if canAdd && !added {
+                    if canAdd && addition == nil {
                         Button(action: addReceipt) {
                             if adding {
                                 ProgressView().accessibilityLabel(photoCount == 1 ? "Adding photo" : "Adding photos")
@@ -113,21 +122,20 @@ private struct ShareReceiptView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(added ? "Done" : "Cancel", action: finish).disabled(adding)
+                    Button(addition != nil ? "Done" : "Cancel", action: finish).disabled(adding)
                 }
             }
         }
     }
 
     private func addReceipt() {
-        guard canAdd, !adding, !added else { return }
+        guard canAdd, !adding, addition == nil else { return }
         adding = true
         error = nil
         Task {
             defer { adding = false }
             do {
-                try await add()
-                added = true
+                addition = try await add()
             } catch {
                 let message = (error as? ImportFailure)?.message
                     ?? (error as? SharedReceiptInbox.Failure)?.errorDescription

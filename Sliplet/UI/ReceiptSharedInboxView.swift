@@ -3,6 +3,7 @@ import UIKit
 
 struct ReceiptSharedInboxView: View {
     @Bindable var workspace: ReceiptWorkspace
+    let addition: SharedReceiptInbox.Addition?
     let review: (UUID) -> Void
     let resume: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -53,6 +54,23 @@ struct ReceiptSharedInboxView: View {
 
     private var inbox: some View {
         List {
+            if let addition, addition.duplicatesSkipped > 0 {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(addition.ids.isEmpty ? "No photos added" : "\(addition.ids.count) added for review")
+                                .font(.headline)
+                            Text(addition.duplicatesSkipped == 1 ? "1 duplicate skipped" : "\(addition.duplicatesSkipped) duplicates skipped")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "doc.on.doc").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("photoQueueAddition")
+                }
+            }
             if workspace.hasPendingImport {
                 Section("In progress") {
                     Button(action: resume) {
