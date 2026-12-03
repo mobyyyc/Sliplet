@@ -2,13 +2,16 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// System out-of-process picker. Only the selected image is made available; no library permission request.
+/// System out-of-process picker. Only selected images are made available.
 struct ReceiptPhotoPicker: UIViewControllerRepresentable {
-    var selected: (PhotoImageLoader?) -> Void
+    let selectionLimit: Int
+    let selected: ([PhotoImageLoader]) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(selected: selected) }
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
-        configuration.filter = .images; configuration.selectionLimit = 1
+        configuration.filter = .images
+        configuration.selectionLimit = selectionLimit
+        if selectionLimit > 1 { configuration.selection = .ordered }
         configuration.preferredAssetRepresentationMode = .current
         let controller = PHPickerViewController(configuration: configuration)
         controller.delegate = context.coordinator
@@ -16,11 +19,10 @@ struct ReceiptPhotoPicker: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: PHPickerViewController, context: Context) {}
     @MainActor final class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        let selected: (PhotoImageLoader?) -> Void
-        init(selected: @escaping (PhotoImageLoader?) -> Void) { self.selected = selected }
+        let selected: ([PhotoImageLoader]) -> Void
+        init(selected: @escaping ([PhotoImageLoader]) -> Void) { self.selected = selected }
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            guard let provider = results.first?.itemProvider else { selected(nil); return }
-            selected(PhotoImageLoader(provider: provider))
+            selected(results.map { PhotoImageLoader(provider: $0.itemProvider) })
         }
     }
 }
@@ -36,7 +38,7 @@ final class PhotoImageLoader: @unchecked Sendable {
         lock.lock(); cancelled = true; let progress = progress; lock.unlock()
         progress?.cancel()
     }
-    func load() async throws -> Data {
+    func load(boundedFile: Bool = false) async throws -> Data {
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let supported = provider.registeredTypeIdentifiers.first { identifier in
@@ -45,13 +47,55 @@ final class PhotoImageLoader: @unchecked Sendable {
             }
             guard let supported else { throw ImportFailure.unsupportedImage }
             return try await withCheckedThrowingContinuation { continuation in
-                let progress = provider.loadDataRepresentation(forTypeIdentifier: supported) { data, error in
-                    if error != nil || data == nil { continuation.resume(throwing: ImportFailure.unavailableFile) }
-                    else { continuation.resume(returning: data!) }
+                let progress: Progress
+                if boundedFile {
+                    progress = provider.loadFileRepresentation(forTypeIdentifier: supported) { url, _ in
+                        do {
+                            guard let url else { throw ImportFailure.unavailableFile }
+                            continuation.resume(returning: try SharedReceiptInbox.readImage(at: url))
+                        } catch { continuation.resume(throwing: error) }
+                    }
+                } else {
+                    progress = provider.loadDataRepresentation(forTypeIdentifier: supported) { data, error in
+                        if let data, error == nil { continuation.resume(returning: data) }
+                        else { continuation.resume(throwing: ImportFailure.unavailableFile) }
+                    }
                 }
                 lock.lock(); self.progress = progress; let stopped = cancelled; lock.unlock()
                 if stopped { progress.cancel() }
             }
         } onCancel: { self.cancel() }
+    }
+}
+
+
+struct ReceiptPhotoQueueProgressView: View {
+    let progress: ReceiptWorkspace.PhotoQueueProgress
+    let cancel: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.24).ignoresSafeArea().accessibilityHidden(true)
+            VStack(spacing: 14) {
+                Text(progress.total == 1 ? "Adding photo" : "Adding photos").font(.headline)
+                ProgressView(value: Double(progress.prepared), total: Double(progress.total)) {
+                    if progress.prepared < progress.total {
+                        Text("Preparing photo \(progress.prepared + 1) of \(progress.total)")
+                    } else {
+                        Text("Saving to review inbox")
+                    }
+                }
+                .font(.subheadline)
+                if progress.prepared < progress.total {
+                    Button("Cancel", role: .cancel, action: cancel).buttonStyle(ReceiptSecondaryStyle())
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 320)
+            .modifier(ReceiptImportSurface(radius: 24))
+            .padding(.horizontal, 24)
+            .accessibilityIdentifier("photoQueueProgress")
+            .accessibilityAddTraits(.isModal)
+        }
     }
 }

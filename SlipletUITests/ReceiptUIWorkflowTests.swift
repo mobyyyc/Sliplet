@@ -109,6 +109,12 @@ import Vision
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,' AND label CONTAINS '2036'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15), "Load the dated synthetic fixture into Simulator Photos first")
         photo.tap()
+        let add = app.buttons["Add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let read = app.buttons["readLocal"]
+        XCTAssertTrue(read.waitForExistence(timeout: 15))
+        read.tap()
         XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 25), "Photo selection must enter the real OCR flow")
         app.buttons["original"].tap()
         XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10))

@@ -9,7 +9,17 @@ struct ReceiptHome: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingReturnReminder = false
     @State private var importChoices = false
-    @State private var photos = false
+    private enum PhotoPickerMode: String, Identifiable {
+        case check, replace, queue
+        var id: Self { self }
+    }
+    private struct PhotoPickerResult {
+        let session: UUID
+        let mode: PhotoPickerMode
+        let photos: [PhotoImageLoader]
+    }
+    @State private var photoPickerMode: PhotoPickerMode?
+    @State private var photoPickerResult: PhotoPickerResult?
     @State private var camera = false
     @State private var cameraSession: UUID?
     @State private var chooseExistingAfterCamera = false
@@ -72,8 +82,28 @@ struct ReceiptHome: View {
 
     @ViewBuilder private func photoSources(replacing: Bool) -> some View {
         Button("Take a photo") { openCamera(replacing: replacing) }
-        Button("Photo library") { selectingReplacement = replacing; photos = true }
+        Button("Photo library") {
+            photoPickerMode = replacing ? .replace : .check
+            selectingReplacement = false
+        }
         Button("Files") { selectingReplacement = replacing; files = true }
+    }
+
+    private var availableQueueSlots: Int {
+        SharedReceiptInbox.maximumCount - workspace.sharedReceiptIDs.count
+    }
+
+    private func finishPhotoPicker() {
+        guard let result = photoPickerResult else { return }
+        photoPickerResult = nil
+        guard result.session == workspace.sessionID, let first = result.photos.first else { return }
+        if result.mode == .queue || (result.mode == .check && result.photos.count > 1) {
+            workspace.queueLibraryPhotos(result.photos) { showingSharedReceipts = true }
+        } else {
+            workspace.startImport(chooseRecognition: true, replacingPendingImport: result.mode == .replace) {
+                try await first.load()
+            }
+        }
     }
 
     private func openCamera(replacing: Bool) {
@@ -123,7 +153,7 @@ struct ReceiptHome: View {
               !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
               presentedPurchaseOverview == nil,
               cameraSession == nil, !workspace.importReplacementReady,
-              !photos, !files, !delete, !importChoices else { return nil }
+              photoPickerMode == nil, !files, !delete, !importChoices else { return nil }
         return returnReminderRoute.pending
     }
 
@@ -141,13 +171,10 @@ struct ReceiptHome: View {
         .fullScreenCover(isPresented: $camera, onDismiss: cameraDidDismiss) {
             ReceiptCameraView(completion: finishCamera)
         }
-        .sheet(isPresented: $photos) {
-            ReceiptPhotoPicker { loader in
-                photos = false
-                let replacing = selectingReplacement
-                selectingReplacement = false
-                guard session == workspace.sessionID, let loader else { return }
-                workspace.startImport(chooseRecognition: true, replacingPendingImport: replacing) { try await loader.load() }
+        .sheet(item: $photoPickerMode, onDismiss: finishPhotoPicker) { mode in
+            ReceiptPhotoPicker(selectionLimit: mode == .replace ? 1 : max(1, availableQueueSlots)) { photos in
+                photoPickerResult = PhotoPickerResult(session: session, mode: mode, photos: photos)
+                photoPickerMode = nil
             }.ignoresSafeArea()
         }
         .fileImporter(isPresented: $files, allowedContentTypes: [.png, .jpeg, .heic, .heif], allowsMultipleSelection: false) { result in
@@ -278,6 +305,12 @@ struct ReceiptHome: View {
             }
         }
         .disabled(workspace.saving)
+        .accessibilityHidden(workspace.photoQueueProgress != nil)
+        .overlay {
+            if let progress = workspace.photoQueueProgress, !workspace.privacyCovered {
+                ReceiptPhotoQueueProgressView(progress: progress, cancel: workspace.cancelAddingLibraryPhotos)
+            }
+        }
         .alert("Import progress unavailable", isPresented: Binding(
             get: { cameraSession == nil && workspace.flow != .wallet && !workspace.openedFromSavedDraftShortcut && workspace.importCheckpointError != nil },
             set: { if !$0 { workspace.dismissCheckpointError() } }
@@ -1002,6 +1035,11 @@ struct ReceiptHome: View {
     private var pendingImportOptions: some View {
         anchoredImportChoices {
             Menu {
+                Button("Add photos to review", systemImage: "photo.on.rectangle") {
+                    photoPickerMode = .queue
+                }
+                .disabled(availableQueueSlots <= 0)
+                .accessibilityIdentifier("pickPhotosForReview")
                 Menu("Choose another photo", systemImage: "photo") {
                     photoSources(replacing: true)
                 }

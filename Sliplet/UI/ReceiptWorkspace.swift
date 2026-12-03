@@ -145,6 +145,11 @@ final class ReceiptWorkspace {
     private(set) var sharedReceiptIDs: [UUID] = []
     @ObservationIgnored private var sharedReceiptRefreshID = UUID()
     var sharedReceiptError: String?
+    struct PhotoQueueProgress {
+        let total: Int
+        var prepared = 0
+    }
+    private(set) var photoQueueProgress: PhotoQueueProgress?
     private(set) var importCheckpointError: String?
     private struct ImportReplacement {
         let image: ReceiptImage
@@ -319,7 +324,7 @@ final class ReceiptWorkspace {
         resetSavedEdit()
         pendingImportID = nil; hasPendingImport = false; importCheckpointError = nil
         importReplacement = nil
-        sharedReceiptIDs = []; sharedReceiptError = nil
+        sharedReceiptIDs = []; sharedReceiptError = nil; photoQueueProgress = nil
         importPhotoHash = nil; acceptedDuplicatePhoto = false
         importCovers = []; importStep = .photo; importAdjustment = ReceiptPhotoAdjustment()
         active = false; privacyCovered = true; sessionID = UUID(); aiUploadStarted = false; lastAIReadFailure = nil; retryCovers = nil
@@ -465,6 +470,47 @@ final class ReceiptWorkspace {
                 sharedReceiptIDs = []
             }
         }
+    }
+
+    func queueLibraryPhotos(_ photos: [PhotoImageLoader], onQueued: @escaping @MainActor () -> Void) {
+        guard active, !privacyCovered, availability == .ready, !saving, !photos.isEmpty,
+              flow == .wallet || (flow == .failed && image == nil) else { return }
+        if flow == .failed { resetImport() }
+        let session = sessionID, lease = permit
+        sharedReceiptRefreshID = UUID()
+        sharedReceiptError = nil
+        photoQueueProgress = PhotoQueueProgress(total: photos.count)
+        saving = true
+
+        task = Task { [weak self] in
+            do {
+                let ids = try await SharedReceiptInbox().addPhotoSelection(
+                    count: photos.count,
+                    didStage: { [weak self] count in self?.photoQueueProgress?.prepared = count },
+                    commit: { try lease.committing($0) }
+                ) { try await photos[$0].load(boundedFile: true) }
+                guard let self, self.isCurrent(session) else { return }
+                self.sharedReceiptIDs.append(contentsOf: ids)
+                self.photoQueueProgress = nil
+                self.saving = false
+                if !self.privacyCovered { onQueued() }
+            } catch {
+                guard let self, self.isCurrent(session) else { return }
+                self.photoQueueProgress = nil
+                self.saving = false
+                if error is CancellationError { return }
+                self.sharedReceiptError = (error as? ImportFailure)?.message
+                    ?? (error as? SharedReceiptInbox.Failure)?.errorDescription
+                    ?? "Couldn’t add these photos. Try again."
+            }
+        }
+    }
+
+    func cancelAddingLibraryPhotos() {
+        guard let progress = photoQueueProgress, progress.prepared < progress.total else { return }
+        task?.cancel()
+        photoQueueProgress = nil
+        saving = false
     }
 
     func reviewSharedReceipt(_ id: UUID) {

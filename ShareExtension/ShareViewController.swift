@@ -20,7 +20,9 @@ final class ShareViewController: UIViewController {
                         try SharedReceiptInbox().add(bytes)
                     }.value
                 } else {
-                    try await Self.addBatch(images)
+                    _ = try await SharedReceiptInbox().addPhotoSelection(count: images.count) {
+                        try await Self.read(images[$0])
+                    }
                 }
             },
             finish: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) }
@@ -30,34 +32,6 @@ final class ShareViewController: UIViewController {
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.didMove(toParent: self)
-    }
-
-    private static func addBatch(_ providers: [NSItemProvider]) async throws {
-        let manager = FileManager.default
-        let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? manager.removeItem(at: directory) }
-
-        var urls: [URL] = []
-        var remainingBytes = SharedReceiptInbox.maximumBytes
-        for (index, provider) in providers.enumerated() {
-            try Task.checkCancellation()
-            let bytes = try await read(provider)
-            guard bytes.count <= remainingBytes else { throw SharedReceiptInbox.Failure.selectionTooLarge }
-            let url = directory.appendingPathComponent(String(index))
-            // Keep just one provider image in memory while the rest are staged.
-            try await Task.detached(priority: .userInitiated) {
-                try bytes.write(to: url, options: .completeFileProtection)
-            }.value
-            remainingBytes -= bytes.count
-            urls.append(url)
-        }
-
-        try Task.checkCancellation()
-        let photos = urls
-        try await Task.detached(priority: .userInitiated) {
-            try SharedReceiptInbox().addBatch(from: photos)
-        }.value
     }
 
     private static func read(_ provider: NSItemProvider) async throws -> Data {

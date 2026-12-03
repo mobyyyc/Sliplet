@@ -42,4 +42,12 @@ When several photos wait, **Review next** opens the oldest one from Wallet and t
 
 The iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers reviewing the next photo, previewing while another import is in progress, pausing and resuming, and discarding one waiting photo.
 
+## P25-05 · Multiple photos from Sliplet’s photo picker
+
+Use **Import → Photo library**, select photos, and confirm with the system’s **Add** button. A single selection opens **Check photo**. Multiple selections open **To review** once all selected photos have been stored. Sliplet uses the order in which the photos were selected, and limits the selection to the available inbox slots when the picker opens. One photo can still open directly when all inbox slots are occupied. [Apple’s ordered photo selection](https://developer.apple.com/documentation/photosui/phpickerconfiguration-swift.struct/selection-swift.enum/ordered)
+
+When an import is unfinished, its options offer **Add photos to review** separately from **Choose another photo**. The add action queues the new photos without replacing the current import. Replacement still accepts one photo and asks for explicit confirmation. The picker and share sheet use the same protected batch storage. A selection can be canceled while Sliplet is preparing photos. Publication moves the batch together after staging is complete.
+
+The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers a single selection, an ordered three-photo selection, adding to the queue while an import is unfinished, and canceling while photos are preparing.
+
 Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.

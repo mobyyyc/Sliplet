@@ -105,6 +105,27 @@ final class SharedReceiptImportTests: XCTestCase {
             .contains { $0.pathExtension == "batch" })
     }
 
+    func testPhotoSelectionReportsPublishedIDsAndHonorsRevocation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = SharedReceiptInbox(directory: directory)
+        let image = try SyntheticFixture.imageData()
+        var staged: [Int] = []
+        let ids = try await inbox.addPhotoSelection(count: 2, didStage: { staged.append($0) }) { _ in image }
+        XCTAssertEqual(staged, [1, 2])
+        XCTAssertEqual(ids.count, 2)
+        XCTAssertEqual(try inbox.pendingIDs(), ids)
+
+        let revoked = ReceiptOperationPermit()
+        revoked.revoke()
+        do {
+            _ = try await inbox.addPhotoSelection(count: 2, commit: { try revoked.committing($0) }) { _ in image }
+            XCTFail("A revoked session must not publish the prepared photos")
+        } catch is CancellationError {
+            XCTAssertEqual(try inbox.pendingIDs(), ids)
+        }
+    }
+
     func testMalformedOrOverCapacityBatchPublishesNoPhotos() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

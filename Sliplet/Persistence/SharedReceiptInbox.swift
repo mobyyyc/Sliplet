@@ -21,8 +21,8 @@ struct SharedReceiptInbox: Sendable {
         var errorDescription: String? {
             switch self {
             case .unavailable: "Sliplet couldn’t access shared storage. Try again."
-            case .full: "There isn’t room for this selection. Share fewer photos or free space in Sliplet’s review inbox."
-            case .selectionTooLarge: "This selection is too large. Share fewer photos at a time."
+            case .full: "There isn’t room for this selection. Choose fewer photos or free space in the review inbox."
+            case .selectionTooLarge: "This selection is too large. Choose fewer photos at a time."
             case .changed: "This shared receipt is no longer available."
             }
         }
@@ -33,16 +33,59 @@ struct SharedReceiptInbox: Sendable {
     }
 
     func add(_ bytes: Data) throws {
-        try publish(count: 1) { _ in bytes }
+        _ = try publish(count: 1) { _ in bytes }
     }
 
-    func addBatch(from urls: [URL]) throws {
-        try publish(count: urls.count) { try Self.readImage(at: urls[$0]) }
+    @discardableResult
+    func addBatch(from urls: [URL], commit: (() throws -> Void) throws -> Void = { try $0() }) throws -> [UUID] {
+        try publish(count: urls.count, commit: commit) { try Self.readImage(at: urls[$0]) }
     }
 
-    private func publish(count: Int, load: (Int) throws -> Data) throws {
+    @MainActor
+    func addPhotoSelection(count: Int,
+                           didStage: (Int) -> Void = { _ in },
+                           commit: @escaping @Sendable (() throws -> Void) throws -> Void = { try $0() },
+                           load: (Int) async throws -> Data) async throws -> [UUID] {
         guard count > 0 else { throw ImportFailure.unavailableFile }
-        try withLock { directory in
+        guard count <= Self.maximumCount else { throw Failure.full }
+        let available = try await Task.detached(priority: .userInitiated) { Self.maximumCount - (try pendingIDs().count) }.value
+        guard count <= available else { throw Failure.full }
+
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: directory) }
+
+        var urls: [URL] = []
+        var remainingBytes = Self.maximumBytes
+        for index in 0..<count {
+            try Task.checkCancellation()
+            let bytes = try await load(index)
+            try Task.checkCancellation()
+            guard bytes.count <= remainingBytes else { throw Failure.selectionTooLarge }
+            let url = directory.appendingPathComponent(String(index))
+            try await Task.detached(priority: .userInitiated) {
+                try bytes.write(to: url, options: .completeFileProtection)
+            }.value
+            try Task.checkCancellation()
+            remainingBytes -= bytes.count
+            urls.append(url)
+            didStage(urls.count)
+        }
+
+        try Task.checkCancellation()
+        let photos = urls
+        let publish = Task.detached(priority: .userInitiated) { try addBatch(from: photos, commit: commit) }
+        return try await withTaskCancellationHandler {
+            try await publish.value
+        } onCancel: { publish.cancel() }
+    }
+
+    private func publish(count: Int, commit: (() throws -> Void) throws -> Void = { try $0() },
+                         load: (Int) throws -> Data) throws -> [UUID] {
+        guard count > 0 else { throw ImportFailure.unavailableFile }
+        return try withLock { directory in
+            try Task.checkCancellation()
             let files = try pendingFiles(in: directory)
             guard count <= Self.maximumCount - files.count else { throw Failure.full }
             let usedBytes = try files.reduce(0) { total, file in
@@ -60,11 +103,13 @@ struct SharedReceiptInbox: Sendable {
             try manager.createDirectory(at: temporary, withIntermediateDirectories: false)
             defer { try? manager.removeItem(at: temporary) }
 
-            let staged = (0..<count).map { index in
-                temporary.appendingPathComponent("\(lastOrder + index + 1)-\(UUID().uuidString).image")
+            let ids = (0..<count).map { _ in UUID() }
+            let staged = ids.enumerated().map { index, id in
+                temporary.appendingPathComponent("\(lastOrder + index + 1)-\(id.uuidString).image")
             }
             var remainingBytes = Self.maximumBytes - usedBytes
             for (index, target) in staged.enumerated() {
+                try Task.checkCancellation()
                 let bytes = try load(index)
                 guard bytes.count <= remainingBytes else { throw Failure.full }
                 try ReceiptImage.validateForHandoff(bytes)
@@ -75,13 +120,17 @@ struct SharedReceiptInbox: Sendable {
                 remainingBytes -= bytes.count
             }
 
-            if count == 1, let file = staged.first {
-                try manager.moveItem(at: file, to: directory.appendingPathComponent(file.lastPathComponent))
-            } else {
-                // Renaming the directory publishes the entire batch in one filesystem operation.
-                let destination = directory.appendingPathComponent("\(UUID().uuidString).batch", isDirectory: true)
-                try manager.moveItem(at: temporary, to: destination)
+            try Task.checkCancellation()
+            try commit {
+                if count == 1, let file = staged.first {
+                    try manager.moveItem(at: file, to: directory.appendingPathComponent(file.lastPathComponent))
+                } else {
+                    // A directory rename publishes the entire batch in one filesystem operation.
+                    let destination = directory.appendingPathComponent("\(UUID().uuidString).batch", isDirectory: true)
+                    try manager.moveItem(at: temporary, to: destination)
+                }
             }
+            return ids
         }
     }
 

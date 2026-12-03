@@ -706,6 +706,9 @@ extension ReceiptUploadUITests {
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,' AND label CONTAINS '2036'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15), "Install the fictional Photos fixture from the import demo first")
         photo.tap()
+        let add = app.buttons["Add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
         let readingMethod = app.buttons["readLocal"]
         XCTAssertTrue(readingMethod.waitForExistence(timeout: 12))
         XCUIDevice.shared.press(.home)
