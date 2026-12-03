@@ -86,13 +86,24 @@ private struct WalletDepartingPaper: Identifiable {
     var sectionCursor = ReceiptWalletSectionCursor()
     var lastSectionFeedback: ContinuousClock.Instant?
     private var cachedProjection: ReceiptStackProjection?
+    private var restingPaperBounds: Range<CGFloat>?
 
     func projection(viewportHeight: CGFloat, readingY: CGFloat, anchor: CGFloat) -> ReceiptStackProjection {
         if let cachedProjection, cachedProjection.viewportHeight == viewportHeight,
            cachedProjection.readingY == readingY, cachedProjection.anchor == anchor { return cachedProjection }
         let projection = ReceiptStackProjection(viewportHeight: viewportHeight, readingY: readingY, anchor: anchor)
         cachedProjection = projection
+        restingPaperBounds = nil
         return projection
+    }
+
+    func paperBounds(for curve: ReceiptStackProjection, endPull: CGFloat) -> Range<CGFloat> {
+        if endPull == 0, let restingPaperBounds { return restingPaperBounds }
+        let lower = curve.logicalPosition(-300 + endPull) - endPull
+        let upper = curve.logicalPosition(curve.viewportHeight + 100 + endPull) - endPull
+        let bounds = lower..<upper
+        if endPull == 0 { restingPaperBounds = bounds }
+        return bounds
     }
 }
 
@@ -129,6 +140,7 @@ struct ReceiptWalletScene: View {
     @State private var jumpToNewest = 0
     @State private var stackSceneY: CGFloat?
     @State private var tracking = WalletScrollTracking()
+    @State private var paperArtwork: WalletPaperArtwork?
     @State private var walletScrollPhase: ScrollPhase = .idle
     @State private var sectionFeedback = 0
     @Environment(\.scenePhase) private var scenePhase
@@ -139,6 +151,9 @@ struct ReceiptWalletScene: View {
     @Environment(\.accessibilityReduceMotion) private var systemMotion
     @Environment(\.accessibilityReduceTransparency) private var systemOpaque
     @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.receiptPaperAppearance) private var paperAppearance
     @State private var revealedID: UUID?
     private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemMotion) }
     private var selectedID: UUID? {
@@ -163,6 +178,12 @@ struct ReceiptWalletScene: View {
     var body: some View {
         GeometryReader { geometry in
             let viewportHeight = geometry.size.height
+            let artworkStyle: WalletPaperArtwork.Style? = records.isEmpty ? nil : .init(
+                size: CGSize(width: max(0, geometry.size.width - 60), height: previewHeight),
+                scale: displayScale,
+                scheme: paperAppearance == .alwaysWhite ? .light : colorScheme,
+                increasedContrast: ReceiptAccessibility.contrast(systemContrast) == .increased)
+            let artwork = paperArtwork?.style == artworkStyle ? paperArtwork : nil
             let sceneOrigin = geometry.frame(in: .global).origin
             let walletShift = CGSize(width: walletSceneOrigin.x - sceneOrigin.x,
                                      height: walletSceneOrigin.y - sceneOrigin.y)
@@ -200,7 +221,7 @@ struct ReceiptWalletScene: View {
                                     Text(notice).font(.footnote).padding(.top, 24).opacity(selectedID == nil ? 1 : 0)
                                 }
                             } else {
-                                paperStack(in: geometry)
+                                paperStack(in: geometry, artwork: artwork)
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                     if !positioned, !records.isEmpty, height > 0 {
                                         positioned = true
@@ -322,7 +343,9 @@ struct ReceiptWalletScene: View {
                     // The entire live stack is hidden. Each visible neighbour has one frozen
                     // scene sibling, retaining its original depth for both directions.
                     ForEach(departingPapers) { paper in
-                        ReceiptPreviewSurface(preview: paper.preview, emphasized: paper.index == records.count - 1)
+                        ReceiptPreviewSurface(preview: paper.preview, emphasized: paper.index == records.count - 1,
+                                              artwork: artwork?.style.size == paper.frame.size ? artwork : nil)
+                            .equatable()
                             .frame(width: paper.frame.width, height: paper.frame.height)
                             .rotationEffect(.degrees(elastic ? tilt(paper.index) : 0))
                             .offset(x: paper.frame.minX + walletShift.width,
@@ -354,6 +377,10 @@ struct ReceiptWalletScene: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .coordinateSpace(name: "walletScene")
+            .task(id: artworkStyle) {
+                guard artworkStyle != paperArtwork?.style, !Task.isCancelled else { return }
+                paperArtwork = artworkStyle.flatMap(WalletPaperArtwork.init(style:))
+            }
             .sensoryFeedback(trigger: sectionFeedback) { _, _ in
                 hapticFeedbackEnabled && scenePhase == .active ? .selection : nil
             }
@@ -509,7 +536,7 @@ struct ReceiptWalletScene: View {
             readingY: fullHeight / 3 - geometry.safeAreaInsets.top,
             anchor: geometry.size.height - walletHeight - 20 + tuckedDepth - ReceiptWalletLayout.paperHeight)
     }
-    private func paperStack(in geometry: GeometryProxy) -> some View {
+    private func paperStack(in geometry: GeometryProxy, artwork: WalletPaperArtwork?) -> some View {
         let snapshot = records
         let renderLayout = layout
         let isElastic = elastic
@@ -517,10 +544,7 @@ struct ReceiptWalletScene: View {
         let plain = ReceiptWalletPlainLayout(grouped: renderLayout, paperHeight: height, headingHeight: header)
         let curve = projection(in: geometry)
         let baseY = stackSceneY ?? stackTop(in: geometry)
-        let visible = isElastic
-            ? renderLayout.visibleIndices(lower: curve.logicalPosition(-300 + endBounce) - endBounce - baseY,
-                                          upper: curve.logicalPosition(curve.viewportHeight + 100 + endBounce) - endBounce - baseY)
-            : plain.visibleIndices(lower: -80 - baseY, upper: curve.viewportHeight + 80 - baseY)
+        let visible = visibleIndices(curve, baseY: baseY)
         // SwiftUI can evaluate a departing child after the workspace has changed.
         // Capture its offsets and section together with its record, rather than indexing
         // the live layout from a deferred ForEach/overlay closure.
@@ -536,7 +560,7 @@ struct ReceiptWalletScene: View {
             ForEach(papers, id: \.record.id) { paper in
                 let frame = CGRect(x: 30, y: paper.y + pocketMotion,
                                    width: max(0, geometry.size.width - 60), height: height)
-                card(paper.record, index: paper.index, frame: frame, geometry: geometry)
+                card(paper.record, index: paper.index, frame: frame, geometry: geometry, artwork: artwork)
                     .frame(height: height)
                     .id(paper.record.id)
                     .zIndex(revealedID == paper.record.id ? Double(snapshot.count + 1) : Double(paper.index + 1))
@@ -588,8 +612,8 @@ struct ReceiptWalletScene: View {
     }
     private func visibleIndices(_ curve: ReceiptStackProjection, baseY: CGFloat) -> Range<Int> {
         if elastic {
-            return layout.visibleIndices(lower: curve.logicalPosition(-300 + endBounce) - endBounce - baseY,
-                                         upper: curve.logicalPosition(curve.viewportHeight + 100 + endBounce) - endBounce - baseY)
+            let bounds = tracking.paperBounds(for: curve, endPull: endBounce)
+            return layout.visibleIndices(lower: bounds.lowerBound - baseY, upper: bounds.upperBound - baseY)
         }
         return plainLayout.visibleIndices(lower: -80 - baseY, upper: curve.viewportHeight + 80 - baseY)
     }
@@ -626,9 +650,10 @@ struct ReceiptWalletScene: View {
         .padding(.leading, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func card(_ record: ReceiptRecord, index: Int, frame: CGRect, geometry: GeometryProxy) -> some View {
-        return ReceiptSwipePaper(record: record, preview: preview(for: record), identifier: "receipt-\(index)",
-                                emphasized: index == records.count - 1) {
+    private func card(_ record: ReceiptRecord, index: Int, frame: CGRect, geometry: GeometryProxy,
+                      artwork: WalletPaperArtwork?) -> some View {
+        ReceiptSwipePaper(record: record, preview: preview(for: record), identifier: "receipt-\(index)",
+                         emphasized: index == records.count - 1, artwork: artwork) {
             guard workspace.walletLayout.indexByID[record.id] != nil else { return }
             // Freeze the screen rectangle before navigation changes native insets.
             preparePresentation(record, geometry: geometry, tappedFrame: frame)
@@ -1097,15 +1122,43 @@ struct ReceiptPaperEdge: Shape {
 
 struct ReceiptPaperBackground: View {
     var walletPreview = false
+    var increasedContrast: Bool? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var systemContrast
-    private var contrast: ColorSchemeContrast { ReceiptAccessibility.contrast(systemContrast) }
     var body: some View {
+        let highlightEdge = increasedContrast ?? (ReceiptAccessibility.contrast(systemContrast) == .increased)
         ReceiptPaperEdge().fill(Color(uiColor: .secondarySystemGroupedBackground))
-            .overlay { ReceiptPaperEdge().stroke(.primary.opacity(contrast == .increased ? 0.6 : 0.12), lineWidth: 0.5) }
+            .overlay { ReceiptPaperEdge().stroke(.primary.opacity(highlightEdge ? 0.6 : 0.12), lineWidth: 0.5) }
             .compositingGroup()
             .shadow(color: .black.opacity(walletPreview ? (scheme == .dark ? 0.52 : 0.21) : (scheme == .dark ? 0.45 : 0.16)), radius: walletPreview ? 14 : 12, y: 6)
             .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.12), radius: 2, y: 2)
+    }
+}
+
+/// The previews in a wallet have one size and finish. Bake just their shared paper
+/// and shadows; receipt content, controls and accessibility stay as native views.
+private final class WalletPaperArtwork {
+    struct Style: Equatable {
+        let size: CGSize
+        let scale: CGFloat
+        let scheme: ColorScheme
+        let increasedContrast: Bool
+    }
+
+    let style: Style
+    let image: UIImage
+
+    @MainActor init?(style: Style) {
+        guard style.size.width > 0, style.size.height > 0 else { return nil }
+        let renderer = ImageRenderer(content:
+            ReceiptPaperBackground(walletPreview: true, increasedContrast: style.increasedContrast)
+                .frame(width: style.size.width, height: style.size.height)
+                .padding(42)
+                .environment(\.colorScheme, style.scheme))
+        renderer.scale = style.scale
+        guard let image = renderer.uiImage else { return nil }
+        self.style = style
+        self.image = image
     }
 }
 
@@ -1114,13 +1167,15 @@ private struct ReceiptSwipePaper: View {
     let preview: ReceiptWalletPreview
     let identifier: String
     let emphasized: Bool
+    let artwork: WalletPaperArtwork?
     var open: () -> Void
     var perform: (ReceiptWalletAction) -> Void
     var onPresentationChanged: (Bool) -> Void
 
     var body: some View {
         Button(action: open) {
-            ReceiptPreviewSurface(preview: preview, emphasized: emphasized)
+            ReceiptPreviewSurface(preview: preview, emphasized: emphasized, artwork: artwork)
+                .equatable()
                 .contentShape(ReceiptPaperEdge())
         }
         .buttonStyle(.plain)
@@ -1172,13 +1227,29 @@ struct ReceiptWalletPreview: Equatable, Sendable {
     }
 }
 
-private struct ReceiptPreviewSurface: View {
+private struct ReceiptPreviewSurface: View, Equatable {
     let preview: ReceiptWalletPreview
     let emphasized: Bool
+    let artwork: WalletPaperArtwork?
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.preview == rhs.preview && lhs.emphasized == rhs.emphasized && lhs.artwork === rhs.artwork
+    }
+
     var body: some View {
         ReceiptPreviewPaper(preview: preview, emphasized: emphasized).equatable()
             .frame(maxHeight: .infinity, alignment: .top)
-            .background { ReceiptPaperBackground(walletPreview: true) }
+            .background {
+                if let artwork {
+                    Image(uiImage: artwork.image)
+                        .renderingMode(.original)
+                        .frame(width: artwork.style.size.width, height: artwork.style.size.height)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                } else {
+                    ReceiptPaperBackground(walletPreview: true)
+                }
+            }
             .receiptPaperStyle()
     }
 }
