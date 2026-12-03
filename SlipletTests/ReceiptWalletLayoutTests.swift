@@ -75,6 +75,31 @@ final class ReceiptWalletLayoutTests: XCTestCase {
         }
     }
 
+    func testWalletDepthScalesBothAxesWithoutMovingTheTopCenter() {
+        let curve = ReceiptStackProjection(viewportHeight: 700, readingY: 215, anchor: 380)
+        let topInset: CGFloat = 70
+        XCTAssertEqual(curve.paperScale(at: -topInset, topInset: topInset), 0.94, accuracy: 0.001)
+        XCTAssertEqual(curve.paperScale(at: -topInset - 120, topInset: topInset), 0.94, accuracy: 0.001)
+        XCTAssertEqual(curve.paperScale(at: curve.readingY, topInset: topInset), 1, accuracy: 0.001)
+        XCTAssertEqual(curve.paperScale(at: 455, topInset: topInset), 1, accuracy: 0.001)
+
+        var previous: CGFloat = 0
+        for height in stride(from: -topInset, to: curve.readingY, by: 10) {
+            let scale = curve.paperScale(at: height, topInset: topInset)
+            let frame = CGRect(x: 30, y: height, width: 333, height: 190)
+            let pose = ReceiptWalletPaperPose(frame: frame, scale: scale, tilt: 0.4)
+            XCTAssertGreaterThanOrEqual(scale, previous)
+            XCTAssertEqual(pose.scaledFrame.minY, frame.minY, accuracy: 0.001)
+            XCTAssertEqual(pose.scaledFrame.midX, frame.midX, accuracy: 0.001)
+            XCTAssertEqual(pose.scaledFrame.width / pose.scaledFrame.height, frame.width / frame.height, accuracy: 0.001)
+            let shifted = pose.offsetBy(dx: 14, dy: -20)
+            XCTAssertEqual(shifted.scaledFrame.width, pose.scaledFrame.width, accuracy: 0.001)
+            XCTAssertEqual(shifted.scaledFrame.minY, pose.scaledFrame.minY - 20, accuracy: 0.001)
+            XCTAssertEqual(shifted.tilt, pose.tilt, accuracy: 0.001)
+            previous = scale
+        }
+    }
+
     func testProjectedVisibilityAndMonthJumpRemainBoundedAtThousandReceipts() {
         let entries = (0..<1000).map { (id: UUID(), month: String(format: "%04d-%02d", 2020 + $0 / 120, ($0 / 10) % 12 + 1)) }
         let layout = ReceiptWalletLayout(entries: entries)

@@ -422,6 +422,11 @@ import Vision
             }
             .sorted { $0.index < $1.index }
         XCTAssertGreaterThanOrEqual(papers.count, 4)
+        let distant = try XCTUnwrap(papers.first?.element)
+        let near = try XCTUnwrap(papers.last?.element)
+        XCTAssertGreaterThan(near.frame.width, distant.frame.width + 2, "The upper paper recedes in the stack")
+        XCTAssertEqual(distant.frame.width / distant.frame.height, near.frame.width / near.frame.height, accuracy: 0.02,
+                       "Depth must preserve the receipt's proportions")
         let gaps = zip(papers, papers.dropFirst()).compactMap { previous, next -> CGFloat? in
             guard next.index == previous.index + 1 else { return nil }
             return next.y - previous.y
@@ -458,11 +463,16 @@ import Vision
         XCTAssertEqual(slowestPaper.element.frame.minY, slowestPaper.y, accuracy: 5)
         XCTAssertGreaterThan(pocket.frame.minY, pulledPocketY, "Both scroll directions move the pocket")
         XCTAssertEqual(pocket.frame.minY, pocketY, accuracy: 2)
-        fastestPaper.element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14)).tap()
+        let distantFrame = distant.frame
+        distant.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14)).tap()
         XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 15))
         app.buttons["back"].tap()
-        XCTAssertTrue(fastestPaper.element.waitForExistence(timeout: 15))
-        XCTAssertEqual(fastestPaper.element.frame.minY, fastestPaper.y, accuracy: 5)
+        XCTAssertTrue(distant.waitForExistence(timeout: 15))
+        XCTAssertEqual(distant.frame.minY, distantFrame.minY, accuracy: 3)
+        XCTAssertEqual(distant.frame.midX, distantFrame.midX, accuracy: 3)
+        XCTAssertEqual(distant.frame.width, distantFrame.width, accuracy: 3)
+        XCTAssertEqual(distant.frame.height, distantFrame.height, accuracy: 3)
+        capture(app, "Elastic-stack-depth-return")
         app.terminate()
     }
     private func visibleReceiptHeadings(_ app: XCUIApplication) throws -> [String] {
