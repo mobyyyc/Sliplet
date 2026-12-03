@@ -8,15 +8,20 @@ final class ShareViewController: UIViewController {
 
         let items = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         let images = items.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
-        let provider = images.count == 1 ? images.first : nil
         let host = UIHostingController(rootView: ShareReceiptView(
-            canAdd: provider != nil,
+            photoCount: images.count,
             add: { [weak self] in
-                guard self != nil, let provider else { throw ImportFailure.unsupportedImage }
-                let bytes = try await Self.read(provider)
-                try await Task.detached(priority: .userInitiated) {
-                    try SharedReceiptInbox().add(bytes)
-                }.value
+                guard self != nil, (1...SharedReceiptInbox.maximumCount).contains(images.count) else {
+                    throw ImportFailure.unsupportedImage
+                }
+                if images.count == 1, let provider = images.first {
+                    let bytes = try await Self.read(provider)
+                    try await Task.detached(priority: .userInitiated) {
+                        try SharedReceiptInbox().add(bytes)
+                    }.value
+                } else {
+                    try await Self.addBatch(images)
+                }
             },
             finish: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) }
         ))
@@ -25,6 +30,34 @@ final class ShareViewController: UIViewController {
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.didMove(toParent: self)
+    }
+
+    private static func addBatch(_ providers: [NSItemProvider]) async throws {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: directory) }
+
+        var urls: [URL] = []
+        var remainingBytes = SharedReceiptInbox.maximumBytes
+        for (index, provider) in providers.enumerated() {
+            try Task.checkCancellation()
+            let bytes = try await read(provider)
+            guard bytes.count <= remainingBytes else { throw SharedReceiptInbox.Failure.selectionTooLarge }
+            let url = directory.appendingPathComponent(String(index))
+            // Keep just one provider image in memory while the rest are staged.
+            try await Task.detached(priority: .userInitiated) {
+                try bytes.write(to: url, options: .completeFileProtection)
+            }.value
+            remainingBytes -= bytes.count
+            urls.append(url)
+        }
+
+        try Task.checkCancellation()
+        let photos = urls
+        try await Task.detached(priority: .userInitiated) {
+            try SharedReceiptInbox().addBatch(from: photos)
+        }.value
     }
 
     private static func read(_ provider: NSItemProvider) async throws -> Data {
@@ -48,12 +81,29 @@ final class ShareViewController: UIViewController {
 }
 
 private struct ShareReceiptView: View {
-    let canAdd: Bool
+    let photoCount: Int
     let add: @MainActor () async throws -> Void
     let finish: @MainActor () -> Void
     @State private var adding = false
     @State private var added = false
     @State private var error: String?
+
+    private var canAdd: Bool {
+        (1...SharedReceiptInbox.maximumCount).contains(photoCount)
+    }
+
+    private var title: LocalizedStringKey {
+        if added { return photoCount == 1 ? "Added for review" : "Added \(photoCount) photos for review" }
+        return canAdd && photoCount > 1 ? "Save \(photoCount) photos for later" : "Save for later"
+    }
+
+    private var detail: LocalizedStringKey {
+        if added { return photoCount == 1 ? "Review this photo later in Sliplet." : "Review these photos later in Sliplet." }
+        if !canAdd { return "Choose up to \(SharedReceiptInbox.maximumCount) receipt photos in Photos or Files." }
+        return photoCount == 1
+            ? "Keep this photo on your device until you’re ready to read it."
+            : "Keep these photos on your device until you’re ready to read them."
+    }
 
     var body: some View {
         NavigationStack {
@@ -62,17 +112,17 @@ private struct ShareReceiptView: View {
                     Image(systemName: added ? "checkmark.circle" : "tray.and.arrow.down")
                         .font(.largeTitle)
                         .accessibilityHidden(true)
-                    Text(added ? "Added for review" : "Save for later")
+                    Text(title)
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text(added ? "You can share another photo or review it later in Sliplet." : canAdd
-                         ? "Keep this image on your device until you’re ready to read it."
-                         : "Choose one receipt image in Photos or Files.")
+                    Text(detail)
                         .foregroundStyle(.secondary)
                     if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
                     if canAdd && !added {
                         Button(action: addReceipt) {
-                            if adding { ProgressView().accessibilityLabel("Adding receipt") }
+                            if adding {
+                                ProgressView().accessibilityLabel(photoCount == 1 ? "Adding photo" : "Adding photos")
+                            }
                             else { Text("Add for review") }
                         }
                         .buttonStyle(.borderedProminent)
@@ -96,6 +146,7 @@ private struct ShareReceiptView: View {
     }
 
     private func addReceipt() {
+        guard canAdd, !adding, !added else { return }
         adding = true
         error = nil
         Task {
@@ -104,9 +155,10 @@ private struct ShareReceiptView: View {
                 try await add()
                 added = true
             } catch {
-                self.error = (error as? ImportFailure)?.message
+                let message = (error as? ImportFailure)?.message
                     ?? (error as? SharedReceiptInbox.Failure)?.errorDescription
-                    ?? "Couldn’t add this receipt. Try again."
+                    ?? "Couldn’t save the selection. Try again."
+                self.error = photoCount == 1 ? message : message + " No photos from this share were added."
             }
         }
     }

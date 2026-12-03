@@ -77,22 +77,79 @@ final class SharedReceiptImportTests: XCTestCase {
         XCTAssertEqual(try inbox.pendingIDs().count, 1)
     }
 
+    func testBatchKeepsProviderOrderAndSupportsIndividualRemoval() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inboxDirectory = directory.appendingPathComponent("inbox")
+        let inbox = SharedReceiptInbox(directory: inboxDirectory)
+        let png = try SyntheticFixture.imageData()
+        let heic = try makeHEIC(from: png)
+        try inbox.add(heic)
+        let existing = try XCTUnwrap(inbox.pendingIDs().first)
+
+        let first = directory.appendingPathComponent("first.png")
+        let second = directory.appendingPathComponent("second.heic")
+        try png.write(to: first)
+        try heic.write(to: second)
+        try inbox.addBatch(from: [first, second])
+        let pending = try inbox.pendingIDs()
+
+        XCTAssertEqual(pending.first, existing)
+        XCTAssertEqual(try pending.map { try inbox.read($0) }, [heic, png, heic])
+        let shared = Array(pending.dropFirst())
+        for (index, id) in shared.enumerated() {
+            try inbox.remove(id)
+            XCTAssertEqual(try inbox.pendingIDs(), [existing] + Array(shared.dropFirst(index + 1)))
+        }
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(at: inboxDirectory, includingPropertiesForKeys: nil)
+            .contains { $0.pathExtension == "batch" })
+    }
+
+    func testMalformedOrOverCapacityBatchPublishesNoPhotos() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inboxDirectory = directory.appendingPathComponent("inbox")
+        let inbox = SharedReceiptInbox(directory: inboxDirectory)
+        let image = try SyntheticFixture.imageData()
+        try inbox.add(image)
+        let existing = try inbox.pendingIDs()
+
+        let valid = directory.appendingPathComponent("valid.png")
+        let invalid = directory.appendingPathComponent("invalid.png")
+        try image.write(to: valid)
+        try Data("not an image".utf8).write(to: invalid)
+        XCTAssertThrowsError(try inbox.addBatch(from: [valid, invalid]))
+        XCTAssertEqual(try inbox.pendingIDs(), existing)
+
+        for _ in 0..<(SharedReceiptInbox.maximumCount - 2) { try inbox.add(image) }
+        let nearlyFull = try inbox.pendingIDs()
+        XCTAssertEqual(nearlyFull.count, SharedReceiptInbox.maximumCount - 1)
+        XCTAssertThrowsError(try inbox.addBatch(from: [valid, valid])) {
+            XCTAssertEqual($0 as? SharedReceiptInbox.Failure, .full)
+        }
+        XCTAssertEqual(try inbox.pendingIDs(), nearlyFull)
+    }
+
     func testCameraHEICRemainsReadableAfterHandoff() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let bytes = try SyntheticFixture.imageData()
+        let heic = try makeHEIC(from: SyntheticFixture.imageData())
+        let inbox = SharedReceiptInbox(directory: directory)
+        try inbox.add(heic)
+        let id = try XCTUnwrap(inbox.pendingIDs().first)
+        let image = try ReceiptImage.decode(inbox.read(id))
+        XCTAssertEqual(image.mediaType, "image/heic")
+        XCTAssertEqual(image.bytes, heic)
+    }
+
+    private func makeHEIC(from bytes: Data) throws -> Data {
         let source = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
         let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         let output = NSMutableData()
         let heic = try XCTUnwrap(CGImageDestinationCreateWithData(output, UTType.heic.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(heic, frame, nil)
         XCTAssertTrue(CGImageDestinationFinalize(heic))
-        let inbox = SharedReceiptInbox(directory: directory)
-        try inbox.add(output as Data)
-        let id = try XCTUnwrap(inbox.pendingIDs().first)
-        let image = try ReceiptImage.decode(inbox.read(id))
-        XCTAssertEqual(image.mediaType, "image/heic")
-        XCTAssertEqual(image.bytes, output as Data)
+        return output as Data
     }
 
     func testHandoffAcceptanceCommitsWithCheckpointAndSurvivesDiscard() async throws {

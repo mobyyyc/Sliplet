@@ -26,4 +26,12 @@ Shared images use protected, backup-excluded storage and retain their original b
 
 The unsigned iOS Release build passed. Test execution and iPhone acceptance are deferred. The pending walkthrough covers three consecutive Photos shares, Files, a full inbox, restart, and an existing unfinished import. The storage regression cases are updated for competing submissions, legacy images, and interruption during handoff.
 
-The next product decision is whether to support selecting several photos in one native share. Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.
+## P25-03 · Multiple photos in one share
+
+Select up to eight photos in Photos, then use **Share → Sliplet → Add for review**. Sliplet confirms how many photos were added. They enter **To review** in the order supplied by the share sheet, subject to the existing eight-photo and 96 MiB inbox limits. Reading remains a separate choice for each photo. [Apple’s image-count key](https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionattributes/nsextensionactivationrule/nsextensionactivationsupportsimagewithmaxcount)
+
+The extension stages each photo with file protection and publishes the batch together. A photo that cannot be read or a selection that does not fit leaves the previously queued photos intact. Photos from an unsuccessful share are not queued. Previously queued single photos are still readable, and each photo in a batch can be removed individually.
+
+The unsigned iOS Release build passed. Test execution and device acceptance are deferred. The pending walkthrough is to select three photos in one Photos share, confirm all three in Sliplet, and open each independently. Also try a selection larger than the remaining capacity.
+
+Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.

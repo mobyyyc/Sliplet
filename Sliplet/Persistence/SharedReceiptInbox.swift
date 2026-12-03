@@ -5,7 +5,7 @@ import ImageIO
 /// The app group holds images awaiting import. Wallet data stays in app-private storage.
 struct SharedReceiptInbox: Sendable {
     static let maximumCount = 8
-    private static let maximumBytes = 96 * 1024 * 1024
+    static let maximumBytes = 96 * 1024 * 1024
     private static let groupID = "group.com.mobyyyc.RcpLens"
     private let directory: URL?
 
@@ -16,12 +16,13 @@ struct SharedReceiptInbox: Sendable {
     }
 
     enum Failure: LocalizedError {
-        case unavailable, full, changed
+        case unavailable, full, selectionTooLarge, changed
 
         var errorDescription: String? {
             switch self {
             case .unavailable: "Sliplet couldn’t access shared storage. Try again."
-            case .full: "The review inbox is full. Open Sliplet to review or discard a waiting photo, then try again."
+            case .full: "There isn’t room for this selection. Share fewer photos or free space in Sliplet’s review inbox."
+            case .selectionTooLarge: "This selection is too large. Share fewer photos at a time."
             case .changed: "This shared receipt is no longer available."
             }
         }
@@ -32,28 +33,55 @@ struct SharedReceiptInbox: Sendable {
     }
 
     func add(_ bytes: Data) throws {
-        try ReceiptImage.validateForHandoff(bytes)
+        try publish(count: 1) { _ in bytes }
+    }
+
+    func addBatch(from urls: [URL]) throws {
+        try publish(count: urls.count) { try Self.readImage(at: urls[$0]) }
+    }
+
+    private func publish(count: Int, load: (Int) throws -> Data) throws {
+        guard count > 0 else { throw ImportFailure.unavailableFile }
         try withLock { directory in
             let files = try pendingFiles(in: directory)
-            guard files.count < Self.maximumCount else { throw Failure.full }
+            guard count <= Self.maximumCount - files.count else { throw Failure.full }
             let usedBytes = try files.reduce(0) { total, file in
                 guard let count = try file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
                     throw Failure.unavailable
                 }
                 return total + count
             }
-            guard bytes.count <= Self.maximumBytes - usedBytes else { throw Failure.full }
-
-            let (order, overflow) = (files.last?.order ?? 0).addingReportingOverflow(1)
+            let lastOrder = files.last?.order ?? 0
+            let (_, overflow) = lastOrder.addingReportingOverflow(count)
             guard !overflow else { throw Failure.unavailable }
-            let temporary = directory.appendingPathComponent(".incoming")
-            defer { try? FileManager.default.removeItem(at: temporary) }
-            try bytes.write(to: temporary, options: .completeFileProtection)
-            let file = try FileHandle(forWritingTo: temporary)
-            defer { try? file.close() }
-            try file.synchronize()
-            let destination = directory.appendingPathComponent("\(order)-\(UUID().uuidString).image")
-            try FileManager.default.moveItem(at: temporary, to: destination)
+
+            let temporary = directory.appendingPathComponent(".incoming", isDirectory: true)
+            let manager = FileManager.default
+            try manager.createDirectory(at: temporary, withIntermediateDirectories: false)
+            defer { try? manager.removeItem(at: temporary) }
+
+            let staged = (0..<count).map { index in
+                temporary.appendingPathComponent("\(lastOrder + index + 1)-\(UUID().uuidString).image")
+            }
+            var remainingBytes = Self.maximumBytes - usedBytes
+            for (index, target) in staged.enumerated() {
+                let bytes = try load(index)
+                guard bytes.count <= remainingBytes else { throw Failure.full }
+                try ReceiptImage.validateForHandoff(bytes)
+                try bytes.write(to: target, options: .completeFileProtection)
+                let file = try FileHandle(forWritingTo: target)
+                defer { try? file.close() }
+                try file.synchronize()
+                remainingBytes -= bytes.count
+            }
+
+            if count == 1, let file = staged.first {
+                try manager.moveItem(at: file, to: directory.appendingPathComponent(file.lastPathComponent))
+            } else {
+                // Renaming the directory publishes the entire batch in one filesystem operation.
+                let destination = directory.appendingPathComponent("\(UUID().uuidString).batch", isDirectory: true)
+                try manager.moveItem(at: temporary, to: destination)
+            }
         }
     }
 
@@ -80,8 +108,13 @@ struct SharedReceiptInbox: Sendable {
 
     func remove(_ id: UUID) throws {
         try withLock { directory in
-            guard let pending = try pendingFiles(in: directory).first(where: { $0.id == id }) else { return }
-            try FileManager.default.removeItem(at: pending.url)
+            let files = try pendingFiles(in: directory)
+            guard let pending = files.first(where: { $0.id == id }) else { return }
+            if let batch = pending.batch, !files.contains(where: { $0.batch == batch && $0.id != id }) {
+                try FileManager.default.removeItem(at: batch)
+            } else {
+                try FileManager.default.removeItem(at: pending.url)
+            }
         }
     }
 
@@ -100,8 +133,9 @@ struct SharedReceiptInbox: Sendable {
         let id: UUID
         let order: Int
         let url: URL
+        let batch: URL?
 
-        init?(_ url: URL) {
+        init?(_ url: URL, batch: URL? = nil) {
             guard url.pathExtension == "image" else { return nil }
             let name = url.deletingPathExtension().lastPathComponent
             if let id = UUID(uuidString: name) {
@@ -116,13 +150,20 @@ struct SharedReceiptInbox: Sendable {
                 self.order = order
             }
             self.url = url
+            self.batch = batch
         }
     }
 
     private func pendingFiles(in directory: URL) throws -> [PendingFile] {
-        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            .compactMap(PendingFile.init)
-            .sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
+        let manager = FileManager.default
+        let entries = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        var files = entries.compactMap { PendingFile($0) }
+        for batch in entries where batch.pathExtension == "batch"
+            && UUID(uuidString: batch.deletingPathExtension().lastPathComponent) != nil {
+            let images = try manager.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil)
+            files.append(contentsOf: images.compactMap { PendingFile($0, batch: batch) })
+        }
+        return files.sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
     }
 
     private func withLock<T>(_ work: (URL) throws -> T) throws -> T {
@@ -141,7 +182,7 @@ struct SharedReceiptInbox: Sendable {
             guard errno == EINTR else { throw Failure.unavailable }
         }
         defer { flock(lock, LOCK_UN) }
-        // A killed writer can leave its unpublished file. It cannot be a pending receipt.
+        // A killed writer can leave unpublished data. It cannot be a pending receipt.
         let abandoned = directory.appendingPathComponent(".incoming")
         if FileManager.default.fileExists(atPath: abandoned.path) {
             try FileManager.default.removeItem(at: abandoned)
