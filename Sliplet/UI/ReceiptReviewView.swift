@@ -775,7 +775,7 @@ struct ReceiptPaper: View {
     }
 }
 
-private struct ReceiptRowPressStyle: ButtonStyle {
+struct ReceiptRowPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 

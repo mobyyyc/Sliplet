@@ -6,117 +6,198 @@ struct ReceiptSharedInboxView: View {
     let review: (UUID) -> Void
     let resume: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var discardID: UUID?
+    @State private var preview: PhotoPreview?
+
+    private struct PhotoPreview: Hashable {
+        let id: UUID
+        let number: Int
+    }
 
     var body: some View {
         NavigationStack {
-            List {
-                if workspace.hasPendingImport {
-                    Section {
-                        Button("Continue import", systemImage: "doc.viewfinder", action: resume)
-                            .accessibilityIdentifier("resumeImportFromSharedInbox")
-                    } footer: {
-                        Text("Finish or discard your current import to open another photo.")
-                    }
+            inbox
+                .navigationTitle("To review")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
-                if workspace.sharedReceiptIDs.isEmpty {
-                    ContentUnavailableView("No photos to review", systemImage: "tray")
-                        .listRowBackground(Color.clear)
-                } else {
-                    Section {
-                        ForEach(Array(workspace.sharedReceiptIDs.enumerated()), id: \.element) { index, id in
-                            row(id, number: index + 1)
-                        }
-                    }
+                .navigationDestination(item: $preview) { photo in
+                    ReceiptWaitingPhotoView(id: photo.id, number: photo.number)
                 }
+        }
+        .disabled(workspace.saving)
+        .alert("Discard shared receipt?", isPresented: Binding(
+            get: { discardID != nil },
+            set: { if !$0 { discardID = nil } }
+        ), presenting: discardID) { id in
+            Button("Discard", role: .destructive) {
+                discardID = nil
+                Task { await workspace.discardSharedReceipt(id) }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("To review")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .disabled(workspace.saving)
-            .alert("Discard shared receipt?", isPresented: Binding(
-                get: { discardID != nil },
-                set: { if !$0 { discardID = nil } }
-            ), presenting: discardID) { id in
-                Button("Discard", role: .destructive) {
-                    discardID = nil
-                    Task { await workspace.discardSharedReceipt(id) }
-                }
-                .accessibilityIdentifier("discardFromSharedInboxConfirm")
-                Button("Cancel", role: .cancel) { discardID = nil }
-            } message: { _ in
-                Text("You can share the image again from Photos or Files.")
-            }
-            .alert("Shared receipt", isPresented: Binding(
-                get: { workspace.sharedReceiptError != nil },
-                set: { if !$0 { workspace.sharedReceiptError = nil } }
-            )) {
-                Button("OK", role: .cancel) { workspace.sharedReceiptError = nil }
-            } message: {
-                Text(workspace.sharedReceiptError ?? "")
-            }
+            .accessibilityIdentifier("discardFromSharedInboxConfirm")
+            Button("Cancel", role: .cancel) { discardID = nil }
+        } message: { _ in
+            Text("You can share the image again from Photos or Files.")
+        }
+        .alert("Shared receipt", isPresented: Binding(
+            get: { workspace.sharedReceiptError != nil },
+            set: { if !$0 { workspace.sharedReceiptError = nil } }
+        )) {
+            Button("OK", role: .cancel) { workspace.sharedReceiptError = nil }
+        } message: {
+            Text(workspace.sharedReceiptError ?? "")
         }
     }
 
+    private var inbox: some View {
+        List {
+            if workspace.hasPendingImport {
+                Section("In progress") {
+                    Button(action: resume) {
+                        HStack(spacing: 14) {
+                            Image(systemName: "doc.viewfinder")
+                                .font(.title3)
+                                .foregroundStyle(.primary)
+                                .frame(width: 54, height: 58)
+                                .background(.quaternary, in: .rect(cornerRadius: 10))
+                                .accessibilityHidden(true)
+                            Text("Continue import").font(.headline)
+                            Spacer(minLength: 8)
+                            chevron
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ReceiptRowPressStyle())
+                    .accessibilityIdentifier("resumeImportFromSharedInbox")
+                }
+            }
+
+            if workspace.sharedReceiptIDs.isEmpty {
+                ContentUnavailableView("No photos to review", systemImage: "tray")
+                    .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(Array(workspace.sharedReceiptIDs.enumerated()), id: \.element) { index, id in
+                        row(id, number: index + 1)
+                    }
+                } header: {
+                    Text("\(workspace.sharedReceiptIDs.count) waiting")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .animation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeInOut(duration: 0.22),
+                   value: workspace.sharedReceiptIDs)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.forward")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+    }
+
     private func row(_ id: UUID, number: Int) -> some View {
-        HStack(spacing: 12) {
-            Button { review(id) } label: {
-                HStack(spacing: 12) {
-                    ReceiptSharedThumbnail(id: id)
-                    Text("Shared receipt \(number)")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if !workspace.hasPendingImport {
-                        Image(systemName: "chevron.forward")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
+        let inProgress = workspace.hasPendingImport
+        let next = number == 1 && !inProgress
+        return Button {
+            if inProgress { preview = PhotoPreview(id: id, number: number) }
+            else { review(id) }
+        } label: {
+            HStack(spacing: 14) {
+                ReceiptSharedThumbnail(id: id, emphasized: next)
+                VStack(alignment: .leading, spacing: 4) {
+                    if next {
+                        Text("Next photo").font(.headline)
+                        Text("Check photo").font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        Text("Photo \(number)").font(.body)
                     }
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 8)
+                chevron
             }
-            .buttonStyle(.borderless)
-            .disabled(workspace.hasPendingImport)
-            .accessibilityIdentifier("sharedInboxReceipt-\(number)")
-
-            Menu {
-                Button("Discard photo", systemImage: "trash", role: .destructive) { discardID = id }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Options for shared receipt \(number)")
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ReceiptRowPressStyle())
+        .accessibilityHint(inProgress ? "Opens a preview. Your current import stays open." : "Opens the photo for review.")
+        .accessibilityIdentifier("sharedInboxReceipt-\(number)")
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Discard", systemImage: "trash") { discardID = id }.tint(.red)
+        }
+        .contextMenu {
+            Button("Discard photo", systemImage: "trash", role: .destructive) { discardID = id }
         }
     }
 }
 
 private struct ReceiptSharedThumbnail: View {
     let id: UUID
+    let emphasized: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 7).fill(.quaternary)
+            RoundedRectangle(cornerRadius: 10).fill(.quaternary)
             if let image {
-                Image(uiImage: image).resizable().scaledToFit()
+                Image(uiImage: image)
+                    .resizable().scaledToFit()
+                    .padding(4)
+                    .transition(.opacity)
             } else {
                 Image(systemName: "photo").foregroundStyle(.secondary)
             }
         }
-        .frame(width: 48, height: 56)
-        .clipShape(.rect(cornerRadius: 7))
+        .frame(width: emphasized ? 68 : 54, height: emphasized ? 80 : 58)
+        .clipShape(.rect(cornerRadius: 10))
         .accessibilityHidden(true)
         .task(id: id) {
             let thumbnail = await Task.detached(priority: .utility) { () -> UIImage? in
                 guard let image = try? SharedReceiptInbox().thumbnail(id) else { return nil }
                 return UIImage(cgImage: image)
             }.value
-            if !Task.isCancelled { image = thumbnail }
+            guard !Task.isCancelled else { return }
+            withAnimation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeOut(duration: 0.16)) {
+                image = thumbnail
+            }
+        }
+    }
+}
+
+private struct ReceiptWaitingPhotoView: View {
+    let id: UUID
+    let number: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var bytes: Data?
+    @State private var unavailable = false
+    @State private var zoomTarget = UUID()
+
+    var body: some View {
+        Group {
+            if let bytes {
+                VStack(spacing: 12) {
+                    ZoomReceiptImage(bytes: bytes, boxes: [], reduceMotion: ReceiptAccessibility.reduceMotion(reduceMotion),
+                                     zoomTarget: zoomTarget, rasterID: "waitingReceiptPreview", sharePreviewMode: .fit)
+                    ReceiptSourceZoomControls(target: zoomTarget, prefix: "waitingReceiptPreview")
+                }
+                .padding(.bottom, 12)
+            } else if unavailable {
+                ContentUnavailableView("Photo unavailable", systemImage: "photo.badge.exclamationmark")
+            } else {
+                ProgressView("Opening photo")
+            }
+        }
+        .navigationTitle("Photo \(number)")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: id) {
+            let photo = await Task.detached(priority: .userInitiated) { try? SharedReceiptInbox().read(id) }.value
+            guard !Task.isCancelled else { return }
+            bytes = photo
+            unavailable = photo == nil
         }
     }
 }

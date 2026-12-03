@@ -34,4 +34,12 @@ The extension stages each photo with file protection and publishes the batch tog
 
 The unsigned iOS Release build passed. Test execution and device acceptance are deferred. The pending walkthrough is to select three photos in one Photos share, confirm all three in Sliplet, and open each independently. Also try a selection larger than the remaining capacity.
 
+## P25-04 · Easier queue review and resumable imports
+
+When several photos wait, **Review next** opens the oldest one from Wallet and the waiting count opens the full inbox. **Continue import** takes precedence while an import is unfinished. Waiting photos can still be inspected with a zoomable preview. A confirmed discard is available from a row’s swipe action or menu.
+
+**Keep for later** returns to Wallet after the current photo and progress are stored. The user can resume the import without saving it as a receipt. Thumbnail fades, the count transition, and queue movement follow Reduce Motion.
+
+The iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers reviewing the next photo, previewing while another import is in progress, pausing and resuming, and discarding one waiting photo.
+
 Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.

@@ -55,6 +55,7 @@ struct ReceiptHome: View {
     @FocusState private var searchFocused: Bool
     @State private var focusSearchOnEntry = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -162,9 +163,20 @@ struct ReceiptHome: View {
                 }
             }
         }
-        .confirmationDialog("Discard unsaved changes?", isPresented: $discard, titleVisibility: .visible) {
+        .confirmationDialog(workspace.canPauseImport ? "Leave this import?" : "Discard unsaved changes?",
+                            isPresented: $discard, titleVisibility: .visible) {
+            if workspace.canPauseImport {
+                Button("Keep for later", action: workspace.pauseImport)
+                    .accessibilityIdentifier("pauseReceiptImport")
+            }
             Button("Discard changes", role: .destructive) { workspace.finishEditing() }
-        } message: { Text("Only receipts you explicitly saved are kept.") }
+        } message: {
+            if workspace.canPauseImport {
+                Text("You can pick up where you left off from Wallet.")
+            } else {
+                Text("Only receipts you explicitly saved are kept.")
+            }
+        }
         .alert("This receipt has changed", isPresented: $discardStaleEdit) {
             Button("Keep old edits", role: .cancel) {}
             Button("Discard old edits", role: .destructive, action: workspace.discardStaleSavedEdit)
@@ -426,7 +438,9 @@ struct ReceiptHome: View {
                     else if let previousImportStep {
                         workspace.navigateImport(to: previousImportStep)
                     }
-                    else if screenFlow == .review && !workspace.hasUnsavedReviewChanges { editing = nil; workspace.finishEditing() }
+                    else if screenFlow == .review && !workspace.canPauseImport && !workspace.hasUnsavedReviewChanges {
+                        editing = nil; workspace.finishEditing()
+                    }
                     else if screenFlow == .review || screenFlow == .reading || screenFlow == .loading || screenFlow == .preparingUpload || (screenFlow == .failed && workspace.image != nil) { editing = nil; discard = true }
                     else { workspace.backToWallet() }
                 }.disabled(workspace.saving).accessibilityIdentifier("back")
@@ -635,17 +649,38 @@ struct ReceiptHome: View {
 
     @ViewBuilder private var sharedReceiptActions: some View {
         if !workspace.searching, let first = workspace.sharedReceiptIDs.first {
-            if workspace.sharedReceiptIDs.count == 1 && !workspace.hasPendingImport {
+            if workspace.hasPendingImport {
+                sharedInboxButton
+            } else if workspace.sharedReceiptIDs.count == 1 {
                 sharedReceiptAction(first)
             } else {
-                Button { showingSharedReceipts = true } label: {
-                    Label("To review (\(workspace.sharedReceiptIDs.count))", systemImage: "tray.and.arrow.down")
-                        .multilineTextAlignment(.center)
+                ReceiptPairedActions {
+                    sharedInboxButton
+                } primary: {
+                    Button("Review next", systemImage: "arrow.right") { workspace.reviewSharedReceipt(first) }
+                        .buttonStyle(ReceiptSecondaryStyle())
+                        .accessibilityIdentifier("reviewNextSharedReceipt")
                 }
-                .buttonStyle(ReceiptSecondaryStyle())
-                .accessibilityIdentifier("openSharedReceiptInbox")
             }
         }
+    }
+
+    private var sharedInboxButton: some View {
+        let count = workspace.sharedReceiptIDs.count
+        return Button { showingSharedReceipts = true } label: {
+            Label {
+                Text("\(count) waiting")
+                    .contentTransition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .identity : .numericText())
+                    .animation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeInOut(duration: 0.20), value: count)
+                    .multilineTextAlignment(.center)
+            } icon: {
+                Image(systemName: "tray.and.arrow.down")
+            }
+        }
+        .buttonStyle(ReceiptSecondaryStyle())
+        .accessibilityLabel("Review inbox")
+        .accessibilityValue(count == 1 ? "1 photo waiting" : "\(count) photos waiting")
+        .accessibilityIdentifier("openSharedReceiptInbox")
     }
 
     private func sharedReceiptAction(_ id: UUID) -> some View {

@@ -65,6 +65,32 @@ import XCTest
         XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.images["uploadImage"].waitForExistence(timeout: 10))
     }
+    func testKeepForLaterReturnsToWalletAndPreservesThePhotoAfterRelaunch() {
+        let app = launch("live")
+        app.buttons["cameraShutter"].tap()
+        let photo = app.images["uploadImage"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 12))
+
+        app.buttons["back"].tap()
+        let keep = app.buttons["pauseReceiptImport"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+
+        let resume = app.buttons["resumePendingImport"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 12))
+        XCTAssertFalse(photo.exists)
+        XCTAssertFalse(app.buttons["receipt-0"].exists)
+
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume"]
+        app.launch()
+        XCTAssertTrue(resume.waitForExistence(timeout: 15))
+        resume.tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["readLocal"].exists)
+        XCTAssertTrue(app.buttons["cameraRetake"].exists)
+    }
+
     func testDeniedRestrictedAndSimulatorFallback() {
         for fixture in ["denied", "restricted", "unavailable"] {
             let app = launch(fixture)

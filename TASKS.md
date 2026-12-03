@@ -2,7 +2,7 @@
 
 ## Phase 25 · Collect receipts now, read them later
 
-P25-01 · Consecutive Photos shares verified in Simulator. One of three photos can wait in the existing inbox. P25-02 · The bounded inbox for individual shares is implemented. P25-03 · Multiple photos can be queued in one share. Simulator and iPhone acceptance are deferred. [Baseline and plan](docs/PHASE25_DEFERRED_RECEIPT_CAPTURE.md).
+P25-01 · Consecutive Photos shares verified in Simulator. One of three photos can wait in the existing inbox. P25-02 · The bounded inbox for individual shares is implemented. P25-03 · Multiple photos can be queued in one share. P25-04 · Wallet shortcuts, queue previews, and pausing an unfinished import are implemented. Simulator and iPhone acceptance are deferred. [Baseline and plan](docs/PHASE25_DEFERRED_RECEIPT_CAPTURE.md).
 
 ## Phase 24 · Faster receipt import
 

@@ -693,6 +693,26 @@ final class ReceiptWorkspace {
         }
     }
 
+    var canPauseImport: Bool {
+        selected == nil && pendingImportID != nil && image != nil &&
+        (flow == .preparingUpload || flow == .review || flow == .failed)
+    }
+
+    func pauseImport() {
+        guard canPauseImport, active, !privacyCovered, !saving, store != nil else { return }
+        let session = sessionID
+        checkpointImport()
+        let write = checkpointWrite
+        saving = true
+        task = Task { [weak self] in
+            await write?.value
+            guard let self, self.isCurrent(session) else { return }
+            self.saving = false
+            guard self.hasPendingImport, self.importCheckpointError == nil else { return }
+            self.resetImport()
+        }
+    }
+
     func resumePendingImport() {
         guard active, !privacyCovered, flow == .wallet, !saving, hasPendingImport, let store else { return }
         let session = sessionID
