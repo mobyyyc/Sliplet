@@ -50,4 +50,10 @@ When an import is unfinished, its options offer **Add photos to review** separat
 
 The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers a single selection, an ordered three-photo selection, adding to the queue while an import is unfinished, and canceling while photos are preparing.
 
+## P25-06 · Continue from a new save
+
+After saving a new receipt or draft, the detail screen shows the waiting count and **Review next** when another photo is queued. The button opens the oldest waiting photo directly in **Check photo**. It is optional, so the user can keep reading the saved receipt, edit it, share it, or return to Wallet. Reopening a previously saved receipt through ordinary browsing does not show the shortcut. Checking the next photo still uses the existing reading choice and per-photo AI confirmation.
+
+The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough is to save a receipt from a three-photo queue, check the next photo from the detail screen, and verify the saved receipt and the remaining queued photo are still available.
+
 Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.

@@ -298,6 +298,52 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         reopened.suspend()
     }
 
+    @MainActor func testNewSaveCanReviewNextWaitingPhotoDirectly() async throws {
+        let dir = directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let inbox = SharedReceiptInbox(directory: dir.appendingPathComponent("inbox"))
+        let original = try SyntheticFixture.imageData()
+        let next = try XCTUnwrap(UIImage(data: original)?.jpegData(compressionQuality: 0.82))
+        try inbox.add(original)
+        try inbox.add(next)
+        try inbox.add(original)
+        let queued = try inbox.pendingIDs()
+        XCTAssertEqual(queued.count, 3)
+        let first = try XCTUnwrap(queued.first)
+        let last = try XCTUnwrap(queued.last)
+        let model = ReceiptWorkspace(directory: dir.appendingPathComponent("wallet"), keyProvider: Key(), sharedInbox: inbox)
+        defer { model.suspend() }
+        model.activate(protectedDataAvailable: true)
+        try await wait { model.availability == .ready }
+        await model.refreshSharedReceipts()
+        model.reviewSharedReceipt(first)
+        try await wait { model.flow == .preparingUpload }
+
+        model.manualReview()
+        model.draft = draft()
+        model.save(asDraft: true)
+        try await wait { model.flow == .detail && !model.saving }
+        let saved = try XCTUnwrap(model.selected)
+        XCTAssertEqual(model.postSaveQueueCount, 2)
+
+        model.reviewSharedReceipt(last)
+        XCTAssertEqual(model.selected?.id, saved.id, "The detail shortcut must target the first waiting photo")
+        model.reviewNextAfterSaving()
+        try await wait { model.flow == .preparingUpload }
+        XCTAssertEqual(model.image?.bytes, next)
+        XCTAssertEqual(model.sharedReceiptIDs, [last])
+        XCTAssertEqual(try inbox.pendingIDs(), [last])
+        XCTAssertEqual(model.receipts.map(\.id), [saved.id])
+
+        model.cancelImport()
+        try await wait { model.flow == .wallet && !model.saving }
+        model.open(saved)
+        try await wait { model.flow == .detail && model.image != nil }
+        XCTAssertEqual(model.postSaveQueueCount, 0, "Reopening a saved receipt is ordinary browsing")
+        XCTAssertEqual(model.image?.bytes, original)
+        XCTAssertEqual(try inbox.pendingIDs(), [last])
+    }
+
     @MainActor func testCameraHandoffUsesOrientedPreviewAndPreservesOriginalOnSingleSave() async throws {
         let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
         let image = try SyntheticFixture.imageData()

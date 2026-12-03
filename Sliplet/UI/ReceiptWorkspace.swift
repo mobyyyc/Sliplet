@@ -143,7 +143,15 @@ final class ReceiptWorkspace {
     }
     private(set) var hasPendingImport = false
     private(set) var sharedReceiptIDs: [UUID] = []
+    @ObservationIgnored private let sharedInbox: SharedReceiptInbox
     @ObservationIgnored private var sharedReceiptRefreshID = UUID()
+    private var newlyImportedReceiptID: UUID?
+
+    var postSaveQueueCount: Int {
+        guard flow == .detail, !searching, !privacyCovered, !hasPendingImport,
+              let newlyImportedReceiptID, selected?.id == newlyImportedReceiptID else { return 0 }
+        return sharedReceiptIDs.count
+    }
     var sharedReceiptError: String?
     struct PhotoQueueProgress {
         let total: Int
@@ -247,8 +255,10 @@ final class ReceiptWorkspace {
 
     init(directory: URL? = nil, keyProvider: (any ReceiptStoreKeyProvider)? = nil,
          aiConnection: ReceiptAIConnection? = nil, aiTransport: GeminiReceiptTransport = .init(),
-         returnNotifications: (any ReceiptReturnNotificationScheduling)? = nil) {
+         returnNotifications: (any ReceiptReturnNotificationScheduling)? = nil,
+         sharedInbox: SharedReceiptInbox = .init()) {
         self.directory = directory; self.keyProvider = keyProvider
+        self.sharedInbox = sharedInbox
         #if DEBUG
         self.returnNotifications = returnNotifications ?? (directory == nil ? ReceiptReturnNotifications() : FictionalReceiptReturnNotifications())
         #else
@@ -324,7 +334,7 @@ final class ReceiptWorkspace {
         resetSavedEdit()
         pendingImportID = nil; hasPendingImport = false; importCheckpointError = nil
         importReplacement = nil
-        sharedReceiptIDs = []; sharedReceiptError = nil; photoQueueProgress = nil
+        sharedReceiptIDs = []; sharedReceiptError = nil; photoQueueProgress = nil; newlyImportedReceiptID = nil
         importPhotoHash = nil; acceptedDuplicatePhoto = false
         importCovers = []; importStep = .photo; importAdjustment = ReceiptPhotoAdjustment()
         active = false; privacyCovered = true; sessionID = UUID(); aiUploadStarted = false; lastAIReadFailure = nil; retryCovers = nil
@@ -448,14 +458,13 @@ final class ReceiptWorkspace {
         sharedReceiptRefreshID = refresh
         do {
             let accepted = try await store.acceptedSharedImportIDs()
-            let (waiting, cleared) = try await Task.detached {
-                let inbox = SharedReceiptInbox()
-                let ids = try inbox.pendingIDs()
+            let (waiting, cleared) = try await Task.detached { [sharedInbox] in
+                let ids = try sharedInbox.pendingIDs()
                 var cleared = accepted.subtracting(ids)
                 // A previous process may have stopped between committing a checkpoint and deleting its image.
                 for id in ids where accepted.contains(id) {
                     do {
-                        try inbox.remove(id)
+                        try sharedInbox.remove(id)
                         cleared.insert(id)
                     } catch { /* Keep the marker and retry cleanup on the next refresh. */ }
                 }
@@ -476,7 +485,7 @@ final class ReceiptWorkspace {
         guard active, !privacyCovered, availability == .ready, !saving, !photos.isEmpty,
               flow == .wallet || (flow == .failed && image == nil) else { return }
         if flow == .failed { resetImport() }
-        let session = sessionID, lease = permit
+        let session = sessionID, lease = permit, inbox = sharedInbox
         sharedReceiptRefreshID = UUID()
         sharedReceiptError = nil
         photoQueueProgress = PhotoQueueProgress(total: photos.count)
@@ -484,7 +493,7 @@ final class ReceiptWorkspace {
 
         task = Task { [weak self] in
             do {
-                let ids = try await SharedReceiptInbox().addPhotoSelection(
+                let ids = try await inbox.addPhotoSelection(
                     count: photos.count,
                     didStage: { [weak self] count in self?.photoQueueProgress?.prepared = count },
                     commit: { try lease.committing($0) }
@@ -513,11 +522,17 @@ final class ReceiptWorkspace {
         saving = false
     }
 
+    func reviewNextAfterSaving() {
+        guard postSaveQueueCount > 0, let id = sharedReceiptIDs.first else { return }
+        reviewSharedReceipt(id)
+    }
+
     func reviewSharedReceipt(_ id: UUID) {
-        guard flow == .wallet, !hasPendingImport, sharedReceiptIDs.contains(id) else { return }
+        guard !hasPendingImport, sharedReceiptIDs.contains(id),
+              flow == .wallet || (postSaveQueueCount > 0 && id == sharedReceiptIDs.first) else { return }
         sharedReceiptRefreshID = UUID()
-        startImport(chooseRecognition: true, sharedReceiptID: id) {
-            try await Task.detached(priority: .userInitiated) { try SharedReceiptInbox().read(id) }.value
+        startImport(chooseRecognition: true, sharedReceiptID: id) { [sharedInbox] in
+            try await Task.detached(priority: .userInitiated) { try sharedInbox.read(id) }.value
         }
     }
 
@@ -527,7 +542,7 @@ final class ReceiptWorkspace {
         sharedReceiptRefreshID = UUID()
         saving = true
         do {
-            try await Task.detached { try SharedReceiptInbox().remove(id) }.value
+            try await Task.detached { [sharedInbox] in try sharedInbox.remove(id) }.value
             guard isCurrent(session) else { return }
             sharedReceiptIDs.removeAll { $0 == id }
         } catch {
@@ -551,10 +566,9 @@ final class ReceiptWorkspace {
         } else {
             guard flow != .wallet || !hasPendingImport else { return }
         }
-        resetImport()
-        importCheckpointError = nil
-        flow = .loading; errorMessage = nil; notice = nil
-        let session = sessionID, lease = permit
+        resetImport(to: .loading)
+        importCheckpointError = nil; notice = nil
+        let session = sessionID, lease = permit, inbox = sharedInbox
         let importStarted = ReceiptImportTiming.begin()
         task = Task { [weak self] in
             do {
@@ -593,7 +607,7 @@ final class ReceiptWorkspace {
                     }
                     // If deletion fails, the durable marker keeps the committed photo out of the inbox.
                     do {
-                        try await Task.detached { try SharedReceiptInbox().remove(id) }.value
+                        try await Task.detached { try inbox.remove(id) }.value
                         try? await store.forgetAcceptedSharedImports([id], permit: lease)
                     } catch { /* Retry cleanup when the wallet refreshes. */ }
                     guard self.isCurrent(session), self.flow == .loading else { return }
@@ -983,8 +997,9 @@ final class ReceiptWorkspace {
         else { resetImport(); notice = "Import canceled." }
     }
 
-    private func resetImport() {
-        flow = .wallet
+    private func resetImport(to nextFlow: Flow = .wallet) {
+        flow = nextFlow
+        newlyImportedReceiptID = nil
         resetSavedEdit()
         checkpointDelay?.cancel(); checkpointDelay = nil
         pendingImportID = nil
@@ -1016,6 +1031,7 @@ final class ReceiptWorkspace {
 
     private func open(_ record: ReceiptRecord, match: ReceiptSearchIndex.Match?, resumeReview: Bool) {
         guard let store, active, !saving else { return }
+        newlyImportedReceiptID = nil
         task?.cancel(); let session = sessionID
         let loadingFlow: Flow = resumeReview ? .wallet : .detail
         if resumeReview {
@@ -1282,8 +1298,11 @@ final class ReceiptWorkspace {
                 ReceiptImportTiming.end(.saveCommit, since: commitStarted)
                 // Reflect the committed identity before refreshing. A failed list must not allow duplicate creation on retry.
                 if inputFromDetail { self.detailLine = nil }
-                if old == nil, importID != nil {
-                    self.pendingImportID = nil; self.hasPendingImport = false; self.importCheckpointError = nil
+                if old == nil {
+                    self.newlyImportedReceiptID = saved.id
+                    if importID != nil {
+                        self.pendingImportID = nil; self.hasPendingImport = false; self.importCheckpointError = nil
+                    }
                 }
                 self.selected = saved; self.readerInput = savedInput; self.readerRevisionID = saved.current.id
                 self.savedDraftNavigation?.returnsFromReviewToWallet = false

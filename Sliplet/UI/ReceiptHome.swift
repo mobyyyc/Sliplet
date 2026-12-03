@@ -399,9 +399,15 @@ struct ReceiptHome: View {
         .safeAreaBar(edge: .top, spacing: 0) {
             if let stage = importStage(for: screenFlow) {
                 ReceiptImportProgress(stage: stage)
-            } else if screenFlow == .detail && !workspace.privacyCovered, let record = workspace.selected,
-               let reminder = workspace.returnReminders?[record.id] {
-                returnReminderBanner(reminder)
+            } else if screenFlow == .detail && !workspace.privacyCovered {
+                let count = isSearchRoute ? 0 : workspace.postSaveQueueCount
+                let reminder = workspace.selected.flatMap { workspace.returnReminders?[$0.id] }
+                if count > 0 || reminder != nil {
+                    VStack(spacing: 0) {
+                        if let reminder { returnReminderBanner(reminder) }
+                        if count > 0 { reviewNextAfterSaveBar(count: count) }
+                    }
+                }
             }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -515,6 +521,24 @@ struct ReceiptHome: View {
                 }
             }
         }
+    }
+
+    private func reviewNextAfterSaveBar(count: Int) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Text("\(count) waiting")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(count == 1 ? "1 photo waiting" : "\(count) photos waiting")
+            Button("Review next", systemImage: "arrow.right", action: workspace.reviewNextAfterSaving)
+                .buttonStyle(ReceiptSecondaryStyle())
+                .disabled(workspace.saving)
+                .accessibilityIdentifier("reviewNextAfterSave")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 6)
     }
 
     private func returnReminderBanner(_ reminder: ReceiptReturnReminder) -> some View {
