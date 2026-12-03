@@ -44,7 +44,7 @@ The iOS Release build passed. Simulator and iPhone acceptance are deferred. The 
 
 ## P25-05 · Multiple photos from Sliplet’s photo picker
 
-Use **Import → Photo library**, select photos, and confirm with the system’s **Add** button. A single selection opens **Check photo**. Multiple selections open **To review** once all selected photos have been stored. Sliplet uses the order in which the photos were selected, and limits the selection to the available inbox slots when the picker opens. One photo can still open directly when all inbox slots are occupied. [Apple’s ordered photo selection](https://developer.apple.com/documentation/photosui/phpickerconfiguration-swift.struct/selection-swift.enum/ordered)
+Use **Import → Photo library**, select photos, and confirm the selection in the system picker. A single selection opens **Check photo**. Multiple selections open **To review** once all selected photos have been stored. Sliplet uses the order in which the photos were selected, and limits the selection to the available inbox slots when the picker opens. One photo can still open directly when all inbox slots are occupied. [Apple’s ordered photo selection](https://developer.apple.com/documentation/photosui/phpickerconfiguration-swift.struct/selection-swift.enum/ordered)
 
 When an import is unfinished, its options offer **Add photos to review** separately from **Choose another photo**. The add action queues the new photos without replacing the current import. Replacement still accepts one photo and asks for explicit confirmation. The picker and share sheet use the same protected batch storage. A selection can be canceled while Sliplet is preparing photos. Publication moves the batch together after staging is complete.
 
@@ -54,7 +54,7 @@ The unsigned iOS Release build passed. Simulator and iPhone acceptance are defer
 
 After saving a new receipt or draft, the detail screen shows the waiting count and **Review next** when another photo is queued. The button opens the oldest waiting photo directly in **Check photo**. It is optional, so the user can keep reading the saved receipt, edit it, share it, or return to Wallet. Reopening a previously saved receipt through ordinary browsing does not show the shortcut. Checking the next photo still uses the existing reading choice and per-photo AI confirmation.
 
-The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough is to save a receipt from a three-photo queue, check the next photo from the detail screen, and verify the saved receipt and the remaining queued photo are still available.
+The unsigned iOS Release build passed. P25-09 verified this route from a newly saved draft in Simulator. The physical iPhone walkthrough is pending.
 
 ## P25-07 · Multiple images from Files
 
@@ -71,5 +71,11 @@ The review inbox compares the bytes of incoming photos against each other and ag
 Matching uses the local SHA-256 digest of the original bytes. Different crops, photos, and encodings remain separate. The capacity limit and atomic publication apply to the new images that remain. The existing single-photo review flow still offers the choice to import another copy.
 
 The unsigned iOS Release build passed. Simulator and iPhone acceptance are deferred. The pending walkthrough covers a repeated share, a mixed selection with a saved and an unfinished photo, and distinct photos of the same receipt.
+
+## P25-09 · Mixed-batch Photos acceptance
+
+On an isolated iPhone 15 Pro Simulator running iOS 27.0, the native Photos picker queued two fictional receipt photos. A second selection reused one of the waiting photos and included a new one. The inbox reported **1 added for review**, **1 duplicate skipped** and **3 waiting**. The photos opened in their original queue order. Each was read on device and saved as a draft. **Review next** opened the next photo directly from each of the first two saved drafts. After the last save and an app relaunch, Wallet showed three saved receipts and the import queue was empty.
+
+Eleven focused unit tests also passed, covering inbox limits and recovery, Files queueing, and resuming after a save. The native walkthrough exercised the in-app Photos picker and draft saves. Native Files, the system share sheet, Gemini, finalizing a receipt, and the physical iPhone were outside this run.
 
 Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.
