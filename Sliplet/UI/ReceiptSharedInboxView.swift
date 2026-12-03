@@ -19,7 +19,7 @@ struct ReceiptSharedInboxView: View {
     var body: some View {
         NavigationStack {
             inbox
-                .navigationTitle("To review")
+                .navigationTitle("Waiting photos")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -29,7 +29,7 @@ struct ReceiptSharedInboxView: View {
                 }
         }
         .disabled(workspace.saving)
-        .alert("Discard shared receipt?", isPresented: Binding(
+        .alert("Discard waiting photo?", isPresented: Binding(
             get: { discardID != nil },
             set: { if !$0 { discardID = nil } }
         ), presenting: discardID) { id in
@@ -40,9 +40,9 @@ struct ReceiptSharedInboxView: View {
             .accessibilityIdentifier("discardFromSharedInboxConfirm")
             Button("Cancel", role: .cancel) { discardID = nil }
         } message: { _ in
-            Text("You can share the image again from Photos or Files.")
+            Text("You can add this photo again from Photos or Files.")
         }
-        .alert("Shared receipt", isPresented: Binding(
+        .alert("Waiting photos", isPresented: Binding(
             get: { workspace.sharedReceiptError != nil },
             set: { if !$0 { workspace.sharedReceiptError = nil } }
         )) {
@@ -81,7 +81,11 @@ struct ReceiptSharedInboxView: View {
                                 .frame(width: 54, height: 58)
                                 .background(.quaternary, in: .rect(cornerRadius: 10))
                                 .accessibilityHidden(true)
-                            Text("Continue import").font(.headline)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Continue import").font(.headline)
+                                Text("Finish or discard this import before starting another.")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
                             Spacer(minLength: 8)
                             chevron
                         }
@@ -101,7 +105,7 @@ struct ReceiptSharedInboxView: View {
                         row(id, number: index + 1)
                     }
                 } header: {
-                    Text("\(workspace.sharedReceiptIDs.count) waiting")
+                    Text(workspace.sharedReceiptIDs.count == 1 ? "1 photo waiting" : "\(workspace.sharedReceiptIDs.count) photos waiting")
                 }
             }
         }
@@ -129,8 +133,8 @@ struct ReceiptSharedInboxView: View {
                 ReceiptSharedThumbnail(id: id, emphasized: next)
                 VStack(alignment: .leading, spacing: 4) {
                     if next {
-                        Text("Next photo").font(.headline)
-                        Text("Check photo").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Photo \(number)").font(.headline)
+                        Text("Next to review").font(.subheadline).foregroundStyle(.secondary)
                     } else {
                         Text("Photo \(number)").font(.body)
                     }

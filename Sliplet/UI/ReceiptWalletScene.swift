@@ -1017,7 +1017,7 @@ private struct WalletCrown: View {
 
     private var draftButton: some View {
         Button(action: showDrafts) {
-            Text("Needs review").font(.subheadline.weight(.semibold))
+            Text(draftCount == 1 ? "1 draft" : "\(draftCount) drafts").font(.subheadline.weight(.semibold))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10).padding(.vertical, 5)
@@ -1026,6 +1026,7 @@ private struct WalletCrown: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Saved drafts")
         .accessibilityValue(draftCount == 1 ? "1 saved draft" : "\(draftCount) saved drafts")
         .accessibilityIdentifier("savedDraftShortcut")
     }

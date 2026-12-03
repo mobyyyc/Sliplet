@@ -721,7 +721,7 @@ extension ReceiptUploadUITests {
         XCTAssertEqual(shortcut.value as? String, "2 saved drafts")
         let wallet = XCTAttachment(screenshot: app.screenshot())
         wallet.name = "Saved drafts and unfinished import in Wallet"; wallet.lifetime = .keepAlways; add(wallet)
-        let chooser = app.navigationBars["Needs review"]
+        let chooser = app.navigationBars["Saved drafts"]
         let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'savedDraft-'"))
         let previousPaper = app.buttons.matching(NSPredicate(
             format: "identifier MATCHES 'receipt-[0-9]+' AND label CONTAINS 'FICTIONAL PREVIEW'")).firstMatch
@@ -771,7 +771,7 @@ extension ReceiptUploadUITests {
     func testSavedDraftShortcutRemainsReachableAtMaximumTextSize() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--t05-synthetic-preview", "correction-long", "--t05-reduce-motion"]
+        app.launchArguments = ["--t05-synthetic-preview", "correction-long", "--t05-large-text", "--t05-reduce-motion"]
         app.launch()
         let review = app.buttons["reviewBlocker"]
         XCTAssertTrue(review.waitForExistence(timeout: 20))
@@ -968,5 +968,97 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(edit.isHittable)
         XCTAssertLessThan(edit.frame.maxY, app.buttons["sendReceiptAI"].frame.minY)
         let confirmation = XCTAttachment(screenshot: app.screenshot()); confirmation.name = "Single page upload confirmation"; confirmation.lifetime = .keepAlways; add(confirmation)
+    }
+}
+
+extension ReceiptUploadUITests {
+    func testWalletKeepsCurrentImportWaitingPhotosAndSavedDraftsDistinct() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--t05-light"]
+        app.launch()
+
+        func selectPhotos(_ offsets: [Int]) {
+            if app.staticTexts["Private Access to Photos"].firstMatch.waitForExistence(timeout: 3) {
+                app.buttons["Close"].firstMatch.tap()
+            }
+            let fixtures = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,' AND label CONTAINS '2036'"))
+            XCTAssertTrue(fixtures.firstMatch.waitForExistence(timeout: 12))
+            let labels = fixtures.allElementsBoundByIndex.map(\.label).sorted()
+            XCTAssertEqual(labels.count, 3, "Install the three dated fictional photos into the isolated simulator")
+            for offset in offsets {
+                app.images.matching(NSPredicate(format: "label == %@", labels[offset])).firstMatch.tap()
+            }
+            app.buttons["Add"].firstMatch.tap()
+        }
+
+        let inbox = app.navigationBars["Waiting photos"]
+        let importButton = app.buttons["import"]
+        XCTAssertTrue(importButton.waitForExistence(timeout: 15)); importButton.tap()
+        app.buttons["Photo library"].tap()
+        selectPhotos([0, 1])
+        XCTAssertTrue(inbox.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["2 photos waiting"].exists)
+        inbox.buttons["Done"].tap()
+
+        let next = app.buttons["reviewNextSharedReceipt"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        XCTAssertEqual(next.value as? String, "2 photos waiting")
+        XCTAssertFalse(app.buttons["resumePendingImport"].exists)
+        next.tap()
+        let readLocal = app.buttons["readLocal"]
+        let saveDraft = app.buttons["saveDraft"]
+        XCTAssertTrue(readLocal.waitForExistence(timeout: 12)); readLocal.tap()
+        XCTAssertTrue(saveDraft.waitForExistence(timeout: 20)); saveDraft.tap()
+        let reviewAfterSave = app.buttons["reviewNextAfterSave"]
+        XCTAssertTrue(reviewAfterSave.waitForExistence(timeout: 12))
+        XCTAssertEqual(reviewAfterSave.label, "Review next photo")
+        reviewAfterSave.tap()
+        XCTAssertTrue(readLocal.waitForExistence(timeout: 12))
+
+        app.buttons["back"].tap()
+        app.buttons["pauseReceiptImport"].firstMatch.tap()
+        let resume = app.buttons["resumePendingImport"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 12))
+        let options = app.buttons["pendingImportOptions"]
+        options.tap(); app.buttons["pickPhotosForReview"].tap()
+        selectPhotos([2])
+        XCTAssertTrue(inbox.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["In progress"].exists)
+        XCTAssertTrue(app.buttons["resumeImportFromSharedInbox"].isHittable)
+        let waiting = app.buttons["sharedInboxReceipt-1"]
+        XCTAssertTrue(waiting.isHittable); waiting.tap()
+        XCTAssertTrue(app.navigationBars["Photo 1"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["waitingReceiptPreviewZoomIn"].waitForExistence(timeout: 10))
+        app.navigationBars["Photo 1"].buttons.firstMatch.tap()
+        inbox.buttons["Done"].tap()
+
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertEqual(resume.value as? String, "1 photo waiting")
+        let drafts = app.buttons["savedDraftShortcut"]
+        XCTAssertTrue(drafts.isHittable)
+        XCTAssertEqual(drafts.label, "Saved drafts")
+        XCTAssertEqual(drafts.value as? String, "1 saved draft")
+        XCTAssertFalse(next.exists)
+        let wallet = XCTAttachment(screenshot: app.screenshot())
+        wallet.name = "Wallet with an import, a waiting photo and a saved draft"
+        wallet.lifetime = .keepAlways
+        add(wallet)
+
+        options.tap(); app.buttons["View waiting photos"].tap()
+        XCTAssertTrue(inbox.waitForExistence(timeout: 10))
+        app.buttons["resumeImportFromSharedInbox"].tap()
+        XCTAssertTrue(readLocal.waitForExistence(timeout: 12)); readLocal.tap()
+        XCTAssertTrue(saveDraft.waitForExistence(timeout: 20)); saveDraft.tap()
+        XCTAssertTrue(reviewAfterSave.waitForExistence(timeout: 12))
+        app.buttons["back"].tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertEqual(next.value as? String, "1 photo waiting")
+        XCTAssertEqual(drafts.value as? String, "2 saved drafts")
+        XCTAssertFalse(resume.exists)
+        drafts.tap()
+        let savedDrafts = app.navigationBars["Saved drafts"]
+        XCTAssertTrue(savedDrafts.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'savedDraft-'" )).count, 2)
     }
 }

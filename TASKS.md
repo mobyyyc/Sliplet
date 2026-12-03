@@ -4,7 +4,11 @@
 
 P26-01 · Two native prototypes were evaluated on an isolated iPhone 15 Pro Simulator with fictional receipts. The owner selected Tactile.
 
-P26-02 · Adopted the Tactile wallet, paper and lighting. Regular reading uses labeled Split and Edit actions, with outstanding review and edit recovery kept prominent. Search opens a matched item in view, puts Purchase history beside that item, and shows matched evidence through the single Original action. The search clear button has a full 44-point target. Seven targeted Simulator checks passed across scoped runs. The unsigned iOS Release build passed. The next proposed task is to make import and saved-draft actions easier to distinguish.
+P26-02 · Adopted the Tactile wallet, paper and lighting. Regular reading uses labeled Split and Edit actions, with outstanding review and edit recovery kept prominent. Search opens a matched item in view, puts Purchase history beside that item, and shows matched evidence through the single Original action. The search clear button has a full 44-point target. Seven targeted Simulator checks passed across scoped runs. The unsigned iOS Release build passed.
+
+P26-03 · Wallet shows one primary import action. Continue import resumes the current photo. When no import is underway, Review next photo opens the oldest waiting image. The adjacent menu opens the waiting list and the available intake options. The leather pocket shows a separate saved-draft count. Waiting photos can be previewed while an unfinished import is preserved. Saving a receipt still offers a direct route to the next photo. Three targeted Simulator UI checks and eleven inbox and import workflow regressions passed. The unsigned iOS Release build passed.
+
+The next proposed task is to simplify the split flow and its action hierarchy.
 
 ## Phase 25 · Collect receipts now, read them later
 

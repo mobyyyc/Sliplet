@@ -72,7 +72,7 @@ import XCTest
         XCTAssertTrue(photo.waitForExistence(timeout: 12))
 
         app.buttons["back"].tap()
-        let keep = app.buttons["pauseReceiptImport"]
+        let keep = app.buttons["pauseReceiptImport"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 5))
         keep.tap()
 

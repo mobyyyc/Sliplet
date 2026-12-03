@@ -31,7 +31,6 @@ struct ReceiptHome: View {
     @State private var discardPending = false
     @State private var selectingReplacement = false
     @State private var confirmReplacement = false
-    @State private var discardSharedReceipt: UUID?
     @State private var showingSharedReceipts = false
     @State private var sharedReceiptAddition: SharedReceiptInbox.Addition?
     @State private var sharedReceiptSelection: SharedReceiptSelection?
@@ -347,20 +346,7 @@ struct ReceiptHome: View {
         )) {
             Button("OK", role: .cancel) { workspace.savedDraftOpenError = nil }
         } message: { Text(workspace.savedDraftOpenError ?? "") }
-        .alert("Discard shared receipt?", isPresented: Binding(
-            get: { discardSharedReceipt != nil && !workspace.privacyCovered },
-            set: { if !$0 { discardSharedReceipt = nil } }
-        )) {
-            Button("Discard", role: .destructive) {
-                guard let id = discardSharedReceipt else { return }
-                discardSharedReceipt = nil
-                Task { await workspace.discardSharedReceipt(id) }
-            }.accessibilityIdentifier("discardSharedReceiptConfirm")
-            Button("Cancel", role: .cancel) { discardSharedReceipt = nil }
-        } message: {
-            Text("You can share the image again from Photos or Files.")
-        }
-        .alert("Shared receipt", isPresented: Binding(
+        .alert("Waiting photos", isPresented: Binding(
             get: { workspace.sharedReceiptError != nil && !workspace.privacyCovered && !showingSharedReceipts },
             set: { if !$0 { workspace.sharedReceiptError = nil } }
         )) {
@@ -555,11 +541,10 @@ struct ReceiptHome: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Text("\(count) waiting")
+            Text(count == 1 ? "1 photo waiting" : "\(count) photos waiting")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel(count == 1 ? "1 photo waiting" : "\(count) photos waiting")
-            Button("Review next", systemImage: "arrow.right", action: workspace.reviewNextAfterSaving)
+            Button("Review next photo", systemImage: "arrow.right", action: workspace.reviewNextAfterSaving)
                 .buttonStyle(ReceiptSecondaryStyle())
                 .disabled(workspace.saving)
                 .accessibilityIdentifier("reviewNextAfterSave")
@@ -742,101 +727,66 @@ struct ReceiptHome: View {
         }
     }
 
-    @ViewBuilder private var sharedReceiptActions: some View {
-        if !workspace.searching, let first = workspace.sharedReceiptIDs.first {
-            if workspace.hasPendingImport {
-                sharedInboxButton
-            } else if workspace.sharedReceiptIDs.count == 1 {
-                sharedReceiptAction(first)
-            } else {
-                ReceiptPairedActions {
-                    sharedInboxButton
-                } primary: {
-                    Button("Review next", systemImage: "arrow.right") { workspace.reviewSharedReceipt(first) }
-                        .buttonStyle(ReceiptSecondaryStyle())
-                        .accessibilityIdentifier("reviewNextSharedReceipt")
-                }
-            }
-        }
+    private var waitingPhotoCount: Int { workspace.sharedReceiptIDs.count }
+
+    private var waitingPhotoLabel: String {
+        waitingPhotoCount == 1 ? "1 photo waiting" : "\(waitingPhotoCount) photos waiting"
     }
 
-    private var sharedInboxButton: some View {
-        let count = workspace.sharedReceiptIDs.count
-        return Button { showingSharedReceipts = true } label: {
-            Label {
-                Text("\(count) waiting")
-                    .contentTransition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .identity : .numericText())
-                    .animation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeInOut(duration: 0.20), value: count)
-                    .multilineTextAlignment(.center)
-            } icon: {
-                Image(systemName: "tray.and.arrow.down")
-            }
-        }
-        .buttonStyle(ReceiptSecondaryStyle())
-        .accessibilityLabel("Review inbox")
-        .accessibilityValue(count == 1 ? "1 photo waiting" : "\(count) photos waiting")
-        .accessibilityIdentifier("openSharedReceiptInbox")
-    }
-
-    private func sharedReceiptAction(_ id: UUID) -> some View {
-        HStack(spacing: 12) {
-            Button { workspace.reviewSharedReceipt(id) } label: {
-                if typeSize.isAccessibilitySize {
-                    Text("Review shared receipt").multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Label("Review shared receipt", systemImage: "tray.and.arrow.down")
+    @ViewBuilder private var walletImportActions: some View {
+        if workspace.hasPendingImport || waitingPhotoCount > 0 {
+            let continuing = workspace.hasPendingImport
+            let title = continuing ? "Continue import" : "Review next photo"
+            VStack(spacing: 8) {
+                if continuing, let message = workspace.importCheckpointError {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 10) {
+                    Button {
+                        if continuing { workspace.resumePendingImport() }
+                        else if let first = workspace.sharedReceiptIDs.first { workspace.reviewSharedReceipt(first) }
+                    } label: {
+                        HStack(spacing: 10) {
+                            if !typeSize.isAccessibilitySize {
+                                Image(systemName: continuing ? "doc.viewfinder" : "tray.and.arrow.down")
+                                    .accessibilityHidden(true)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title).fontWeight(.semibold)
+                                if waitingPhotoCount > 0 {
+                                    Text(waitingPhotoLabel).font(.caption).opacity(0.83)
+                                        .contentTransition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .identity : .numericText())
+                                        .animation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeInOut(duration: 0.20),
+                                                   value: waitingPhotoCount)
+                                }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 3)
+                    }
+                    .buttonStyle(ReceiptProminentStyle())
+                    .accessibilityLabel(title)
+                    .accessibilityValue(waitingPhotoCount == 0 ? "" : waitingPhotoLabel)
+                    .accessibilityIdentifier(continuing ? "resumePendingImport" : "reviewNextSharedReceipt")
+                    importTaskOptions(continuing: continuing)
                 }
             }
-            .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("reviewSharedReceipt")
-            Menu {
-                Button("Discard shared receipt", systemImage: "trash", role: .destructive) { discardSharedReceipt = id }
-            } label: {
-                Image(systemName: "ellipsis")
+            .frame(maxWidth: .infinity)
+        } else {
+            anchoredImportChoices {
+                Button { selectingReplacement = false; importChoices = true } label: {
+                    Image(systemName: "plus").font(.title.weight(.bold))
+                }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
+                    .accessibilityLabel("Import receipt").accessibilityIdentifier("import")
             }
-            .buttonStyle(ReceiptSecondaryStyle(circular: true))
-            .accessibilityLabel("Shared receipt options")
-            .accessibilityIdentifier("sharedReceiptOptions")
+            .frame(maxWidth: .infinity)
         }
     }
 
     @ViewBuilder private func bottomActions(for screenFlow: ReceiptWorkspace.Flow) -> some View {
         switch screenFlow {
         case .wallet:
-            VStack(spacing: 8) {
-                if workspace.hasPendingImport {
-                    VStack(spacing: 8) {
-                        if let message = workspace.importCheckpointError {
-                            Text(message).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        HStack(spacing: 12) {
-                            Button(action: workspace.resumePendingImport) {
-                                if typeSize.isAccessibilitySize {
-                                    Text("Continue import")
-                                        .multilineTextAlignment(.center)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                } else {
-                                    Label("Continue import", systemImage: "doc.viewfinder")
-                                }
-                            }
-                            .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("resumePendingImport")
-                            pendingImportOptions
-                        }
-                    }.frame(maxWidth: .infinity)
-                } else {
-                    HStack {
-                        Spacer()
-                        anchoredImportChoices {
-                            Button { selectingReplacement = false; importChoices = true } label: {
-                                Image(systemName: "plus").font(.title.weight(.bold))
-                            }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
-                                .accessibilityLabel("Import receipt").accessibilityIdentifier("import")
-                        }
-                        Spacer()
-                    }
-                }
-                sharedReceiptActions
-            }.frame(maxWidth: .infinity)
+            walletImportActions
         case .detail:
             ReceiptPairedActions {
                 Button("Split", systemImage: "person.2") { workspace.splitVisible = true }
@@ -1084,22 +1034,30 @@ struct ReceiptHome: View {
         }
     }
 
-    private var pendingImportOptions: some View {
+    private func importTaskOptions(continuing: Bool) -> some View {
         anchoredImportChoices {
             Menu {
-                Button("Add photos to review", systemImage: "photo.on.rectangle") {
-                    photoPickerMode = .queue
+                if waitingPhotoCount > 0 {
+                    Section {
+                        Button("View waiting photos", systemImage: "tray") { showingSharedReceipts = true }
+                            .accessibilityIdentifier("openSharedReceiptInbox")
+                    }
                 }
-                .disabled(availableQueueSlots <= 0)
-                .accessibilityIdentifier("pickPhotosForReview")
-                Button("Add files to review", systemImage: "folder") { openFiles(.queue) }
-                    .disabled(availableQueueSlots <= 0)
-                    .accessibilityIdentifier("pickFilesForReview")
-                Menu("Choose another photo", systemImage: "photo") {
-                    photoSources(replacing: true)
+                if continuing {
+                    Button("Add photos to queue", systemImage: "photo.on.rectangle") { photoPickerMode = .queue }
+                        .disabled(availableQueueSlots <= 0)
+                        .accessibilityIdentifier("pickPhotosForReview")
+                    Button("Add files to queue", systemImage: "folder") { openFiles(.queue) }
+                        .disabled(availableQueueSlots <= 0)
+                        .accessibilityIdentifier("pickFilesForReview")
+                    Menu("Choose another photo", systemImage: "photo") {
+                        photoSources(replacing: true)
+                    }
+                    Button("Discard import", systemImage: "trash", role: .destructive) { discardPending = true }
+                        .accessibilityIdentifier("discardPendingImport")
+                } else {
+                    photoSources(replacing: false)
                 }
-                Button("Discard import", systemImage: "trash", role: .destructive) { discardPending = true }
-                    .accessibilityIdentifier("discardPendingImport")
             } label: {
                 let icon = Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
@@ -1112,8 +1070,8 @@ struct ReceiptHome: View {
                     icon.glassEffect(.regular.interactive(), in: .circle)
                 }
             }
-            .accessibilityLabel("Unfinished import options")
-            .accessibilityIdentifier("pendingImportOptions")
+            .accessibilityLabel(continuing ? "Unfinished import options" : "Import and waiting photo options")
+            .accessibilityIdentifier(continuing ? "pendingImportOptions" : "import")
         }
     }
 
@@ -1168,7 +1126,7 @@ struct ReceiptHome: View {
                     .listStyle(.insetGrouped)
                 }
             }
-            .navigationTitle("Needs review")
+            .navigationTitle("Saved drafts")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingSavedDrafts = false } }

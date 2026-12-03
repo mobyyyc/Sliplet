@@ -557,7 +557,7 @@ final class ReceiptWorkspace {
             sharedReceiptIDs.removeAll { $0 == id }
         } catch {
             guard isCurrent(session) else { return }
-            sharedReceiptError = "Couldn’t discard this shared receipt. Try again."
+            sharedReceiptError = "Couldn’t discard this waiting photo. Try again."
         }
         if isCurrent(session) { saving = false }
     }
@@ -642,7 +642,7 @@ final class ReceiptWorkspace {
                     self.flow = .wallet
                     self.sharedReceiptError = (error as? ImportFailure)?.message
                         ?? (error as? SharedReceiptInbox.Failure)?.errorDescription
-                        ?? "Couldn’t open this shared receipt. You can try again or discard it."
+                        ?? "Couldn’t open this waiting photo. You can try again or discard it."
                 } else if replacingPendingImport {
                     self.flow = .wallet
                     self.reportImportPickerFailure(replacingPendingImport: true)
