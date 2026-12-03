@@ -219,6 +219,7 @@ struct ReceiptWalletScene: View {
             let artworkStyle: WalletPaperArtwork.Style? = records.isEmpty ? nil : .init(
                 size: paperSize(in: geometry),
                 scale: displayScale,
+                appearance: paperAppearance,
                 scheme: paperAppearance == .alwaysWhite ? .light : colorScheme,
                 increasedContrast: ReceiptAccessibility.contrast(systemContrast) == .increased)
             let artwork = paperArtwork?.style == artworkStyle ? paperArtwork : nil
@@ -745,7 +746,7 @@ struct ReceiptWalletScene: View {
         // Keep the existing feather above the fully opaque lower backing.
         let feather: CGFloat = 32
         let upwardTravel = max(0, -pocketMotion)
-        return AtmosphericBackground(alignedToWindow: true, softLighting: true)
+        return AtmosphericBackground(alignedToWindow: true)
             .frame(width: geometry.size.width, height: 32 + geometry.safeAreaInsets.bottom + feather + upwardTravel)
             // Keep a local backing behind the texture when navigation or the keyboard changes its crop.
             .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: [])
@@ -1066,8 +1067,8 @@ private struct LeatherWalletSurface: View {
             : [Color(red: 0.71, green: 0.51, blue: 0.33), Color(red: 0.41, green: 0.26, blue: 0.17)]
     }
     private var face: [Color] {
-        dark ? [Color(red: 0.40, green: 0.26, blue: 0.17), Color(red: 0.26, green: 0.16, blue: 0.11)]
-            : [Color(red: 0.61, green: 0.38, blue: 0.24), Color(red: 0.45, green: 0.28, blue: 0.18)]
+        dark ? [Color(red: 0.48, green: 0.296, blue: 0.182), Color(red: 0.26, green: 0.148, blue: 0.092)]
+            : [Color(red: 0.65, green: 0.419, blue: 0.26), Color(red: 0.42, green: 0.24, blue: 0.145)]
     }
     var body: some View {
         ZStack {
@@ -1174,12 +1175,20 @@ struct ReceiptPaperBackground: View {
     var increasedContrast: Bool? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.receiptPaperAppearance) private var appearance
+
+    private var paperColor: Color {
+        if appearance == .alwaysWhite { return .white }
+        return scheme == .dark ? Color(red: 0.175, green: 0.164, blue: 0.15)
+            : Color(red: 0.993, green: 0.976, blue: 0.94)
+    }
+
     var body: some View {
         let highlightEdge = increasedContrast ?? (ReceiptAccessibility.contrast(systemContrast) == .increased)
-        ReceiptPaperEdge().fill(Color(uiColor: .secondarySystemGroupedBackground))
+        ReceiptPaperEdge().fill(paperColor)
             .overlay { ReceiptPaperEdge().stroke(.primary.opacity(highlightEdge ? 0.6 : 0.12), lineWidth: 0.5) }
             .compositingGroup()
-            .shadow(color: .black.opacity(walletPreview ? (scheme == .dark ? 0.52 : 0.21) : (scheme == .dark ? 0.45 : 0.16)), radius: walletPreview ? 14 : 12, y: 6)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.60 : 0.25), radius: walletPreview ? 14 : 12, y: 6)
             .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.12), radius: 2, y: 2)
     }
 }
@@ -1190,6 +1199,7 @@ private final class WalletPaperArtwork {
     struct Style: Equatable {
         let size: CGSize
         let scale: CGFloat
+        let appearance: ReceiptPaperAppearance
         let scheme: ColorScheme
         let increasedContrast: Bool
     }
@@ -1203,7 +1213,8 @@ private final class WalletPaperArtwork {
             ReceiptPaperBackground(walletPreview: true, increasedContrast: style.increasedContrast)
                 .frame(width: style.size.width, height: style.size.height)
                 .padding(42)
-                .environment(\.colorScheme, style.scheme))
+                .environment(\.colorScheme, style.scheme)
+                .environment(\.receiptPaperAppearance, style.appearance))
         renderer.scale = style.scale
         guard let image = renderer.uiImage else { return nil }
         self.style = style

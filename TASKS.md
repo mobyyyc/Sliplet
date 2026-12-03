@@ -1,5 +1,11 @@
 # Task registry
 
+## Phase 26 · Wallet and reader refinements
+
+P26-01 · Two native prototypes were evaluated on an isolated iPhone 15 Pro Simulator with fictional receipts. The owner selected Tactile.
+
+P26-02 · Adopted the Tactile wallet, paper and lighting. Regular reading uses labeled Split and Edit actions, with outstanding review and edit recovery kept prominent. Search opens a matched item in view, puts Purchase history beside that item, and shows matched evidence through the single Original action. The search clear button has a full 44-point target. Seven targeted Simulator checks passed across scoped runs. The unsigned iOS Release build passed. The next proposed task is to make import and saved-draft actions easier to distinguish.
+
 ## Phase 25 · Collect receipts now, read them later
 
 P25-01 · Consecutive Photos shares verified in Simulator. One of three photos can wait in the existing inbox. P25-02 · The bounded inbox for individual shares is implemented. P25-03 · Multiple photos can be queued in one share. P25-04 · Wallet shortcuts, queue previews, and pausing an unfinished import are implemented. P25-05 · The in-app photo picker adds ordered batches to the same inbox. P25-06 · A newly saved receipt can open the next waiting photo directly. P25-07 · Multiple images from Files use the same inbox. P25-08 · Exactly matching photos are skipped at intake with a visible count. P25-09 · The mixed-batch Photos workflow and 11 focused regressions passed in Simulator. Physical iPhone acceptance is pending. [Plan and verification](docs/PHASE25_DEFERRED_RECEIPT_CAPTURE.md).

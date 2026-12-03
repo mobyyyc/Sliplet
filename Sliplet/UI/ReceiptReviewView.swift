@@ -519,6 +519,8 @@ struct ReceiptPaper: View {
     var editLine: ((UUID) -> Void)?
     var reviewAttention: Set<ReceiptReviewSection> = []
     var reviewField: ((ReceiptReviewSection) -> Void)?
+    var openMatchedPurchaseHistory: (() -> Void)?
+    var matchedItemVisibility: ((Bool) -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let rowSpacing: CGFloat = 14
     private let detailSpacing: CGFloat = 5
@@ -569,8 +571,31 @@ struct ReceiptPaper: View {
             Text("Items").font(.headline)
             VStack(alignment: .leading, spacing: rowSpacing) {
                 ForEach(fields.items) { item in
-                    itemGroup(item, discounts: linked[item.id, default: []])
+                    if item.id == highlightedLineID, let openMatchedPurchaseHistory {
+                        VStack(alignment: .leading, spacing: 2) {
+                            itemGroup(item, discounts: linked[item.id, default: []])
+                            Button(action: openMatchedPurchaseHistory) {
+                                Label("Purchase history", systemImage: "clock.arrow.circlepath")
+                                    .font(.footnote.weight(.semibold))
+                                    .fontDesign(.default)
+                                    .foregroundStyle(.primary.opacity(0.82))
+                                    .frame(minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("searchPurchaseHistory")
+                        }
+                        .onGeometryChange(for: Bool?.self) { geometry in
+                            guard let viewport = geometry.bounds(of: .scrollView), viewport.height > 0 else { return nil }
+                            return viewport.minY <= 0 && viewport.maxY >= geometry.size.height
+                        } action: { visible in
+                            if let visible { matchedItemVisibility?(visible) }
+                        }
                         .id(item.id)
+                    } else {
+                        itemGroup(item, discounts: linked[item.id, default: []])
+                            .id(item.id)
+                    }
                 }
             }
             if fields.items.isEmpty {

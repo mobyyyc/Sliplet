@@ -56,7 +56,7 @@ import XCTest
         let target = app.buttons[identifier]
         let before = target.frame
         target.tap(); XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["searchOriginal"].exists)
+        XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Current receipt match"].exists)
         capture(app, "compact-search-context")
         app.buttons["searchPurchaseHistory"].tap()
@@ -345,8 +345,8 @@ import XCTest
         capture(app, "large-text-dark-search")
         first.tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
-        let original = app.buttons["searchOriginal"]
-        reveal(original, app: app)
+        let original = app.buttons["original"]
+        XCTAssertTrue(original.waitForExistence(timeout: 10))
         original.tap()
         let done = app.buttons["sourceDone"]
         XCTAssertTrue(done.waitForExistence(timeout: 10))

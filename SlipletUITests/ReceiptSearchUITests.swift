@@ -48,7 +48,7 @@ import Vision
         }
         XCTAssertTrue(element.isHittable)
     }
-    func testHistoryDetailScrollsMatchContextWithLongPaper() throws {
+    func testLongSearchReceiptKeepsOriginalAvailableAsHistoryScrollsWithPaper() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "long-wallet", "--t05-light", "--search-long-paper"]
         app.launch()
@@ -64,7 +64,7 @@ import Vision
         share.tap()
         XCTAssertTrue(app.images["receiptShareImage"].waitForExistence(timeout: 10))
         app.buttons["Close"].tap()
-        let original = app.buttons["searchOriginal"]
+        let original = app.buttons["original"]
         XCTAssertTrue(original.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["walletHeading"].exists, "Search detail must not mount the home wallet")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'receipt-'" )).count, 0)
@@ -72,11 +72,16 @@ import Vision
         XCTAssertGreaterThan(status.frame.minY, original.frame.maxY, "The match context must not cover the status")
         capture(app, "history-detail-top")
         let originalY = original.frame.minY
+        let history = app.buttons["searchPurchaseHistory"]
+        XCTAssertTrue(history.isHittable)
+        let historyY = history.frame.minY
         let footer = app.descendants(matching: .any)["receiptPaperTotal"]
         reveal(footer, app: app)
         XCTAssertTrue(footer.isHittable, "The whole long receipt must remain scrollable")
-        XCTAssertTrue(!original.isHittable || original.frame.minY < originalY - 100,
-                      "Match context must scroll away with the receipt instead of staying over it")
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(original.frame.minY, originalY, accuracy: 2)
+        XCTAssertTrue(!history.isHittable || history.frame.minY < historyY - 100,
+                      "The purchase history action must travel with the matched row")
         let row = app.scrollViews["detailScreen"].buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'paperLine-'"))
             .allElementsBoundByIndex.last { $0.isHittable && $0.frame.midY < app.buttons["edit"].frame.minY - 20 }
         guard let row else { return XCTFail("Expected a visible saved line") }
@@ -86,8 +91,6 @@ import Vision
         XCTAssertEqual(done.label, "Done"); done.tap()
         XCTAssertEqual(row.frame.midY, position, accuracy: 4)
         capture(app, "history-detail-bottom")
-        reveal(original, app: app)
-        XCTAssertGreaterThan(status.frame.minY, original.frame.maxY)
         original.tap(); XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10))
         app.buttons["sourceDone"].tap()
         returnToResults(app)
@@ -98,7 +101,8 @@ import Vision
         query.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "milk".count) + "\n")
         let receipt = receipts(app).firstMatch; reveal(receipt, app: app); receipt.tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["searchOriginal"].exists)
+        XCTAssertTrue(app.buttons["original"].exists)
+        XCTAssertFalse(app.buttons["searchPurchaseHistory"].exists)
         XCTAssertFalse(app.staticTexts["walletHeading"].exists)
         reveal(app.descendants(matching: .any)["receiptPaperTotal"], app: app)
         returnToResults(app); app.terminate()
@@ -121,17 +125,24 @@ import Vision
         XCTAssertTrue(match.isHittable)
         let identifier = match.identifier
         match.tap()
-        let jump = app.buttons["searchShowOnReceipt"]
-        XCTAssertTrue(jump.waitForExistence(timeout: 10))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
-        jump.tap()
         let matchedRow = app.scrollViews["detailScreen"].buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH 'paperLine-' AND value == 'Search match'")).firstMatch
-        XCTAssertTrue(matchedRow.waitForExistence(timeout: 10))
-        XCTAssertTrue(matchedRow.isHittable)
+        let history = app.buttons["searchPurchaseHistory"]
+        let visibleMatch = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            matchedRow.isHittable && history.isHittable && history.frame.maxY < app.buttons["edit"].frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visibleMatch], timeout: 12), .completed)
         XCTAssertTrue(matchedRow.label.contains("TEST GROCERY 30"), matchedRow.label)
-        XCTAssertLessThan(matchedRow.frame.maxY, app.buttons["edit"].frame.minY)
-        capture(app, "P2304-late-search-match")
+        XCTAssertEqual(app.buttons.matching(identifier: "original").count, 1)
+        XCTAssertGreaterThanOrEqual(history.frame.minY, matchedRow.frame.maxY)
+        capture(app, "Late-search-match-with-purchase-history")
+        let position = matchedRow.frame.minY
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Purchase history"].waitForExistence(timeout: 10))
+        app.buttons["closePurchaseHistory"].tap()
+        XCTAssertTrue(history.waitForExistence(timeout: 10))
+        XCTAssertEqual(matchedRow.frame.minY, position, accuracy: 4)
         matchedRow.tap()
         XCTAssertTrue(app.buttons["editSavedLine"].waitForExistence(timeout: 10))
         app.buttons["applyFocusedCorrection"].tap()
@@ -170,7 +181,7 @@ import Vision
         app.buttons["back"].tap(); XCTAssertTrue(app.buttons["receiptSearch"].waitForExistence(timeout: 10)); app.buttons["receiptSearch"].tap()
         search("item", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "1 receipt")
         let match = matches(app).firstMatch; reveal(match, app: app); match.tap()
-        XCTAssertTrue(app.buttons["searchOriginal"].waitForExistence(timeout: 10)); app.buttons["searchOriginal"].tap()
+        XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 10)); app.buttons["original"].tap()
         XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); capture(app, "fictional-import-search-original")
         app.buttons["sourceDone"].tap(); app.terminate()
         app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light"]; app.launch()
@@ -187,8 +198,8 @@ import Vision
         let app = launch(); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "3 receipts")
         search("mlk", app: app); XCTAssertTrue(matches(app).firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(matches(app).firstMatch.label.contains("Organic milk")); capture(app, "original-description-results")
-        reveal(matches(app).firstMatch, app: app); matches(app).firstMatch.tap(); let original = app.buttons["searchOriginal"]
-        XCTAssertTrue(original.waitForExistence(timeout: 10)); reveal(original, app: app); original.tap()
+        reveal(matches(app).firstMatch, app: app); matches(app).firstMatch.tap(); let original = app.buttons["original"]
+        XCTAssertTrue(original.waitForExistence(timeout: 10)); original.tap()
         XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); capture(app, "linked-original-evidence")
         app.buttons["sourceDone"].tap(); returnToResults(app)
         for (query, label) in [("milk", "Organic milk"), ("old 123456", "Organic milk"), ("fennel", "Original text only"), ("removed apples", "Original text only")] {
@@ -204,9 +215,17 @@ import Vision
             }
             if query == "removed apples" || query == "fennel" {
                 XCTAssertFalse(match.label.contains("CAD")); capture(app, query == "fennel" ? "unparsed-source-result" : "removed-original-result")
-                match.tap(); XCTAssertTrue(app.buttons["searchOriginal"].waitForExistence(timeout: 10))
-                XCTAssertFalse(app.buttons["searchShowOnReceipt"].exists)
+                match.tap(); XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 10))
+                XCTAssertFalse(app.buttons["searchPurchaseHistory"].exists)
                 XCTAssertFalse(app.staticTexts["CAD 0.99"].exists)
+                if query == "fennel" {
+                    app.buttons["searchMatchDetails"].tap()
+                    XCTAssertTrue(app.navigationBars["Match details"].waitForExistence(timeout: 10))
+                    app.navigationBars["Match details"].buttons["Done"].tap()
+                    app.buttons["original"].tap()
+                    XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10))
+                    app.buttons["sourceDone"].tap()
+                }
                 returnToResults(app)
             }
         }
@@ -308,7 +327,7 @@ import Vision
         app.buttons["applySearchFilters"].tap()
         XCTAssertEqual(app.staticTexts["searchResultCount"].label, "167 receipts"); capture(app, "500-filtered-results")
         let match = matches(app).firstMatch; reveal(match, app: app); match.tap()
-        XCTAssertTrue(app.buttons["searchOriginal"].waitForExistence(timeout: 10)); app.buttons["searchOriginal"].tap()
+        XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 10)); app.buttons["original"].tap()
         XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); app.buttons["sourceDone"].tap(); returnToResults(app)
         app.terminate()
     }
@@ -318,22 +337,26 @@ import Vision
         let match = matches(app).firstMatch; reveal(match, app: app); capture(app, "large-dark-search")
         XCTAssertGreaterThanOrEqual(match.frame.height, 44); match.tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
-        let original = app.buttons["searchOriginal"]; reveal(original, app: app); XCTAssertGreaterThanOrEqual(original.frame.height, 44)
+        let original = app.buttons["original"]
+        XCTAssertTrue(original.isHittable)
+        let history = app.buttons["searchPurchaseHistory"]
+        reveal(history, app: app); XCTAssertGreaterThanOrEqual(history.frame.height, 44)
+        capture(app, "large-dark-inline-purchase-history")
         let status = app.images["receiptReviewedMark"]
+        reveal(status, app: app)
         XCTAssertTrue(status.exists)
         let merchant = app.descendants(matching: .any)["detailScreen"].staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'FICTIONAL '")).firstMatch
         XCTAssertTrue(merchant.exists)
         XCTAssertTrue(status.isHittable)
-        XCTAssertGreaterThanOrEqual(status.frame.minY, original.frame.maxY + 8,
-                                   "The match context must clear the approved corner checkmark")
+        XCTAssertGreaterThan(status.frame.minY, original.frame.maxY,
+                             "Scrolling to the receipt header keeps the corner checkmark clear of the toolbar")
         XCTAssertGreaterThanOrEqual(status.frame.minY, merchant.frame.minY - 2)
         XCTAssertLessThanOrEqual(status.frame.maxY, merchant.frame.maxY + 2,
                                 "The reviewed mark belongs inside the receipt header")
         XCTAssertEqual(status.label, "Finished and saved")
         XCTAssertFalse(app.staticTexts["Reviewed"].exists)
-        capture(app, "large-dark-match-context")
-        app.buttons["searchMatchDetails"].tap(); XCTAssertTrue(app.navigationBars["Match details"].waitForExistence(timeout: 10))
-        capture(app, "large-dark-full-match-details"); app.buttons["Done"].tap(); original.tap(); XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); app.buttons["sourceDone"].tap()
+        capture(app, "large-dark-receipt-header")
+        original.tap(); XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); app.buttons["sourceDone"].tap()
         returnToResults(app); app.terminate()
         let regular = launch(); search("milk", app: regular)
         try regular.performAccessibilityAudit(for: [.elementDetection, .hitRegion, .sufficientElementDescription]) { issue in

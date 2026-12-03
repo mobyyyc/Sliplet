@@ -25,6 +25,8 @@ struct ReceiptSearchDetailView: View {
     @Bindable var workspace: ReceiptWorkspace
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var revealed = false
+    @State private var placedMatch: PurchaseEndpoint?
+    @State private var purchaseHistory: PurchaseEndpoint?
     private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemReduceMotion) }
 
     var body: some View {
@@ -41,20 +43,27 @@ struct ReceiptSearchDetailView: View {
         .onAppear {
             withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.22)) { revealed = true }
         }
+        .sheet(isPresented: Binding(get: { purchaseHistory != nil }, set: { if !$0 { purchaseHistory = nil } })) {
+            if let purchaseHistory {
+                NavigationStack {
+                    PurchaseHistoryView(workspace: workspace, endpoint: purchaseHistory)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { self.purchaseHistory = nil }
+                                    .accessibilityIdentifier("closePurchaseHistory")
+                            }
+                        }
+                }
+            }
+        }
     }
 
     private func receipt(_ record: ReceiptRecord, proxy: ScrollViewProxy) -> some View {
         let match = workspace.searchMatch
-        let itemID = match.flatMap { currentItem($0, in: record) }
+        let endpoint = match.flatMap { currentItem($0, in: record) }.map { PurchaseEndpoint(receiptID: record.id, lineID: $0) }
         return VStack(alignment: .leading, spacing: 20) {
-            if let match, match.basis != .merchant || match.matchedText != record.current.fields.merchant {
-                ReceiptSearchContext(workspace: workspace, match: match, showMatchedItem: itemID.map { id in
-                    {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
-                            proxy.scrollTo(id, anchor: .center)
-                        }
-                    }
-                })
+            if let match, endpoint == nil, match.basis != .merchant || match.matchedText != record.current.fields.merchant {
+                ReceiptSearchContext(workspace: workspace, match: match)
             }
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top) {
@@ -67,7 +76,11 @@ struct ReceiptSearchDetailView: View {
                 .font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                 ReceiptPaper(fields: record.current.fields, input: workspace.readerInput,
                              reviewed: ReceiptCompletion.isComplete(record), taxedMarkers: record.original.paperTaxedMarkers,
-                             highlightedLineID: itemID, editLine: { workspace.openDetailLine($0) })
+                             highlightedLineID: endpoint?.lineID, editLine: { workspace.openDetailLine($0) },
+                             openMatchedPurchaseHistory: endpoint.map { purchase in { purchaseHistory = purchase } },
+                             matchedItemVisibility: endpoint.map { purchase in
+                                 { visible in positionMatch(purchase, alreadyVisible: visible, proxy: proxy) }
+                             })
                 VStack(alignment: .leading, spacing: 18) {
                     if workspace.image == nil && workspace.errorMessage == nil {
                         ProgressView("Loading original").font(.footnote)
@@ -83,6 +96,18 @@ struct ReceiptSearchDetailView: View {
             .offset(y: reduceMotion || revealed ? 0 : 12)
         }
         .padding(.top, 12).padding(.bottom, 24)
+    }
+
+    private func positionMatch(_ purchase: PurchaseEndpoint, alreadyVisible: Bool, proxy: ScrollViewProxy) {
+        // Place a deep match on first layout, then let the reader scroll freely.
+        guard placedMatch != purchase else { return }
+        placedMatch = purchase
+        guard !alreadyVisible else { return }
+        Task { @MainActor in
+            guard workspace.flow == .detail, workspace.searching,
+                  workspace.selected?.id == purchase.receiptID, workspace.searchMatch?.itemID == purchase.lineID else { return }
+            withTransaction(Transaction(animation: nil)) { proxy.scrollTo(purchase.lineID, anchor: .center) }
+        }
     }
 
     private func currentItem(_ match: ReceiptSearchIndex.Match, in record: ReceiptRecord) -> UUID? {
@@ -365,86 +390,37 @@ struct ReceiptSearchMatchLabel: View {
     }
 }
 
-struct ReceiptSearchContext: View {
+private struct ReceiptSearchContext: View {
     @Bindable var workspace: ReceiptWorkspace
     let match: ReceiptSearchIndex.Match
-    var showMatchedItem: (() -> Void)? = nil
     @State private var details = false
-    @State private var history = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var dismissButton: some View {
-        Button { workspace.searchMatch = nil } label: { Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
-            .buttonStyle(.plain).accessibilityLabel("Dismiss match")
-    }
-    private var originalButton: some View {
-        Button { workspace.showSource(ids: match.sourceLineIDs) } label: {
-            Label("Original", systemImage: "doc.viewfinder")
-        }.buttonStyle(ReceiptSecondaryStyle()).accessibilityLabel("View matched original")
-            .disabled(workspace.image == nil).accessibilityIdentifier("searchOriginal")
-    }
-
-    @ViewBuilder private func historyButton(_ record: ReceiptRecord) -> some View {
-        if !match.originalOnly, let itemID = match.itemID, record.current.fields.items.contains(where: { $0.id == itemID }) {
-            Button("Purchase history", systemImage: "clock.arrow.circlepath") { history = true }
-                .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("searchPurchaseHistory")
-        }
-    }
-    private func matchTitle(_ title: String) -> some View {
-        Text(title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-    }
 
     var body: some View {
         if let record = workspace.selected {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 6) {
-                    let title = record.current.fields.items.first(where: { $0.id == match.itemID })?.paperName ?? match.title
-                    if let showMatchedItem {
-                        Button(action: showMatchedItem) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                matchTitle(title)
-                                Label("Show on receipt", systemImage: "arrow.down.to.line")
-                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("searchShowOnReceipt")
-                    } else {
-                        VStack(alignment: .leading, spacing: 4) {
-                            matchTitle(title)
-                            if match.originalOnly { Text("Original text only").font(.caption).foregroundStyle(.secondary) }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Button { details = true } label: { Image(systemName: "info.circle").frame(width: 44, height: 44) }
-                        .buttonStyle(.plain).accessibilityLabel("Match details").accessibilityIdentifier("searchMatchDetails")
-                    dismissButton
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(match.title).font(.subheadline.weight(.semibold))
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    if match.originalOnly { Text("Original text only").font(.caption).foregroundStyle(.secondary) }
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { originalButton; historyButton(record) }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 8) { originalButton; historyButton(record) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button { details = true } label: { Image(systemName: "info.circle").frame(width: 44, height: 44) }
+                    .buttonStyle(.plain).accessibilityLabel("Match details").accessibilityIdentifier("searchMatchDetails")
+                Button { workspace.searchMatch = nil } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-            }.padding(.horizontal, 20).padding(.bottom, 10)
-                .sheet(isPresented: $history) {
-                    if let itemID = match.itemID {
-                        NavigationStack {
-                            PurchaseHistoryView(workspace: workspace,
-                                endpoint: PurchaseEndpoint(receiptID: record.id, lineID: itemID))
-                            .toolbar { ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { history = false }.accessibilityIdentifier("closePurchaseHistory")
-                            } }
-                        }
-                    }
+                .buttonStyle(.plain).accessibilityLabel("Dismiss match")
+            }
+            .padding(.horizontal, 20)
+            .accessibilityElement(children: .contain)
+            .sheet(isPresented: $details) {
+                NavigationStack {
+                    ScrollView { ReceiptSearchMatchLabel(match: match, record: record).padding(24).frame(maxWidth: .infinity, alignment: .leading) }
+                        .navigationTitle("Match details").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { details = false } } }
                 }
-                .accessibilityElement(children: .contain)
-                .sheet(isPresented: $details) {
-                    NavigationStack {
-                        ScrollView { ReceiptSearchMatchLabel(match: match, record: record).padding(24).frame(maxWidth: .infinity, alignment: .leading) }
-                            .navigationTitle("Match details").navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { details = false } } }
-                    }
-                }
+            }
         }
     }
 }

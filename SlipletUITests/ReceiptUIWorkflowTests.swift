@@ -755,10 +755,14 @@ import Vision
         XCTAssertTrue(latest.waitForExistence(timeout: 15)); XCTAssertTrue(latest.isHittable)
         app.terminate()
         let accessible = launch("wallet", extra: ["--t05-large-text", "--t05-reduce-motion", "--t05-opaque", "--t05-contrast"])
-        let first = accessible.buttons["receipt-0"]
-        XCTAssertTrue(first.waitForExistence(timeout: 30)); first.tap()
+        // At the largest type size the wallet opens on the newest paper. Older
+        // papers are mounted as they scroll into view.
+        let accessibleLatest = accessible.buttons["receipt-2"]
+        XCTAssertTrue(accessibleLatest.waitForExistence(timeout: 30))
+        XCTAssertTrue(accessibleLatest.isHittable)
+        accessibleLatest.tap()
         XCTAssertTrue(accessible.buttons["original"].waitForExistence(timeout: 15)); accessible.buttons["back"].tap()
-        XCTAssertTrue(first.waitForExistence(timeout: 15)); accessible.terminate()
+        XCTAssertTrue(accessibleLatest.waitForExistence(timeout: 15)); accessible.terminate()
     }
     func testShortStacksRemainTuckedIntoPocket() throws {
         for (mode, count) in [("one", 1), ("two", 2), ("wallet", 3)] {

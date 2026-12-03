@@ -474,7 +474,7 @@ struct ReceiptHome: View {
         if workspace.availability == .ready && !workspace.privacyCovered &&
             (screenFlow == .detail || (screenFlow == .wallet && !isSearchRoute)) {
             // The retained Wallet and its reader share lighting throughout the paper transition.
-            AtmosphericBackground(softLighting: !isSearchRoute).ignoresSafeArea()
+            AtmosphericBackground().ignoresSafeArea()
         } else {
             Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
         }
@@ -511,7 +511,11 @@ struct ReceiptHome: View {
         }
         if workspace.image != nil && screenFlow != .wallet && screenFlow != .reading && screenFlow != .loading {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { editing = nil; workspace.showSource() } label: { Text("Original") }
+                Button {
+                    editing = nil
+                    let match = isSearchRoute && screenFlow == .detail ? workspace.searchMatch : nil
+                    workspace.showSource(ids: match?.sourceLineIDs ?? [])
+                } label: { Text("Original") }
                     .accessibilityIdentifier("original").disabled(workspace.saving)
             }
         }
@@ -707,9 +711,13 @@ struct ReceiptHome: View {
                 .accessibilityIdentifier("receiptSearchField")
                 .onSubmit { searchFocused = false }
             if !workspace.searchQuery.isEmpty {
-                Button("Clear text", systemImage: "xmark.circle.fill") { workspace.searchQuery = "" }
-                    .labelStyle(.iconOnly).buttonStyle(.plain)
-                    .frame(minWidth: 44, minHeight: 44)
+                Button { workspace.searchQuery = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear text")
             }
         }
         .padding(.leading, 14)
@@ -830,25 +838,12 @@ struct ReceiptHome: View {
                 sharedReceiptActions
             }.frame(maxWidth: .infinity)
         case .detail:
-            if typeSize.isAccessibilitySize {
-                VStack(spacing: 12) {
-                    editAction
-                    Button("Split", systemImage: "person.2") { workspace.splitVisible = true }
-                        .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("splitOpen")
-                        .disabled(workspace.saving || workspace.selected == nil || workspace.image == nil)
-                }.frame(maxWidth: .infinity)
-            } else {
-                HStack(spacing: 12) {
-                    Button { workspace.splitVisible = true } label: {
-                        Image(systemName: "person.2")
-                    }.buttonStyle(ReceiptSecondaryStyle(circular: true))
-                        .accessibilityLabel("Split").accessibilityIdentifier("splitOpen")
-                        .disabled(workspace.saving || workspace.selected == nil || workspace.image == nil)
-                    Spacer(minLength: 0)
-                    editAction.fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                    Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
-                }
+            ReceiptPairedActions {
+                Button("Split", systemImage: "person.2") { workspace.splitVisible = true }
+                    .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("splitOpen")
+                    .disabled(workspace.saving || workspace.selected == nil || workspace.image == nil)
+            } primary: {
+                editAction
             }
         case .review:
             if editing != nil {
@@ -871,16 +866,19 @@ struct ReceiptHome: View {
         }
     }
     private var editAction: some View {
-        let label = workspace.savedEditIsStale ? "Review unsaved changes"
+        let continuation = workspace.savedEditIsStale ? "Review unsaved changes"
             : workspace.hasSavedEdit ? "Continue editing"
-            : workspace.selected.map(ReceiptCompletion.isComplete) == false ? "Continue review" : "Edit receipt"
-        return Button {
+            : workspace.selected.map(ReceiptCompletion.isComplete) == false ? "Continue review" : nil
+        let button = Button(continuation ?? "Edit", systemImage: "pencil") {
             if workspace.savedEditIsStale { discardStaleEdit = true }
             else { workspace.edit() }
-        } label: {
-            Label(label, systemImage: "pencil")
-        }.buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("edit")
-            .disabled(workspace.saving || workspace.image == nil)
+        }
+        return Group {
+            if continuation != nil { button.buttonStyle(ReceiptProminentStyle()) }
+            else { button.buttonStyle(ReceiptSecondaryStyle()).accessibilityLabel("Edit receipt") }
+        }
+        .accessibilityIdentifier("edit")
+        .disabled(workspace.saving || workspace.image == nil)
     }
     private func title(for screenFlow: ReceiptWorkspace.Flow) -> String {
         switch screenFlow {
