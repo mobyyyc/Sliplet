@@ -1,8 +1,11 @@
 import Darwin
 import Foundation
+import ImageIO
 
-/// The app group holds only the image awaiting import. Wallet data stays in app-private storage.
+/// The app group holds images awaiting import. Wallet data stays in app-private storage.
 struct SharedReceiptInbox: Sendable {
+    static let maximumCount = 8
+    private static let maximumBytes = 96 * 1024 * 1024
     private static let groupID = "group.com.mobyyyc.RcpLens"
     private let directory: URL?
 
@@ -18,41 +21,66 @@ struct SharedReceiptInbox: Sendable {
         var errorDescription: String? {
             switch self {
             case .unavailable: "Sliplet couldn’t access shared storage. Try again."
-            case .full: "A shared receipt is already waiting. Review or discard it in Sliplet before adding another."
+            case .full: "The review inbox is full. Open Sliplet to review or discard a waiting photo, then try again."
             case .changed: "This shared receipt is no longer available."
             }
         }
     }
 
-    func pendingID() throws -> UUID? {
-        try withLock { try pendingFile(in: $0)?.id }
+    func pendingIDs() throws -> [UUID] {
+        try withLock { try pendingFiles(in: $0).map(\.id) }
     }
 
     func add(_ bytes: Data) throws {
         try ReceiptImage.validateForHandoff(bytes)
         try withLock { directory in
-            guard try pendingFile(in: directory) == nil else { throw Failure.full }
+            let files = try pendingFiles(in: directory)
+            guard files.count < Self.maximumCount else { throw Failure.full }
+            let usedBytes = try files.reduce(0) { total, file in
+                guard let count = try file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+                    throw Failure.unavailable
+                }
+                return total + count
+            }
+            guard bytes.count <= Self.maximumBytes - usedBytes else { throw Failure.full }
+
+            let (order, overflow) = (files.last?.order ?? 0).addingReportingOverflow(1)
+            guard !overflow else { throw Failure.unavailable }
             let temporary = directory.appendingPathComponent(".incoming")
             defer { try? FileManager.default.removeItem(at: temporary) }
             try bytes.write(to: temporary, options: .completeFileProtection)
             let file = try FileHandle(forWritingTo: temporary)
             defer { try? file.close() }
             try file.synchronize()
-            let destination = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("image")
+            let destination = directory.appendingPathComponent("\(order)-\(UUID().uuidString).image")
             try FileManager.default.moveItem(at: temporary, to: destination)
         }
     }
 
     func read(_ id: UUID) throws -> Data {
         try withLock { directory in
-            guard let pending = try pendingFile(in: directory), pending.id == id else { throw Failure.changed }
+            guard let pending = try pendingFiles(in: directory).first(where: { $0.id == id }) else {
+                throw Failure.changed
+            }
             return try Self.readImage(at: pending.url)
         }
     }
 
+    func thumbnail(_ id: UUID) throws -> CGImage? {
+        let url = try withLock { directory in
+            try pendingFiles(in: directory).first(where: { $0.id == id })?.url
+        }
+        guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 160
+        ] as CFDictionary)
+    }
+
     func remove(_ id: UUID) throws {
         try withLock { directory in
-            guard let pending = try pendingFile(in: directory), pending.id == id else { return }
+            guard let pending = try pendingFiles(in: directory).first(where: { $0.id == id }) else { return }
             try FileManager.default.removeItem(at: pending.url)
         }
     }
@@ -68,12 +96,33 @@ struct SharedReceiptInbox: Sendable {
         return data
     }
 
-    private func pendingFile(in directory: URL) throws -> (id: UUID, url: URL)? {
-        for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        where url.pathExtension == "image" {
-            if let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) { return (id, url) }
+    private struct PendingFile {
+        let id: UUID
+        let order: Int
+        let url: URL
+
+        init?(_ url: URL) {
+            guard url.pathExtension == "image" else { return nil }
+            let name = url.deletingPathExtension().lastPathComponent
+            if let id = UUID(uuidString: name) {
+                // The single-slot inbox used an unprefixed UUID for its only waiting image.
+                self.id = id
+                order = 0
+            } else {
+                let parts = name.split(separator: "-", maxSplits: 1)
+                guard parts.count == 2, let order = Int(parts[0]), order > 0,
+                      let id = UUID(uuidString: String(parts[1])) else { return nil }
+                self.id = id
+                self.order = order
+            }
+            self.url = url
         }
-        return nil
+    }
+
+    private func pendingFiles(in directory: URL) throws -> [PendingFile] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .compactMap(PendingFile.init)
+            .sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
     }
 
     private func withLock<T>(_ work: (URL) throws -> T) throws -> T {

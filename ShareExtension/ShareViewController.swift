@@ -65,7 +65,7 @@ private struct ShareReceiptView: View {
                     Text(added ? "Added for review" : "Save for later")
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text(added ? "Open Sliplet to review your receipt." : canAdd
+                    Text(added ? "You can share another photo or review it later in Sliplet." : canAdd
                          ? "Keep this image on your device until you’re ready to read it."
                          : "Choose one receipt image in Photos or Files.")
                         .foregroundStyle(.secondary)

@@ -10,33 +10,57 @@ final class SharedReceiptImportTests: XCTestCase {
         func createKey() -> Data { Data(repeating: 0x59, count: 32) }
     }
 
-    func testCompetingSharesKeepOneReceiptAndStaleRemovalKeepsNextReceipt() async throws {
+    func testCompetingSharesFillInboxWithoutReplacingWaitingPhotos() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let inbox = SharedReceiptInbox(directory: directory)
         let image = try SyntheticFixture.imageData()
-        let outcomes = await withTaskGroup(of: Bool.self, returning: [Bool].self) { group in
-            for _ in 0..<2 {
+        let added = await withTaskGroup(of: Bool.self, returning: Int.self) { group in
+            for _ in 0..<(SharedReceiptInbox.maximumCount + 2) {
                 group.addTask {
                     do { try inbox.add(image); return true }
                     catch { return false }
                 }
             }
-            var results = [Bool]()
-            for await result in group { results.append(result) }
-            return results
+            var count = 0
+            for await result in group where result { count += 1 }
+            return count
         }
-        XCTAssertEqual(outcomes.filter { $0 }.count, 1)
-        let first = try XCTUnwrap(inbox.pendingID())
-        XCTAssertEqual(try inbox.read(first), image)
+        XCTAssertEqual(added, SharedReceiptInbox.maximumCount)
+        let waiting = try inbox.pendingIDs()
+        XCTAssertEqual(waiting.count, SharedReceiptInbox.maximumCount)
+        XCTAssertEqual(Set(waiting).count, waiting.count)
         XCTAssertThrowsError(try inbox.add(image)) { XCTAssertEqual($0 as? SharedReceiptInbox.Failure, .full) }
-        try inbox.remove(first)
+        XCTAssertEqual(try inbox.pendingIDs(), waiting)
+        for id in waiting { XCTAssertEqual(try inbox.read(id), image) }
+
+        let removed = try XCTUnwrap(waiting.first)
+        try inbox.remove(removed)
         try inbox.add(image)
-        let second = try XCTUnwrap(inbox.pendingID())
-        XCTAssertNotEqual(first, second)
-        try inbox.remove(first)
-        XCTAssertEqual(try inbox.pendingID(), second)
-        XCTAssertEqual(try inbox.read(second), image)
+        try inbox.remove(removed)
+        let updated = try inbox.pendingIDs()
+        XCTAssertEqual(Array(updated.dropLast()), Array(waiting.dropFirst()))
+        XCTAssertEqual(updated.count, waiting.count)
+        XCTAssertFalse(updated.contains(removed))
+    }
+
+    func testLegacyWaitingImageRetainsItsIDAndPosition() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = SharedReceiptInbox(directory: directory)
+        XCTAssertTrue(try inbox.pendingIDs().isEmpty)
+
+        let legacy = UUID()
+        let image = try SyntheticFixture.imageData()
+        try image.write(to: directory.appendingPathComponent(legacy.uuidString).appendingPathExtension("image"))
+        try inbox.add(image)
+        let firstTwo = try inbox.pendingIDs()
+        try inbox.add(image)
+
+        XCTAssertEqual(firstTwo.first, legacy)
+        XCTAssertEqual(Array(try inbox.pendingIDs().prefix(2)), firstTwo)
+        XCTAssertEqual(try inbox.pendingIDs().count, 3)
+        XCTAssertEqual(try inbox.read(legacy), image)
     }
 
     func testInvalidImageIsNeverPublishedAndAbandonedStageIsRemoved() throws {
@@ -44,13 +68,13 @@ final class SharedReceiptImportTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let inbox = SharedReceiptInbox(directory: directory)
         XCTAssertThrowsError(try inbox.add(Data("not an image".utf8)))
-        XCTAssertNil(try inbox.pendingID())
+        XCTAssertTrue(try inbox.pendingIDs().isEmpty)
         let interruptedWrite = directory.appendingPathComponent(".incoming")
         try SyntheticFixture.imageData().write(to: interruptedWrite)
-        XCTAssertNil(try inbox.pendingID())
+        XCTAssertTrue(try inbox.pendingIDs().isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: interruptedWrite.path))
         try inbox.add(SyntheticFixture.imageData())
-        XCTAssertNotNil(try inbox.pendingID())
+        XCTAssertEqual(try inbox.pendingIDs().count, 1)
     }
 
     func testCameraHEICRemainsReadableAfterHandoff() throws {
@@ -65,7 +89,7 @@ final class SharedReceiptImportTests: XCTestCase {
         XCTAssertTrue(CGImageDestinationFinalize(heic))
         let inbox = SharedReceiptInbox(directory: directory)
         try inbox.add(output as Data)
-        let id = try XCTUnwrap(inbox.pendingID())
+        let id = try XCTUnwrap(inbox.pendingIDs().first)
         let image = try ReceiptImage.decode(inbox.read(id))
         XCTAssertEqual(image.mediaType, "image/heic")
         XCTAssertEqual(image.bytes, output as Data)
@@ -84,7 +108,7 @@ final class SharedReceiptImportTests: XCTestCase {
             try await store.writePendingImport(checkpoint, original: image, sharedHandoff: true, permit: revoked)
             XCTFail("Revoked access should not accept a share")
         } catch {}
-        let acceptedBeforeCommit = try await store.hasAcceptedSharedImport(checkpoint.id)
+        let acceptedBeforeCommit = try await store.acceptedSharedImportIDs().contains(checkpoint.id)
         let pendingBeforeCommit = try await store.hasPendingImport()
         XCTAssertFalse(acceptedBeforeCommit)
         XCTAssertFalse(pendingBeforeCommit)
@@ -92,17 +116,37 @@ final class SharedReceiptImportTests: XCTestCase {
         try await store.writePendingImport(checkpoint, original: image, sharedHandoff: true)
         try await store.close()
         let reopened = try ReceiptStore(directory: directory, keyProvider: Key())
-        let acceptedAfterRelaunch = try await reopened.hasAcceptedSharedImport(checkpoint.id)
+        let acceptedAfterRelaunch = try await reopened.acceptedSharedImportIDs().contains(checkpoint.id)
         let (resumed, original) = try await reopened.readPendingImport()
         XCTAssertTrue(acceptedAfterRelaunch)
         XCTAssertEqual(resumed.id, checkpoint.id)
         XCTAssertEqual(original.bytes, image)
 
         try await reopened.discardPendingImport(permit: ReceiptOperationPermit())
-        let acceptedAfterDiscard = try await reopened.hasAcceptedSharedImport(checkpoint.id)
+        let acceptedAfterDiscard = try await reopened.acceptedSharedImportIDs().contains(checkpoint.id)
         let pendingAfterDiscard = try await reopened.hasPendingImport()
         XCTAssertTrue(acceptedAfterDiscard)
         XCTAssertFalse(pendingAfterDiscard)
+
+        let later = ReceiptImportCheckpoint(id: UUID(), fromCamera: false, adjustment: .init(),
+                                           step: 0, useAI: false, covers: [], review: nil)
+        try await reopened.writePendingImport(later, original: image, sharedHandoff: true)
+        let acceptedBoth = try await reopened.acceptedSharedImportIDs()
+        XCTAssertEqual(acceptedBoth, [checkpoint.id, later.id])
+
+        let unrelated = ReceiptImportCheckpoint(id: UUID(), fromCamera: false, adjustment: .init(),
+                                               step: 0, useAI: false, covers: [], review: nil)
+        do {
+            try await reopened.writePendingImport(unrelated, original: image, sharedHandoff: true)
+            XCTFail("A waiting share must not replace the current import")
+        } catch {
+            XCTAssertEqual(error as? ReceiptStoreError, .editConflict)
+        }
+        let (current, _) = try await reopened.readPendingImport()
+        XCTAssertEqual(current.id, later.id)
+        try await reopened.forgetAcceptedSharedImports([checkpoint.id], permit: ReceiptOperationPermit())
+        let stillAccepted = try await reopened.acceptedSharedImportIDs()
+        XCTAssertEqual(stillAccepted, [later.id])
         try await reopened.close()
     }
 }

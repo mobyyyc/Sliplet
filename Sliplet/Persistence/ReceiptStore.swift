@@ -293,10 +293,38 @@ actor ReceiptStore {
 
     private static let sharedImportContext = "Sliplet/accepted-shared-receipt/v1"
 
-    func hasAcceptedSharedImport(_ id: UUID) throws -> Bool {
+    func acceptedSharedImportIDs() throws -> Set<UUID> {
         guard let row = try database.run("SELECT value FROM metadata WHERE name = 'accepted-shared-receipt'").first,
-              case .blob(let payload) = row[0] else { return false }
-        return try cipher.open(payload, context: Self.sharedImportContext) == Data(id.uuidString.utf8)
+              case .blob(let payload) = row[0] else { return [] }
+        let bytes = try cipher.open(payload, context: Self.sharedImportContext)
+        if let text = String(data: bytes, encoding: .utf8), let id = UUID(uuidString: text) {
+            return [id]
+        }
+        return Set(try JSONDecoder().decode([UUID].self, from: bytes))
+    }
+
+    private func writeAcceptedSharedImportIDs(_ ids: Set<UUID>) throws {
+        if ids.isEmpty {
+            try database.run("DELETE FROM metadata WHERE name = 'accepted-shared-receipt'")
+        } else {
+            let bytes: Data
+            if ids.count == 1, let id = ids.first {
+                bytes = Data(id.uuidString.utf8)
+            } else {
+                bytes = try JSONEncoder().encode(ids.sorted { $0.uuidString < $1.uuidString })
+            }
+            let marker = try cipher.seal(bytes, context: Self.sharedImportContext)
+            try database.run("INSERT OR REPLACE INTO metadata VALUES ('accepted-shared-receipt', ?)", [.blob(marker)])
+        }
+    }
+
+    func forgetAcceptedSharedImports(_ ids: Set<UUID>, permit: ReceiptOperationPermit) throws {
+        guard !ids.isEmpty else { return }
+        try database.transaction(permit: permit) {
+            let accepted = try acceptedSharedImportIDs()
+            let remaining = accepted.subtracting(ids)
+            if accepted != remaining { try writeAcceptedSharedImportIDs(remaining) }
+        }
     }
 
     func writePendingImport(_ checkpoint: ReceiptImportCheckpoint, original: Data? = nil,
@@ -305,7 +333,14 @@ actor ReceiptStore {
         guard encoded.count <= Self.maximumRecordBytes else { throw ReceiptStoreError.sizeLimit }
         let sealed = try cipher.seal(encoded, context: Self.pendingImportContext)
         try database.transaction(permit: permit) {
-            if try pendingImportCheckpoint()?.id == checkpoint.id {
+            let pending = try pendingImportCheckpoint()
+            if sharedHandoff {
+                guard pending == nil else { throw ReceiptStoreError.editConflict }
+                var accepted = try acceptedSharedImportIDs()
+                guard accepted.insert(checkpoint.id).inserted else { throw ReceiptStoreError.editConflict }
+                try writeAcceptedSharedImportIDs(accepted)
+            }
+            if pending?.id == checkpoint.id {
                 try database.run("UPDATE metadata SET value = ? WHERE name = 'pending-import'", [.blob(sealed)])
                 return
             }
@@ -314,10 +349,6 @@ actor ReceiptStore {
             let photo = try cipher.seal(original, context: Self.pendingImportPhotoContext + checkpoint.id.uuidString)
             try database.run("INSERT OR REPLACE INTO metadata VALUES ('pending-import-photo', ?)", [.blob(photo)])
             try database.run("INSERT OR REPLACE INTO metadata VALUES ('pending-import', ?)", [.blob(sealed)])
-            if sharedHandoff {
-                let marker = try cipher.seal(Data(checkpoint.id.uuidString.utf8), context: Self.sharedImportContext)
-                try database.run("INSERT OR REPLACE INTO metadata VALUES ('accepted-shared-receipt', ?)", [.blob(marker)])
-            }
         }
     }
 

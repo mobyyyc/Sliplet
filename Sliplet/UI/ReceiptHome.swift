@@ -21,6 +21,11 @@ struct ReceiptHome: View {
     @State private var selectingReplacement = false
     @State private var confirmReplacement = false
     @State private var discardSharedReceipt: UUID?
+    @State private var showingSharedReceipts = false
+    @State private var sharedReceiptSelection: SharedReceiptSelection?
+    private enum SharedReceiptSelection {
+        case review(UUID), resume
+    }
     @State private var duplicateSave: DuplicateSave?
     private struct DuplicateSave {
         let match: ReceiptImportMatch
@@ -114,7 +119,8 @@ struct ReceiptHome: View {
               workspace.flow == .wallet || workspace.flow == .detail,
               !showingReturnReminder, !settings, !sharingReceipt, !walletInformation,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
-              !workspace.searchFiltersExpanded, !showingSavedDrafts, presentedPurchaseOverview == nil,
+              !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
+              presentedPurchaseOverview == nil,
               cameraSession == nil, !workspace.importReplacementReady,
               !photos, !files, !delete, !importChoices else { return nil }
         return returnReminderRoute.pending
@@ -122,12 +128,12 @@ struct ReceiptHome: View {
 
     private var canCheckSharedReceipts: Bool {
         scenePhase == .active && workspace.active && !workspace.privacyCovered &&
-        workspace.availability == .ready && workspace.flow == .wallet && !workspace.searching
+        workspace.availability == .ready && workspace.flow == .wallet && !workspace.searching && !workspace.saving
     }
 
-    var body: some View {
+    private var presentedContent: some View {
         let session = workspace.sessionID
-        NavigationStack {
+        return NavigationStack {
             screen(isSearchRoute: false)
                 .navigationDestination(isPresented: $workspace.searching) { screen(isSearchRoute: true) }
         }
@@ -242,6 +248,23 @@ struct ReceiptHome: View {
                     }
             }
         }
+    }
+
+    var body: some View {
+        presentedContent
+        .sheet(isPresented: $showingSharedReceipts, onDismiss: finishSharedReceiptSelection) {
+            if workspace.privacyCovered {
+                ReceiptLockScreen()
+            } else {
+                ReceiptSharedInboxView(workspace: workspace, review: { id in
+                    sharedReceiptSelection = .review(id)
+                    showingSharedReceipts = false
+                }, resume: {
+                    sharedReceiptSelection = .resume
+                    showingSharedReceipts = false
+                })
+            }
+        }
         .disabled(workspace.saving)
         .alert("Import progress unavailable", isPresented: Binding(
             get: { cameraSession == nil && workspace.flow != .wallet && !workspace.openedFromSavedDraftShortcut && workspace.importCheckpointError != nil },
@@ -269,7 +292,7 @@ struct ReceiptHome: View {
             Text("You can share the image again from Photos or Files.")
         }
         .alert("Shared receipt", isPresented: Binding(
-            get: { workspace.sharedReceiptError != nil && !workspace.privacyCovered },
+            get: { workspace.sharedReceiptError != nil && !workspace.privacyCovered && !showingSharedReceipts },
             set: { if !$0 { workspace.sharedReceiptError = nil } }
         )) {
             Button("OK", role: .cancel) { workspace.sharedReceiptError = nil }
@@ -278,7 +301,7 @@ struct ReceiptHome: View {
         }
         .task(id: canCheckSharedReceipts) {
             guard canCheckSharedReceipts else { return }
-            await workspace.refreshSharedReceipt()
+            await workspace.refreshSharedReceipts()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             workspace.refreshCalendarGrouping()
@@ -314,6 +337,7 @@ struct ReceiptHome: View {
         .tint(.primary)
         .environment(\.receiptPaperAppearance, workspace.walletSettings.paperAppearance)
     }
+
     private func screen(isSearchRoute: Bool) -> some View {
         // When opening a result, the covered Wallet remains on the stack at its original scroll position.
         let screenFlow: ReceiptWorkspace.Flow = !isSearchRoute && workspace.searching ? .wallet : workspace.flow
@@ -598,9 +622,35 @@ struct ReceiptHome: View {
         .frame(minHeight: 48)
     }
 
+    private func finishSharedReceiptSelection() {
+        let selection = sharedReceiptSelection
+        sharedReceiptSelection = nil
+        guard workspace.active, !workspace.privacyCovered else { return }
+        switch selection {
+        case .review(let id): workspace.reviewSharedReceipt(id)
+        case .resume: workspace.resumePendingImport()
+        case nil: break
+        }
+    }
+
+    @ViewBuilder private var sharedReceiptActions: some View {
+        if !workspace.searching, let first = workspace.sharedReceiptIDs.first {
+            if workspace.sharedReceiptIDs.count == 1 && !workspace.hasPendingImport {
+                sharedReceiptAction(first)
+            } else {
+                Button { showingSharedReceipts = true } label: {
+                    Label("To review (\(workspace.sharedReceiptIDs.count))", systemImage: "tray.and.arrow.down")
+                        .multilineTextAlignment(.center)
+                }
+                .buttonStyle(ReceiptSecondaryStyle())
+                .accessibilityIdentifier("openSharedReceiptInbox")
+            }
+        }
+    }
+
     private func sharedReceiptAction(_ id: UUID) -> some View {
         HStack(spacing: 12) {
-            Button(action: workspace.reviewSharedReceipt) {
+            Button { workspace.reviewSharedReceipt(id) } label: {
                 if typeSize.isAccessibilitySize {
                     Text("Review shared receipt").multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -624,9 +674,6 @@ struct ReceiptHome: View {
         switch screenFlow {
         case .wallet:
             VStack(spacing: 8) {
-                if !workspace.searching, let id = workspace.sharedReceiptID {
-                    sharedReceiptAction(id)
-                }
                 if workspace.hasPendingImport {
                     VStack(spacing: 8) {
                         if let message = workspace.importCheckpointError {
@@ -658,6 +705,7 @@ struct ReceiptHome: View {
                         Spacer()
                     }
                 }
+                sharedReceiptActions
             }.frame(maxWidth: .infinity)
         case .detail:
             if typeSize.isAccessibilitySize {

@@ -18,10 +18,12 @@ There are two independent one-image limits. iOS receives a maximum of one image 
 
 ## P25-02 · Bounded inbox for individual shares
 
-- Let the user repeat **Share → Sliplet → Add for review** from Photos or Files without visiting the Wallet between photos. Confirm each photo only after it is stored. Start with a small inbox that can hold at least the three baseline photos, with explicit count and storage limits. When full, show how to free space and preserve every waiting photo.
-- When one photo waits and there is no unfinished import, keep the one-tap **Review shared receipt** shortcut. When several photos wait, show one **To review** entry with its count in the unlocked Wallet. List waiting photos in arrival order with an individual discard action. Keep the direct camera, Photos, and Files import paths.
-- Keep one active import. If there is an unfinished import, offer **Continue import** first and let the remaining photos wait. When the user finishes or discards the current import, allow them to choose another. Open each photo in the existing **Check photo** flow. AI sends still require the existing per-photo confirmation.
-- Preserve existing waiting images, protected storage, backup exclusion, and stable handoff IDs. Remove only the accepted image after the encrypted checkpoint commits or when the user explicitly discards it. Test concurrent shares, a full inbox, app interruption, a legacy waiting image, and an existing unfinished import.
-- Re-run the three-photo scenario through Photos. All three should wait locally, and each should open independently. Verify Files as well. Confirm the workflow on iPhone before judging real usage.
+The iOS share extension accepts one receipt photo per share. Repeat **Share → Sliplet → Add for review** in Photos or Files to collect up to eight photos and 96 MiB total. Each photo receives confirmation after it is saved locally. If the inbox is full, review or discard a waiting photo in Sliplet before sharing another.
 
-After that, use the same three-photo scenario to decide whether selecting multiple images in a single Photos share is worth its own change. Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.
+The unlocked Wallet offers **Review shared receipt** for a single waiting photo when there is no current import. With several waiting photos or an unfinished import, **To review** opens the list in arrival order with thumbnails and individual discard actions. **Continue import** gives priority to the unfinished photo. Once it is saved or discarded, another waiting photo can open in **Check photo** and use the existing reading options and AI upload confirmation.
+
+Shared images use protected, backup-excluded storage and retain their original bytes. The app recognizes an image from the previous single-slot inbox. Each photo moves into the encrypted import checkpoint before its inbox copy is removed. Accepted IDs persist until their copies are removed so interrupted cleanup cannot offer a photo a second time.
+
+The unsigned iOS Release build passed. Test execution and iPhone acceptance are deferred. The pending walkthrough covers three consecutive Photos shares, Files, a full inbox, restart, and an existing unfinished import. The storage regression cases are updated for competing submissions, legacy images, and interruption during handoff.
+
+The next product decision is whether to support selecting several photos in one native share. Phase 24's physical capture and Photos-share acceptance stays tracked in its original record.
