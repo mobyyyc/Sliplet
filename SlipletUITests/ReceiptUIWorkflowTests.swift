@@ -559,7 +559,10 @@ import Vision
         app.launch()
         XCTAssertTrue(app.staticTexts["13 saved"].waitForExistence(timeout: 40))
         app.buttons["walletSettings"].tap()
-        app.buttons["paperAppearanceSetting"].tap(); app.buttons["Always white"].tap()
+        app.buttons["paperAppearanceSetting"].tap()
+        XCTAssertTrue(app.navigationBars["Receipt paper"].waitForExistence(timeout: 10))
+        app.buttons["White"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let done = app.buttons["Done"]
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: done)], timeout: 10), .completed)
         done.tap()
@@ -600,15 +603,19 @@ import Vision
             let control = app.buttons[picker]
             XCTAssertTrue(control.waitForExistence(timeout: 10))
             control.tap()
+            let pickerTitle = picker == "paperAppearanceSetting" ? "Receipt paper" : "Wallet color"
+            XCTAssertTrue(app.navigationBars[pickerTitle].waitForExistence(timeout: 10))
+            capture(app, "Presets " + pickerTitle + " choosing " + title)
             let option = app.buttons[title].firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 5))
             option.tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
             let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", title, title), object: control)
             XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
         }
         let brownBrightness = try leatherColor()
         app.buttons["walletSettings"].tap()
-        select("paperAppearanceSetting", "Warm white")
+        select("paperAppearanceSetting", "Cream")
         select("walletColorSetting", "Ivory")
         capture(app, "Appearance presets")
         app.buttons["Done"].tap()
@@ -664,7 +671,11 @@ import Vision
         func choose(_ title: String) {
             app.buttons["walletSettings"].tap()
             let picker = app.buttons["paperAppearanceSetting"]
-            XCTAssertTrue(picker.waitForExistence(timeout: 10)); picker.tap(); app.buttons[title].tap()
+            XCTAssertTrue(picker.waitForExistence(timeout: 10))
+            picker.tap()
+            XCTAssertTrue(app.navigationBars["Receipt paper"].waitForExistence(timeout: 10))
+            app.buttons[title].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
             let done = app.buttons["Done"]
             let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: done)
             XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 10), .completed)
@@ -672,7 +683,7 @@ import Vision
             done.tap()
             XCTAssertTrue(paper.waitForExistence(timeout: 10))
         }
-        choose("Always white")
+        choose("White")
         XCTAssertGreaterThan(try paperBrightness(app, at: previewPoint()), 245)
         XCTAssertEqual(try paperBrightness(app, at: leatherPoint), leatherBrightness, accuracy: 3, "Paper choice must preserve the dark wallet")
         capture(app, "Dark-wallet-white-paper")
@@ -686,7 +697,7 @@ import Vision
         app.terminate(); app.launchArguments = ["--t05-synthetic-preview", "resume"]; app.launch()
         XCTAssertTrue(paper.waitForExistence(timeout: 30))
         XCTAssertGreaterThan(try paperBrightness(app, at: previewPoint()), 245, "White paper survives process restart")
-        choose("Match appearance")
+        choose("Automatic")
         XCTAssertLessThan(try paperBrightness(app, at: previewPoint()), 90)
         app.terminate(); app.launch()
         XCTAssertTrue(paper.waitForExistence(timeout: 30))

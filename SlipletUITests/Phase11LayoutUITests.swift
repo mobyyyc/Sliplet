@@ -41,10 +41,13 @@ import XCTest
         let wallet = app.buttons["walletColorSetting"]
         reveal(wallet, in: app)
         wallet.tap()
+        XCTAssertTrue(app.navigationBars["Wallet color"].waitForExistence(timeout: 10))
         let ivory = app.buttons["Ivory"].firstMatch
         XCTAssertTrue(ivory.waitForExistence(timeout: 10))
         XCTAssertTrue(ivory.isHittable)
+        capture(app, "Wallet color with largest text")
         ivory.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Ivory", "Ivory"), object: wallet)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
         capture(app, "Appearance settings with largest text")

@@ -4,7 +4,9 @@
 
 P27-01 · Native light and dark prototypes for completed split and purchase history passed six targeted Simulator checks. The owner chose the original split appearance.
 
-P27-02 · Display & feedback offers independent receipt paper and wallet color presets. Paper offers Match appearance, Always white, Warm white, and Charcoal. The wallet offers Brown, Ivory, and Black. Existing paper choices decode with the original brown wallet. Four Simulator UI checks covered appearance, restart persistence, Settings order, and maximum text size. Three storage and backup checks and the unsigned iOS Release build passed.
+P27-02 · Display & feedback offers independent receipt paper and wallet color presets. Paper offers Automatic, White, Cream, and Charcoal. The wallet offers Brown, Ivory, and Black. Existing paper choices decode with the original brown wallet. Four Simulator UI checks covered appearance, restart persistence, Settings order, and maximum text size. Three storage and backup checks and the unsigned iOS Release build passed.
+
+P27-02 follow-up · Paper and wallet presets use dedicated native selection pages with color swatches and a checkmark. A saved change returns to Settings. Five focused Simulator checks covered the Settings layout, preset persistence, the largest Dynamic Type size, and returning to the wallet. The unsigned iOS Release build passed.
 
 ## Phase 26 · Wallet and reader refinements
 

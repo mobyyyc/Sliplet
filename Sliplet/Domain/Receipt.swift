@@ -440,9 +440,9 @@ enum ReceiptPaperAppearance: String, Codable, CaseIterable, Sendable, Identifiab
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .matchAppearance: "Match appearance"
-        case .alwaysWhite: "Always white"
-        case .warmWhite: "Warm white"
+        case .matchAppearance: "Automatic"
+        case .alwaysWhite: "White"
+        case .warmWhite: "Cream"
         case .charcoal: "Charcoal"
         }
     }

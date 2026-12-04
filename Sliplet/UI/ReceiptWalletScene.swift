@@ -1468,25 +1468,37 @@ struct ReceiptWalletSettingsView: View {
     @Binding var hapticFeedbackEnabled: Bool
     @State private var backupMode: ReceiptBackupMode?
     @State private var information = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form {
                 Section("Display & feedback") {
-                    Picker("Receipt paper", selection: Binding(get: { workspace.walletSettings.paperAppearance }, set: { appearance in
-                        var settings = workspace.walletSettings
-                        settings.paperAppearance = appearance
-                        workspace.setWalletSettings(settings)
-                    })) {
-                        ForEach(ReceiptPaperAppearance.allCases) { Text($0.title).tag($0) }
-                    }.accessibilityIdentifier("paperAppearanceSetting")
-                    Picker("Wallet color", selection: Binding(get: { workspace.walletSettings.walletColor }, set: { color in
-                        var settings = workspace.walletSettings
-                        settings.walletColor = color
-                        workspace.setWalletSettings(settings)
-                    })) {
-                        ForEach(ReceiptWalletColor.allCases) { Text($0.title).tag($0) }
-                    }.accessibilityIdentifier("walletColorSetting")
+                    NavigationLink {
+                        AppearancePresetPicker(
+                            title: "Receipt paper", options: ReceiptPaperAppearance.allCases,
+                            selection: preference(\.paperAppearance), name: { $0.title },
+                            swatch: { paperSwatch($0) }
+                        )
+                        .disabled(workspace.saving)
+                    } label: {
+                        LabeledContent("Receipt paper", value: workspace.walletSettings.paperAppearance.title)
+                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+                    }
+                    .accessibilityIdentifier("paperAppearanceSetting")
+                    NavigationLink {
+                        AppearancePresetPicker(
+                            title: "Wallet color", options: ReceiptWalletColor.allCases,
+                            selection: preference(\.walletColor), name: { $0.title },
+                            swatch: { LinearGradient(colors: $0.leatherPalette(in: scheme).face,
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing) }
+                        )
+                        .disabled(workspace.saving)
+                    } label: {
+                        LabeledContent("Wallet color", value: workspace.walletSettings.walletColor.title)
+                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+                    }
+                    .accessibilityIdentifier("walletColorSetting")
                     Toggle("Haptic feedback", isOn: $hapticFeedbackEnabled)
                         .tint(.green)
                         .accessibilityIdentifier("hapticFeedbackSetting")
@@ -1524,6 +1536,62 @@ struct ReceiptWalletSettingsView: View {
             .sheet(isPresented: $information) { WalletInformationView() }
             .sheet(item: $backupMode, onDismiss: { workspace.cancelBackup() }) { mode in ReceiptBackupView(workspace: workspace, mode: mode) }
             .onChange(of: workspace.active) { _, active in if !active { backupMode = nil } }
+    }
+
+    private func preference<Value>(_ keyPath: WritableKeyPath<ReceiptWalletSettings, Value>) -> Binding<Value> {
+        Binding(get: { workspace.walletSettings[keyPath: keyPath] }, set: { value in
+            var settings = workspace.walletSettings
+            settings[keyPath: keyPath] = value
+            workspace.setWalletSettings(settings)
+        })
+    }
+
+    private func paperSwatch(_ appearance: ReceiptPaperAppearance) -> LinearGradient {
+        if appearance == .matchAppearance {
+            let light = appearance.paperColor(in: .light)
+            let dark = appearance.paperColor(in: .dark)
+            return LinearGradient(stops: [
+                .init(color: light, location: 0), .init(color: light, location: 0.5),
+                .init(color: dark, location: 0.5), .init(color: dark, location: 1)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        let color = appearance.paperColor(in: scheme)
+        return LinearGradient(colors: [color, color], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+private struct AppearancePresetPicker<Preset: Identifiable & Hashable>: View {
+    let title: String
+    let options: [Preset]
+    @Binding var selection: Preset
+    let name: (Preset) -> String
+    let swatch: (Preset) -> LinearGradient
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section {
+                Picker(title, selection: $selection) {
+                    ForEach(options) { preset in
+                        HStack(spacing: 14) {
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(swatch(preset))
+                                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.19)) }
+                                .frame(width: 40, height: 28)
+                                .accessibilityHidden(true)
+                            Text(name(preset))
+                        }
+                        .frame(minHeight: 44)
+                        .tag(preset)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: selection) { _, _ in dismiss() }
     }
 }
 
