@@ -12,7 +12,7 @@ P26-04 · Assignment has one Apply selection action, with Cancel returning to Pe
 
 P26-05 · Settings puts receipt paper and haptics first, with AI connection status in Receipt reading. Privacy & data groups Face ID and a single Encrypted backups entry for export and restore. Wallet information holds the swipe gestures and draft instructions. Ten targeted Simulator UI checks passed across scoped runs, including the largest accessibility text size, and the unsigned iOS Release build passed.
 
-The next proposed task is P26-06, a combined Simulator walkthrough of Wallet, Search, import, Split, and Settings, with special attention to moving between those screens.
+P26-06 · Eleven targeted iPhone 15 Pro Simulator UI checks passed across scoped runs with fictional receipts. Wallet and Search kept the expected position and query on return, including an older long receipt with and without Reduce Motion. The walkthrough covered an interrupted import, the waiting-photo and draft routes, split cancellation and saved amounts, and Settings and backup navigation. The import-to-search regression now uses the merchant correction on the review paper and verifies the saved split after relaunch. Physical iPhone acceptance is pending.
 
 ## Phase 25 · Collect receipts now, read them later
 

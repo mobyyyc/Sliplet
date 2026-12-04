@@ -159,8 +159,18 @@ import Vision
         let app = XCUIApplication(); app.launchArguments = ["--t05-synthetic-preview", "search-import", "--t05-light"]
         app.launch(); XCTAssertTrue(app.buttons["searchDemoImport"].waitForExistence(timeout: 30)); app.buttons["searchDemoImport"].tap()
         XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 30)); XCTAssertFalse(app.buttons["finishSave"].isEnabled)
-        let merchant = app.textFields["merchantField"]; reveal(merchant, app: app); merchant.tap(); merchant.typeText("SYNTHETIC CORNER")
-        if app.buttons["keyboardDone"].exists { app.buttons["keyboardDone"].tap() }
+        let merchantRow = app.scrollViews["paperReview"].buttons["reviewPaperMerchant"]
+        XCTAssertTrue(merchantRow.waitForExistence(timeout: 10))
+        reveal(merchantRow, app: app); merchantRow.tap()
+        let merchant = app.textFields["focusedMerchant"]
+        XCTAssertTrue(merchant.waitForExistence(timeout: 10))
+        merchant.tap(); merchant.typeText("SYNTHETIC CORNER")
+        let keyboardDone = app.buttons["focusedKeyboardDone"]
+        if keyboardDone.exists { keyboardDone.tap() }
+        app.buttons["applyFocusedCorrection"].tap()
+        let correctedMerchant = app.scrollViews["paperReview"].staticTexts["receiptPaperMerchant"]
+        XCTAssertTrue(correctedMerchant.waitForExistence(timeout: 10))
+        XCTAssertEqual(correctedMerchant.label, "SYNTHETIC CORNER")
         app.buttons["original"].tap(); XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); app.buttons["sourceDone"].tap()
         if !app.buttons["finishSave"].isEnabled {
             capture(app, "fictional-import-finish-gate")
