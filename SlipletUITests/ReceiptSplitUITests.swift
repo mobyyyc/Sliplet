@@ -33,6 +33,13 @@ import XCTest
         XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 10), .completed)
         button.tap(); XCTAssertTrue(app.buttons["splitDone"].waitForExistence(timeout: 10))
     }
+    private func tapSplitOption(_ title: String, in app: XCUIApplication) {
+        app.buttons["splitOptions"].tap()
+        let option = app.buttons[title].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+    }
+
     private func capture(_ app: XCUIApplication, _ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
@@ -92,7 +99,18 @@ import XCTest
         assign(app, index: 0, names: ["Alex"]); assign(app, index: 1, names: ["Blair", "Casey"])
         app.buttons["splitReviewTax"].tap()
         chooseTax(app)
-        XCTAssertTrue(app.buttons["splitFinalize"].isEnabled); app.buttons["splitFinalize"].tap()
+        let confirm = app.buttons["splitFinalize"]
+        XCTAssertTrue(confirm.isEnabled)
+        XCTAssertEqual(confirm.label, "Confirm amounts")
+        XCTAssertTrue(app.navigationBars["Check amounts"].exists)
+        XCTAssertFalse(app.buttons["splitShare"].exists)
+        for name in ["Alex", "Blair", "Casey"] {
+            let amount = app.descendants(matching: .any)["splitTotal-" + name].firstMatch
+            XCTAssertTrue(amount.isHittable)
+            XCTAssertTrue(amount.label.contains("CAD"))
+        }
+        capture(app, "Review each person’s amount before confirming")
+        confirm.tap()
         let copy = app.buttons["splitCopy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
         XCTAssertTrue(copy.isHittable)
@@ -127,15 +145,15 @@ import XCTest
         XCTAssertTrue(app.staticTexts["splitExactTotal"].label.contains("15.63")); capture(app, "T06-restarted-split")
         app.buttons["splitDone"].tap(); app.buttons["edit"].tap(); XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 10)); app.buttons["saveDraft"].tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10)); openSplit(app)
-        XCTAssertFalse(app.buttons["splitFinalize"].isEnabled); XCTAssertFalse(app.buttons["splitCopy"].exists)
+        XCTAssertFalse(app.buttons["splitFinalize"].exists); XCTAssertFalse(app.buttons["splitCopy"].exists)
         XCTAssertTrue(app.buttons["splitContinueReview"].exists)
         capture(app, "T06-edit-invalidates-finalization"); app.terminate()
     }
     func testUnsavedDismissalAndOriginalEvidence() {
         let app = launch(); addPeople(app)
-        app.buttons["splitOriginal"].tap(); XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); app.buttons["sourceDone"].tap()
+        tapSplitOption("Original", in: app); XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10)); app.buttons["sourceDone"].tap()
         XCTAssertTrue(app.buttons["splitDone"].waitForExistence(timeout: 10))
-        app.buttons["splitDone"].tap(); XCTAssertTrue(app.buttons["Discard choices"].waitForExistence(timeout: 5)); app.buttons["Discard choices"].tap()
+        app.buttons["splitDone"].tap(); XCTAssertTrue(app.buttons["Discard choices"].firstMatch.waitForExistence(timeout: 5)); app.buttons["Discard choices"].firstMatch.tap()
         openSplit(app); XCTAssertFalse(app.staticTexts["Alex"].exists)
         XCTAssertFalse(app.buttons["splitSave"].exists)
         app.terminate()
@@ -143,11 +161,11 @@ import XCTest
 
     func testSameIDSplitSaveReturnsWithoutStaleDiscardAndCanEditImmediately() {
         let app = launch(); addPeople(app)
-        app.buttons["splitSave"].tap()
+        tapSplitOption("Save for later", in: app)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: app.buttons["splitDone"])
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         addPerson(app, name: "Dana")
-        app.buttons["splitSave"].tap()
+        tapSplitOption("Save for later", in: app)
         let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: app.buttons["splitDone"])
         XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 10), .completed)
         app.buttons["splitDone"].tap()
@@ -202,7 +220,7 @@ import XCTest
                 if let measured = self.pixelContrast(e.screenshot()) {
                     report["foreground"] = measured.foreground; report["background"] = measured.background; report["ratio"] = measured.ratio
                     // Individually measured Simulator false positives; never waive unknown visible controls.
-                    let measuredControl = [("splitDone", "Done"), ("splitOriginal", "Original"), ("splitSave", "Save choices")].contains { e.identifier == $0.0 && e.label == $0.1 }
+                    let measuredControl = [("splitDone", "Close"), ("splitOriginal", "Original")].contains { e.identifier == $0.0 && e.label == $0.1 }
                     let measuredOwnershipFooter = e.elementType == .staticText && e.label == "Choose one owner, or several people to share an item equally. Extra cents stay balanced across items with the same owners."
                     let measuredHeader = screen == "split" && e.identifier.isEmpty && e.label == "Adjustments"
                     let measuredBack = ["owners", "policy"].contains(screen) && e.identifier.isEmpty && e.label == "Back"
@@ -379,7 +397,7 @@ import XCTest
         addPerson(app, name: "Alex")
         assign(app, index: 0, names: ["Alex"])
         capture(app, "T06-dark-split")
-        XCTAssertFalse(app.buttons["splitFinalize"].isEnabled); app.terminate()
+        XCTAssertFalse(app.buttons["splitFinalize"].exists); app.terminate()
     }
     func testLargeTextReducedMotionOpaqueSplitControls() {
         let app = launch(extra: ["--t05-large-text", "--t05-reduce-motion", "--t05-opaque", "--t05-contrast"])
@@ -391,13 +409,14 @@ import XCTest
         app.buttons["splitBatchApply"].tap()
         chooseTax(app)
         let finalize = app.buttons["splitFinalize"]
-        let save = app.buttons["splitSave"]
         XCTAssertTrue(finalize.waitForExistence(timeout: 5))
         XCTAssertTrue(finalize.isEnabled)
         XCTAssertTrue(finalize.isHittable)
-        reveal(save, app: app, shortScrolls: true)
-        XCTAssertLessThan(save.frame.midY, finalize.frame.minY)
-        capture(app, "Large text split with finalization available")
+        XCTAssertTrue(app.navigationBars["Check amounts"].exists)
+        XCTAssertFalse(app.buttons["Save for later"].exists)
+        capture(app, "Large text split with confirmation available")
+        tapSplitOption("Save for later", in: app)
+        XCTAssertTrue(app.buttons["splitDone"].isHittable)
         app.terminate()
     }
 }
@@ -445,7 +464,7 @@ extension ReceiptSplitUITests {
         XCTAssertTrue(second.label.contains("Person 1")); XCTAssertTrue(second.label.contains("Person 2"))
         XCTAssertTrue(second.label.contains("Shared equally"))
         capture(app, "P1105-shared-bulk-assignment")
-        app.buttons["splitSave"].tap()
+        tapSplitOption("Save for later", in: app)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: app.buttons["splitDone"])
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         app.buttons["splitDone"].tap(); app.terminate()
@@ -527,20 +546,26 @@ extension ReceiptSplitUITests {
         trailing.press(forDuration: 0.05, thenDragTo: leading, withVelocity: .default, thenHoldForDuration: 0.2)
         XCTAssertTrue(person.waitForNonExistence(timeout: 5))
         XCTAssertTrue(undo.exists)
-        XCTAssertTrue(app.buttons["splitSave"].isHittable)
+        XCTAssertTrue(app.buttons["splitOptions"].isHittable)
         app.buttons["splitAddPerson"].tap()
         XCTAssertEqual(app.staticTexts["splitActivePerson"].label, "Person 1")
         XCTAssertEqual(item.value as? String, "Not selected")
     }
 
-    func testPendingSelectionRequiresDecisionBeforeClose() {
+    func testCancelSelectionReturnsToPeopleAndCloseProtectsUnsavedChoices() {
         let app = launch()
         app.buttons["splitAddPerson"].tap()
         let item = app.buttons["splitItem-0"]; reveal(item, app: app); item.tap()
         XCTAssertFalse(app.buttons["splitAddPerson"].exists)
+        XCTAssertFalse(app.buttons["splitDone"].exists)
+        app.buttons["splitBatchCancel"].tap()
+        let person = app.buttons["splitPerson-1"]
+        XCTAssertTrue(person.waitForExistence(timeout: 5))
+        XCTAssertTrue(person.label.contains("0 items assigned"))
         app.buttons["splitDone"].tap()
-        XCTAssertTrue(app.buttons["Discard choices"].waitForExistence(timeout: 5))
-        app.buttons["Discard choices"].tap()
+        let discard = app.buttons["Discard choices"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 5))
         openSplit(app); XCTAssertFalse(app.buttons["splitPerson-1"].exists)
         app.terminate()

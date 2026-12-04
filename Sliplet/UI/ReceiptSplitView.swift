@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct ReceiptSplitView: View {
     @Bindable var workspace: ReceiptWorkspace
     private enum Destination: Hashable { case item(UUID), policy(UUID), tax(UUID), summary }
-    private enum SectionAnchor: Hashable { case purchases, adjustments, amounts }
+    private enum SectionAnchor: Hashable { case purchases, adjustments, amount(UUID) }
     @State private var path: [Destination] = []
     @State private var plan: ReceiptSplitPlan
     @State private var activePerson: UUID?
@@ -62,6 +62,7 @@ struct ReceiptSplitView: View {
         let result = evaluation.flatMap { try? $0.get() }
         let error: SplitError? = if case .failure(let error) = evaluation { error as? SplitError } else { nil }
         let finalizedSummary = summary
+        let canConfirm = result != nil && finalizedSummary == nil
         return NavigationStack(path: $path) {
             ScrollViewReader { proxy in
                 Group {
@@ -69,6 +70,11 @@ struct ReceiptSplitView: View {
                         completedSplit(result, summary: finalizedSummary)
                     } else {
                         splitForm(prepared: prepared, result: result, error: error, proxy: proxy)
+                            .onChange(of: canConfirm && path.isEmpty) { _, ready in
+                                if ready, let first = plan.participants.first {
+                                    proxy.scrollTo(SectionAnchor.amount(first.id), anchor: .top)
+                                }
+                            }
                     }
                 }
             }
@@ -92,35 +98,37 @@ struct ReceiptSplitView: View {
                         .navigationTitle("Split summary").modifier(SplitEditorBack())
                 }
             }
-            .navigationTitle(activePerson == nil ? "Split receipt" : "Assign items").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(activePerson != nil ? "Assign items" : canConfirm ? "Check amounts" : "Split receipt")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if path.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        if effectiveTypeSize.isAccessibilitySize && activePerson != nil {
+                        if activePerson != nil {
                             Button("Cancel", action: cancelBatch).accessibilityIdentifier("splitBatchCancel")
                         } else {
-                            Button(action: closeSplit) { Text("Done") }.disabled(workspace.saving).accessibilityIdentifier("splitDone")
+                            Button("Close", action: closeSplit).accessibilityIdentifier("splitDone")
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         if finalizedSummary != nil && !editingFinalized {
                             Button("Edit split") { editingFinalized = true }
                                 .accessibilityIdentifier("splitEditCompleted")
+                        } else if activePerson != nil {
+                            originalButton
                         } else {
-                            Button { source = true } label: { Text("Original") }
-                                .disabled(workspace.image == nil || workspace.saving).accessibilityIdentifier("splitOriginal")
+                            splitOptions
                         }
                     }
                 }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 if !effectiveTypeSize.isAccessibilitySize {
-                    splitActions(prepared: prepared, canFinalize: result != nil && finalizedSummary == nil)
+                    splitActions(prepared: prepared, canConfirm: canConfirm)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if effectiveTypeSize.isAccessibilitySize {
-                    splitActions(prepared: prepared, canFinalize: result != nil && finalizedSummary == nil)
+                    splitActions(prepared: prepared, canConfirm: canConfirm)
                         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(edges: .bottom))
                 }
             }
@@ -178,7 +186,7 @@ struct ReceiptSplitView: View {
     }
 
     private func reviewTaxButton(_ tax: ReceiptAdjustment) -> some View {
-        Button("Review tax") { path.append(.tax(tax.id)) }
+        Button("Choose who pays tax") { path.append(.tax(tax.id)) }
             .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("splitReviewTax")
     }
 
@@ -195,7 +203,7 @@ struct ReceiptSplitView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Split finalized", systemImage: "checkmark.circle.fill")
+                    Label("Split saved", systemImage: "checkmark.circle.fill")
                         .font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("splitStatus")
                     Text(record?.current.fields.merchant ?? "Receipt").font(.title2.weight(.semibold))
                 }
@@ -279,6 +287,18 @@ struct ReceiptSplitView: View {
             unassignedItems.isEmpty || $0.kind != .tax
         }
         return Form {
+            if activePerson == nil, let result {
+                Section {
+                    ForEach(plan.participants) { person in
+                        settledPerson(person, amount: result.totals[person.id] ?? 0)
+                            .id(SectionAnchor.amount(person.id))
+                    }
+                    LabeledContent("Receipt total", value: money(result.total))
+                        .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("splitExactTotal")
+                }
+            }
             if let person = plan.participants.first(where: { $0.id == activePerson }) {
                 Section {
                     assignmentHeader(person)
@@ -293,24 +313,14 @@ struct ReceiptSplitView: View {
             } else {
                 peopleSection
             }
-            if activePerson == nil {
+            if activePerson == nil, result == nil {
                 Section {
                     Text(record?.current.fields.merchant ?? "Receipt").font(.headline)
-                    if let total = record?.current.fields.total { LabeledContent("Receipt total") { Text(money(total.minorUnits)).foregroundStyle(Color(uiColor: .label)) } }
+                    if let total = record?.current.fields.total {
+                        LabeledContent("Receipt total", value: money(total.minorUnits))
+                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+                    }
                     splitProgress(error: error, policies: policies, proxy: proxy)
-                }
-            }
-            if activePerson == nil, showsSplitDetails, let result {
-                Section {
-                    ForEach(plan.participants) { person in
-                        LabeledContent(person.name) { Text(money(result.totals[person.id] ?? 0)).foregroundStyle(Color(uiColor: .label)) }.accessibilityIdentifier("splitTotal-\(person.name)")
-                    }
-                    LabeledContent("Exact total") { Text(money(result.total)).foregroundStyle(Color(uiColor: .label)) }.font(.headline).accessibilityElement(children: .combine).accessibilityIdentifier("splitExactTotal")
-                    if effectiveTypeSize.isAccessibilitySize && summary == nil {
-                        saveChoicesButton
-                    }
-                } header: {
-                    Text("Amounts").id(SectionAnchor.amounts)
                 }
             }
             if activePerson == nil, let error = workspace.errorMessage {
@@ -440,8 +450,6 @@ struct ReceiptSplitView: View {
         if let record, !ReceiptCompletion.isComplete(record) {
             Label(workspace.receiptReviewBlocker ?? "Finish this receipt before finalizing a split.",
                   systemImage: "exclamationmark.triangle")
-            Button("Continue review", action: continueReview)
-                .accessibilityIdentifier("splitContinueReview")
         } else if !plan.participants.isEmpty {
             if remaining > 0 {
                 Button {
@@ -451,13 +459,14 @@ struct ReceiptSplitView: View {
                     Label(remaining == 1 ? "1 unassigned item" : "\(remaining) unassigned items", systemImage: "person.crop.circle.badge.questionmark")
                 }.accessibilityIdentifier("splitUnassignedProgress")
             }
-            let pending = record?.current.fields.adjustments.filter { policies[$0.id]?.accepted == false } ?? []
-            if remaining == 0, let adjustment = pending.first {
+            if remaining == 0, pendingTax != nil {
+                Text("Choose how to share the tax to see each person’s amount.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else if remaining == 0, let adjustment = record?.current.fields.adjustments.first(where: { policies[$0.id]?.accepted == false }) {
                 Button {
-                    path.append(adjustment.kind == .tax ? .tax(adjustment.id) : .policy(adjustment.id))
+                    path.append(.policy(adjustment.id))
                 } label: {
-                    Label(adjustment.kind == .tax ? "Choose who pays tax" : "Confirm adjustment",
-                          systemImage: "person.2")
+                    Label("Confirm adjustment", systemImage: "person.2")
                 }.accessibilityIdentifier("splitAdjustmentProgress")
             } else if error == .invalidTargets || error == .unknownTaxScope || error == .zeroBase {
                 Button {
@@ -473,57 +482,45 @@ struct ReceiptSplitView: View {
         }
     }
 
-    @ViewBuilder private func splitActions(prepared: ReceiptSplitPlan, canFinalize: Bool) -> some View {
+    @ViewBuilder private func splitActions(prepared: ReceiptSplitPlan, canConfirm: Bool) -> some View {
         if path.isEmpty && (summary == nil || editingFinalized) {
             if activePerson != nil {
-                if effectiveTypeSize.isAccessibilitySize {
-                    applyItemsButton.modifier(ReceiptActionBarLayout())
-                } else {
-                    ReceiptPairedActions {
-                        Button("Cancel", action: cancelBatch)
-                            .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("splitBatchCancel")
-                    } primary: {
-                        applyItemsButton
-                    }.modifier(ReceiptActionBarLayout())
-                }
-            } else if !plan.participants.isEmpty || !pristine || undoPlan != nil {
-                Group {
-                    if effectiveTypeSize.isAccessibilitySize {
-                        if let tax = pendingTax, unassignedItems.isEmpty {
-                            reviewTaxButton(tax)
-                        } else if canFinalize { finalizeButton(prepared: prepared, enabled: true) }
-                        else { saveChoicesButton.buttonStyle(ReceiptSecondaryStyle()) }
-                    } else {
-                        ReceiptPairedActions {
-                            saveChoicesButton.buttonStyle(ReceiptSecondaryStyle())
-                        } primary: {
-                            if let tax = pendingTax, unassignedItems.isEmpty {
-                                reviewTaxButton(tax)
-                            } else {
-                                finalizeButton(prepared: prepared, enabled: canFinalize)
-                            }
-                        }
-                    }
-                }.modifier(ReceiptActionBarLayout())
+                Button("Apply selection", action: applyBatch)
+                    .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("splitBatchApply")
+                    .modifier(ReceiptActionBarLayout())
+            } else if let record, !ReceiptCompletion.isComplete(record) {
+                Button("Continue review", action: continueReview)
+                    .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("splitContinueReview")
+                    .modifier(ReceiptActionBarLayout())
+            } else if !plan.participants.isEmpty, unassignedItems.isEmpty, let tax = pendingTax {
+                reviewTaxButton(tax).modifier(ReceiptActionBarLayout())
+            } else if canConfirm {
+                Button("Confirm amounts") { workspace.saveSplit(prepared, finalize: true) }
+                    .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("splitFinalize")
+                    .modifier(ReceiptActionBarLayout())
             }
         }
     }
 
-    private var applyItemsButton: some View {
-        Button("Apply items", action: applyBatch)
-            .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("splitBatchApply")
+    private var originalButton: some View {
+        Button("Original", systemImage: "doc.viewfinder") { source = true }
+            .disabled(workspace.image == nil || workspace.saving)
+            .accessibilityIdentifier("splitOriginal")
     }
 
-    private var saveChoicesButton: some View {
-        Button("Save choices") { workspace.saveSplit(plan, finalize: false) }
-            .disabled(workspace.saving || (try? plan.validateStructure()) == nil)
-            .accessibilityIdentifier("splitSave")
-    }
-
-    private func finalizeButton(prepared: ReceiptSplitPlan, enabled: Bool) -> some View {
-        Button("Finalize") { workspace.saveSplit(prepared, finalize: true) }
-            .buttonStyle(ReceiptProminentStyle())
-            .disabled(workspace.saving || !enabled).accessibilityIdentifier("splitFinalize")
+    private var splitOptions: some View {
+        Menu {
+            if showsSplitDetails || !pristine {
+                Button("Save for later", systemImage: "tray.and.arrow.down") { workspace.saveSplit(plan, finalize: false) }
+                    .disabled(workspace.saving || (try? plan.validateStructure()) == nil)
+                    .accessibilityIdentifier("splitSave")
+            }
+            originalButton
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("Split options")
+        .accessibilityIdentifier("splitOptions")
     }
 
     private var items: [ReceiptLine] { record?.current.fields.items ?? [] }

@@ -8,7 +8,9 @@ P26-02 · Adopted the Tactile wallet, paper and lighting. Regular reading uses l
 
 P26-03 · Wallet shows one primary import action. Continue import resumes the current photo. When no import is underway, Review next photo opens the oldest waiting image. The adjacent menu opens the waiting list and the available intake options. The leather pocket shows a separate saved-draft count. Waiting photos can be previewed while an unfinished import is preserved. Saving a receipt still offers a direct route to the next photo. Three targeted Simulator UI checks and eleven inbox and import workflow regressions passed. The unsigned iOS Release build passed.
 
-The next proposed task is to simplify the split flow and its action hierarchy.
+P26-04 · Assignment has one Apply selection action, with Cancel returning to People. Split options holds Original and Save for later. When a tax needs an explicit choice, the tax action takes priority. When allocation is complete, the amounts appear before the Confirm amounts action. Saved splits keep their per-person amounts and Copy and Share actions. Nine targeted Simulator UI checks and 30 split calculation and persistence tests passed across scoped runs. The unsigned iOS Release build passed.
+
+The next proposed task is to improve grouping and discoverability in Settings.
 
 ## Phase 25 · Collect receipts now, read them later
 
