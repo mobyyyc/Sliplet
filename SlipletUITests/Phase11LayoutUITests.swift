@@ -6,16 +6,18 @@ import XCTest
     func testCommonSettingsAppearBeforePrivacyAndAbout() {
         let app = settings(flags: ["--t05-light"])
         let paper = app.buttons["paperAppearanceSetting"]
+        let wallet = app.buttons["walletColorSetting"]
         let feedback = app.switches["hapticFeedbackSetting"]
         let ai = app.buttons["aiRecognitionSettings"]
         let lock = app.switches["appLockSetting"]
         let backups = app.buttons["backupSettings"]
         let info = app.buttons["walletInformationSetting"]
-        for row in [paper, feedback, ai, lock, backups] { XCTAssertTrue(row.isHittable) }
+        for row in [paper, wallet, feedback, ai, lock, backups] { XCTAssertTrue(row.isHittable) }
         XCTAssertTrue(app.staticTexts["Display & feedback"].exists)
         XCTAssertTrue(app.staticTexts["Receipt reading"].exists)
         XCTAssertTrue(app.staticTexts["Privacy & data"].exists)
-        XCTAssertLessThan(paper.frame.midY, feedback.frame.midY)
+        XCTAssertLessThan(paper.frame.midY, wallet.frame.midY)
+        XCTAssertLessThan(wallet.frame.midY, feedback.frame.midY)
         XCTAssertLessThan(feedback.frame.midY, ai.frame.midY)
         XCTAssertLessThan(ai.frame.midY, lock.frame.midY)
         XCTAssertLessThan(lock.frame.midY, backups.frame.midY)
@@ -31,6 +33,21 @@ import XCTest
         reveal(swipeLeft, in: app)
         XCTAssertTrue(accessibleText(of: swipeLeft).contains("Delete"))
         XCTAssertTrue(accessibleText(of: swipeRight).contains("Archive"))
+        app.terminate()
+    }
+
+    func testWalletColorCanBeSelectedAtLargeTextSize() {
+        let app = settings(flags: ["--t05-dark", "--t05-large-text", "--t05-reduce-motion"])
+        let wallet = app.buttons["walletColorSetting"]
+        reveal(wallet, in: app)
+        wallet.tap()
+        let ivory = app.buttons["Ivory"].firstMatch
+        XCTAssertTrue(ivory.waitForExistence(timeout: 10))
+        XCTAssertTrue(ivory.isHittable)
+        ivory.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Ivory", "Ivory"), object: wallet)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
+        capture(app, "Appearance settings with largest text")
         app.terminate()
     }
 

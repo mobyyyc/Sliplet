@@ -220,7 +220,7 @@ struct ReceiptWalletScene: View {
                 size: paperSize(in: geometry),
                 scale: displayScale,
                 appearance: paperAppearance,
-                scheme: paperAppearance == .alwaysWhite ? .light : colorScheme,
+                scheme: paperAppearance.paperScheme(in: colorScheme),
                 increasedContrast: ReceiptAccessibility.contrast(systemContrast) == .increased)
             let artwork = paperArtwork?.style == artworkStyle ? paperArtwork : nil
             let sceneOrigin = geometry.frame(in: .global).origin
@@ -971,12 +971,17 @@ private struct WalletCrown: View {
     var showOverview: () -> Void
     var jumpToLatest: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.receiptWalletColor) private var walletColor
+    @Environment(\.colorScheme) private var scheme
+
+    private var palette: WalletLeatherPalette { walletColor.leatherPalette(in: scheme) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Sliplet").font(.system(.title2, design: .serif, weight: .semibold))
-                        .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
+                        .shadow(color: palette.stampShadow, radius: 0, y: 1)
                         .accessibilityIdentifier("walletHeading")
                     if draftCount > 0 && !typeSize.isAccessibilitySize {
                         ViewThatFits(in: .horizontal) {
@@ -991,17 +996,19 @@ private struct WalletCrown: View {
                 Button("Purchase overview", systemImage: "chart.bar", action: showOverview)
                     .labelStyle(.iconOnly)
                     .buttonStyle(ReceiptSecondaryStyle(circular: true))
+                    .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
                     .accessibilityIdentifier("walletPurchaseOverview")
                 if count > 3 {
                     Button("Jump to newest receipt", systemImage: "arrow.down", action: jumpToLatest)
                         .labelStyle(.iconOnly)
                         .buttonStyle(ReceiptSecondaryStyle(circular: true))
+                    .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
                         .accessibilityIdentifier("latestReceipt")
                 }
             }
             if draftCount > 0 && typeSize.isAccessibilitySize { draftButton }
         }
-        .foregroundStyle(Color(red: 0.99, green: 0.94, blue: 0.85))
+        .foregroundStyle(palette.ink)
         .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 26)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { LeatherWalletSurface() }
@@ -1021,7 +1028,7 @@ private struct WalletCrown: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(.primary.opacity(0.12), in: .capsule)
+                .background(palette.ink.opacity(0.12), in: .capsule)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -1060,25 +1067,75 @@ private struct WalletStitch: Shape {
     }
 }
 
+private struct WalletLeatherPalette {
+    var rim: [Color]
+    var face: [Color]
+    var back: [Color]
+    var welt: Color
+    var thread: Color
+    var ink: Color
+    var stampShadow: Color = .black.opacity(0.35)
+}
+
+private extension ReceiptWalletColor {
+    func controlScheme(in scheme: ColorScheme) -> ColorScheme {
+        switch self {
+        case .brown: scheme
+        case .ivory: .light
+        case .black: .dark
+        }
+    }
+
+    func leatherPalette(in scheme: ColorScheme) -> WalletLeatherPalette {
+        let dark = scheme == .dark
+        switch self {
+        case .brown:
+            return WalletLeatherPalette(
+                rim: dark ? [Color(red: 0.44, green: 0.29, blue: 0.18), Color(red: 0.24, green: 0.14, blue: 0.09)]
+                    : [Color(red: 0.71, green: 0.51, blue: 0.33), Color(red: 0.41, green: 0.26, blue: 0.17)],
+                face: dark ? [Color(red: 0.48, green: 0.296, blue: 0.182), Color(red: 0.26, green: 0.148, blue: 0.092)]
+                    : [Color(red: 0.65, green: 0.419, blue: 0.26), Color(red: 0.42, green: 0.24, blue: 0.145)],
+                back: dark ? [Color(red: 0.32, green: 0.19, blue: 0.12), Color(red: 0.21, green: 0.13, blue: 0.08)]
+                    : [Color(red: 0.58, green: 0.38, blue: 0.24), Color(red: 0.41, green: 0.26, blue: 0.17)],
+                welt: Color(red: 0.18, green: 0.09, blue: 0.05),
+                thread: Color(red: 0.94, green: 0.76, blue: 0.55),
+                ink: Color(red: 0.99, green: 0.94, blue: 0.85))
+        case .ivory:
+            return WalletLeatherPalette(
+                rim: [rgb(0xF4EADB), rgb(0x8F8270)],
+                face: dark ? [rgb(0xE5DCCD), rgb(0xBAAD9B)] : [rgb(0xF7F0E3), rgb(0xD6CBBA)],
+                back: [rgb(0xB6AA99), rgb(0x776959)],
+                welt: rgb(0x9E907D), thread: rgb(0xF7EBDD), ink: rgb(0x2B241C), stampShadow: .white.opacity(0.38))
+        case .black:
+            return WalletLeatherPalette(
+                rim: [rgb(0x535356), rgb(0x171719)],
+                face: dark ? [rgb(0x363638), rgb(0x1C1C1E)] : [rgb(0x414144), rgb(0x202022)],
+                back: [rgb(0x333337), rgb(0x121214)],
+                welt: rgb(0x161618), thread: rgb(0xB4B0AC), ink: rgb(0xF5F2EF))
+        }
+    }
+
+    private func rgb(_ hex: UInt32) -> Color {
+        Color(red: Double((hex >> 16) & 255) / 255,
+              green: Double((hex >> 8) & 255) / 255,
+              blue: Double(hex & 255) / 255)
+    }
+}
+
 private struct LeatherWalletSurface: View {
     @Environment(\.colorScheme) private var scheme
-    private var dark: Bool { scheme == .dark }
-    private var rim: [Color] {
-        dark ? [Color(red: 0.44, green: 0.29, blue: 0.18), Color(red: 0.24, green: 0.14, blue: 0.09)]
-            : [Color(red: 0.71, green: 0.51, blue: 0.33), Color(red: 0.41, green: 0.26, blue: 0.17)]
-    }
-    private var face: [Color] {
-        dark ? [Color(red: 0.48, green: 0.296, blue: 0.182), Color(red: 0.26, green: 0.148, blue: 0.092)]
-            : [Color(red: 0.65, green: 0.419, blue: 0.26), Color(red: 0.42, green: 0.24, blue: 0.145)]
-    }
+    @Environment(\.receiptWalletColor) private var walletColor
+
     var body: some View {
+        let dark = scheme == .dark
+        let palette = walletColor.leatherPalette(in: scheme)
         ZStack {
             // Only the front welt and face belong here. The back is a scene sibling below all papers.
-            WalletPocketFace().fill(LinearGradient(colors: rim, startPoint: .top, endPoint: .bottom))
+            WalletPocketFace().fill(LinearGradient(colors: palette.rim, startPoint: .top, endPoint: .bottom))
                 .overlay { WalletPocketFace().stroke(.white.opacity(0.16), lineWidth: 1) }
-            WalletPocketFace().fill(Color(red: 0.18, green: 0.09, blue: 0.05)).padding(.horizontal, 6).padding(.top, 1).padding(.bottom, 6)
+            WalletPocketFace().fill(palette.welt).padding(.horizontal, 6).padding(.top, 1).padding(.bottom, 6)
             WalletPocketFace()
-                .fill(LinearGradient(colors: face, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(LinearGradient(colors: palette.face, startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay {
                     Canvas { context, size in
                         // Fixed, sparse grain: no image assets, randomness or moving texture.
@@ -1096,7 +1153,7 @@ private struct LeatherWalletSurface: View {
                 .overlay { WalletPocketFace().stroke(.white.opacity(0.14), lineWidth: 0.7).padding(1) }
                 .overlay {
                     WalletStitch().stroke(.black.opacity(0.22), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [2, 5]))
-                    WalletStitch().stroke(Color(red: 0.94, green: 0.76, blue: 0.55).opacity(dark ? 0.56 : 0.75), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 5]))
+                    WalletStitch().stroke(palette.thread.opacity(dark ? 0.56 : 0.75), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 5]))
                         .offset(y: -0.5)
                 }
                 .padding(.horizontal, 4).padding(.bottom, 4)
@@ -1112,9 +1169,11 @@ private struct LeatherWalletSurface: View {
 
 private struct WalletBackPanel: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.receiptWalletColor) private var walletColor
+
     var body: some View {
         RoundedRectangle(cornerRadius: 28)
-            .fill(LinearGradient(colors: scheme == .dark ? [Color(red: 0.32, green: 0.19, blue: 0.12), Color(red: 0.21, green: 0.13, blue: 0.08)] : [Color(red: 0.58, green: 0.38, blue: 0.24), Color(red: 0.41, green: 0.26, blue: 0.17)], startPoint: .top, endPoint: .bottom))
+            .fill(LinearGradient(colors: walletColor.leatherPalette(in: scheme).back, startPoint: .top, endPoint: .bottom))
             .overlay { RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.2), lineWidth: 0.8) }
             .overlay { RoundedRectangle(cornerRadius: 24).stroke(.black.opacity(0.22), lineWidth: 1).padding(4) }
     }
@@ -1123,17 +1182,44 @@ private struct WalletBackPanel: View {
 private struct ReceiptPaperAppearanceKey: EnvironmentKey {
     static let defaultValue: ReceiptPaperAppearance = .matchAppearance
 }
+private struct ReceiptWalletColorKey: EnvironmentKey {
+    static let defaultValue: ReceiptWalletColor = .brown
+}
 extension EnvironmentValues {
+    var receiptWalletColor: ReceiptWalletColor {
+        get { self[ReceiptWalletColorKey.self] }
+        set { self[ReceiptWalletColorKey.self] = newValue }
+    }
+
     var receiptPaperAppearance: ReceiptPaperAppearance {
         get { self[ReceiptPaperAppearanceKey.self] }
         set { self[ReceiptPaperAppearanceKey.self] = newValue }
+    }
+}
+private extension ReceiptPaperAppearance {
+    func paperScheme(in scheme: ColorScheme) -> ColorScheme {
+        switch self {
+        case .matchAppearance: scheme
+        case .alwaysWhite, .warmWhite: .light
+        case .charcoal: .dark
+        }
+    }
+
+    func paperColor(in scheme: ColorScheme) -> Color {
+        switch self {
+        case .alwaysWhite: .white
+        case .warmWhite: Color(red: 0.97, green: 0.925, blue: 0.84)
+        case .charcoal, .matchAppearance:
+            paperScheme(in: scheme) == .dark ? Color(red: 0.175, green: 0.164, blue: 0.15)
+                : Color(red: 0.993, green: 0.976, blue: 0.94)
+        }
     }
 }
 private struct ReceiptPaperStyle: ViewModifier {
     @Environment(\.receiptPaperAppearance) private var appearance
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        content.environment(\.colorScheme, appearance == .alwaysWhite ? .light : scheme)
+        content.environment(\.colorScheme, appearance.paperScheme(in: scheme))
     }
 }
 private struct ReceiptPaperSecondaryInk: ViewModifier {
@@ -1178,15 +1264,9 @@ struct ReceiptPaperBackground: View {
     @Environment(\.colorSchemeContrast) private var systemContrast
     @Environment(\.receiptPaperAppearance) private var appearance
 
-    private var paperColor: Color {
-        if appearance == .alwaysWhite { return .white }
-        return scheme == .dark ? Color(red: 0.175, green: 0.164, blue: 0.15)
-            : Color(red: 0.993, green: 0.976, blue: 0.94)
-    }
-
     var body: some View {
         let highlightEdge = increasedContrast ?? (ReceiptAccessibility.contrast(systemContrast) == .increased)
-        ReceiptPaperEdge().fill(paperColor)
+        ReceiptPaperEdge().fill(appearance.paperColor(in: scheme))
             .overlay { ReceiptPaperEdge().stroke(.primary.opacity(highlightEdge ? 0.6 : 0.12), lineWidth: 0.5) }
             .compositingGroup()
             .shadow(color: .black.opacity(scheme == .dark ? 0.60 : 0.25), radius: walletPreview ? 14 : 12, y: 6)
@@ -1400,6 +1480,13 @@ struct ReceiptWalletSettingsView: View {
                     })) {
                         ForEach(ReceiptPaperAppearance.allCases) { Text($0.title).tag($0) }
                     }.accessibilityIdentifier("paperAppearanceSetting")
+                    Picker("Wallet color", selection: Binding(get: { workspace.walletSettings.walletColor }, set: { color in
+                        var settings = workspace.walletSettings
+                        settings.walletColor = color
+                        workspace.setWalletSettings(settings)
+                    })) {
+                        ForEach(ReceiptWalletColor.allCases) { Text($0.title).tag($0) }
+                    }.accessibilityIdentifier("walletColorSetting")
                     Toggle("Haptic feedback", isOn: $hapticFeedbackEnabled)
                         .tint(.green)
                         .accessibilityIdentifier("hapticFeedbackSetting")
@@ -1459,6 +1546,7 @@ extension View {
 
 private struct EmptyWalletArtwork: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.receiptWalletColor) private var walletColor
     var body: some View {
         ZStack(alignment: .bottom) {
             RoundedRectangle(cornerRadius: 16)
@@ -1482,7 +1570,9 @@ private struct EmptyWalletArtwork: View {
                 .frame(width: 218, height: 87)
                 .overlay {
                     Image(systemName: "wallet.bifold").font(.system(size: 23, weight: .light))
-                        .foregroundStyle(Color(red: 0.96, green: 0.87, blue: 0.75))
+                        .foregroundStyle(walletColor == .brown
+                            ? Color(red: 0.96, green: 0.87, blue: 0.75)
+                            : walletColor.leatherPalette(in: scheme).ink)
                 }
         }.accessibilityHidden(true)
     }

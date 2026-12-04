@@ -56,7 +56,8 @@ import CryptoKit
         let saved = try await record(source, finalized: true)
         _ = try await source.organize(id: saved.id, expectedRevision: saved.current.id, action: .archive)
         let expected = try await source.organize(id: saved.id, expectedRevision: saved.current.id, action: .star)
-        let settings = ReceiptWalletSettings(leftSwipe: .delete, rightSwipe: .none, paperAppearance: .alwaysWhite)
+        let settings = ReceiptWalletSettings(leftSwipe: .delete, rightSwipe: .none,
+                                             paperAppearance: .charcoal, walletColor: .black)
         try await source.saveWalletSettings(settings)
         let url = try await backup(source), prepared = try await prepare(url)
         let independent = FileManager.default.temporaryDirectory.appendingPathComponent("P205-independent-fictional.slipletbackup")

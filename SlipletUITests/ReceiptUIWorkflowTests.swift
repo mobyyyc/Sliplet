@@ -583,6 +583,75 @@ import Vision
         XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 5))
         app.terminate()
     }
+    func testWalletAndPaperColorPresetsAreIndependentAndFollowTheSavedChoice() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "one", "--t05-dark", "--t05-reduce-motion"]
+        app.launch()
+        let paper = app.buttons["receipt-0"]
+        let heading = app.staticTexts["walletHeading"]
+        XCTAssertTrue(paper.waitForExistence(timeout: 40))
+        func paperColor() throws -> Double {
+            try paperBrightness(app, at: CGPoint(x: paper.frame.midX, y: paper.frame.minY + 17))
+        }
+        func leatherColor() throws -> Double {
+            try paperBrightness(app, at: CGPoint(x: heading.frame.maxX + 20, y: heading.frame.midY))
+        }
+        func select(_ picker: String, _ title: String) {
+            let control = app.buttons[picker]
+            XCTAssertTrue(control.waitForExistence(timeout: 10))
+            control.tap()
+            let option = app.buttons[title].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", title, title), object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
+        }
+        let brownBrightness = try leatherColor()
+        app.buttons["walletSettings"].tap()
+        select("paperAppearanceSetting", "Warm white")
+        select("walletColorSetting", "Ivory")
+        capture(app, "Appearance presets")
+        app.buttons["Done"].tap()
+        let warmBrightness = try paperColor()
+        XCTAssertGreaterThan(warmBrightness, 210)
+        XCTAssertLessThan(warmBrightness, 245)
+        XCTAssertGreaterThan(try leatherColor(), 165)
+        capture(app, "Ivory wallet and warm paper")
+
+        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        let merchant = app.staticTexts["receiptPaperMerchant"]
+        XCTAssertTrue(merchant.waitForExistence(timeout: 10))
+        let point = CGPoint(x: merchant.frame.midX, y: merchant.frame.minY - 12)
+        XCTAssertEqual(try paperBrightness(app, at: point), warmBrightness, accuracy: 5)
+        app.buttons["back"].tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: 10))
+
+        app.buttons["walletSettings"].tap()
+        select("walletColorSetting", "Black")
+        app.buttons["Done"].tap()
+        let blackBrightness = try leatherColor()
+        XCTAssertLessThan(blackBrightness, brownBrightness - 15)
+        XCTAssertEqual(try paperColor(), warmBrightness, accuracy: 5)
+        capture(app, "Black wallet and warm paper")
+
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light", "--t05-reduce-motion"]
+        app.launch()
+        XCTAssertTrue(paper.waitForExistence(timeout: 30))
+        XCTAssertEqual(try paperColor(), warmBrightness, accuracy: 5)
+        XCTAssertLessThan(try leatherColor(), 70)
+        app.buttons["walletSettings"].tap()
+        let wallet = app.buttons["walletColorSetting"]
+        XCTAssertTrue(wallet.waitForExistence(timeout: 10))
+        XCTAssertTrue(wallet.label.contains("Black") || (wallet.value as? String)?.contains("Black") == true)
+        select("paperAppearanceSetting", "Charcoal")
+        app.buttons["Done"].tap()
+        XCTAssertLessThan(try paperColor(), 90, "Fixed charcoal applies in Light Mode")
+        XCTAssertLessThan(try leatherColor(), 70)
+        capture(app, "Black wallet and charcoal paper in Light Mode")
+        app.terminate()
+    }
+
     func testReceiptAppearanceChangesPaperOnlyAndPersistsAcrossRelaunch() throws {
         let app = XCUIApplication(); app.launchArguments = ["--t05-synthetic-preview", "one"]; app.launch()
         let paper = app.buttons["receipt-0"]

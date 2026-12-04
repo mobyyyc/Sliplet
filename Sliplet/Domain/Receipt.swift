@@ -435,27 +435,52 @@ enum ReceiptWalletAction: String, Codable, CaseIterable, Sendable, Identifiable 
 }
 
 enum ReceiptPaperAppearance: String, Codable, CaseIterable, Sendable, Identifiable {
-    case matchAppearance, alwaysWhite
+    case matchAppearance, alwaysWhite, warmWhite, charcoal
+
     var id: String { rawValue }
-    var title: String { self == .alwaysWhite ? "Always white" : "Match appearance" }
+    var title: String {
+        switch self {
+        case .matchAppearance: "Match appearance"
+        case .alwaysWhite: "Always white"
+        case .warmWhite: "Warm white"
+        case .charcoal: "Charcoal"
+        }
+    }
+}
+
+enum ReceiptWalletColor: String, Codable, CaseIterable, Sendable, Identifiable {
+    case brown, ivory, black
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .brown: "Brown"
+        case .ivory: "Ivory"
+        case .black: "Black"
+        }
+    }
 }
 
 struct ReceiptWalletSettings: Codable, Equatable, Sendable {
     var leftSwipe: ReceiptWalletAction
     var rightSwipe: ReceiptWalletAction
     var paperAppearance: ReceiptPaperAppearance
+    var walletColor: ReceiptWalletColor
 
     init(leftSwipe: ReceiptWalletAction = .archive, rightSwipe: ReceiptWalletAction = .star,
-         paperAppearance: ReceiptPaperAppearance = .matchAppearance) {
-        self.leftSwipe = leftSwipe; self.rightSwipe = rightSwipe; self.paperAppearance = paperAppearance
+         paperAppearance: ReceiptPaperAppearance = .matchAppearance, walletColor: ReceiptWalletColor = .brown) {
+        self.leftSwipe = leftSwipe
+        self.rightSwipe = rightSwipe
+        self.paperAppearance = paperAppearance
+        self.walletColor = walletColor
     }
 
-    private enum CodingKeys: String, CodingKey { case leftSwipe, rightSwipe, paperAppearance }
+    private enum CodingKeys: String, CodingKey { case leftSwipe, rightSwipe, paperAppearance, walletColor }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         leftSwipe = try values.decode(ReceiptWalletAction.self, forKey: .leftSwipe)
         rightSwipe = try values.decode(ReceiptWalletAction.self, forKey: .rightSwipe)
-        // Existing encrypted preferences predate receipt appearance.
         paperAppearance = try values.decodeIfPresent(ReceiptPaperAppearance.self, forKey: .paperAppearance) ?? .matchAppearance
+        walletColor = try values.decodeIfPresent(ReceiptWalletColor.self, forKey: .walletColor) ?? .brown
     }
 }

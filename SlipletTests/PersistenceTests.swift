@@ -63,7 +63,8 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(archived.revisions, record.revisions); XCTAssertEqual(archived.updatedAt, record.updatedAt)
         let edited = try await store.revise(id: record.id, expectedRevision: record.current.id, fields: record.current.fields, now: time.addingTimeInterval(1))
         XCTAssertTrue(edited.isArchived); XCTAssertTrue(edited.isStarred)
-        let settings = ReceiptWalletSettings(leftSwipe: .delete, rightSwipe: .none, paperAppearance: .alwaysWhite)
+        let settings = ReceiptWalletSettings(leftSwipe: .delete, rightSwipe: .none,
+                                             paperAppearance: .warmWhite, walletColor: .ivory)
         try await store.saveWalletSettings(settings)
         try await store.close()
         let reopened = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
@@ -76,7 +77,8 @@ final class PersistenceTests: XCTestCase {
         XCTAssertFalse(unarchived.isArchived); XCTAssertTrue(unarchived.isStarred)
         let dbBytes = try Data(contentsOf: url.appendingPathComponent("receipts.sqlite"))
         XCTAssertNil(dbBytes.range(of: Data("leftSwipe".utf8)))
-        XCTAssertNil(dbBytes.range(of: Data("alwaysWhite".utf8)))
+        XCTAssertNil(dbBytes.range(of: Data("warmWhite".utf8)))
+        XCTAssertNil(dbBytes.range(of: Data("walletColor".utf8)))
         XCTAssertNil(dbBytes.range(of: Data("starred".utf8)))
         try await reopened.close()
     }
@@ -85,9 +87,15 @@ final class PersistenceTests: XCTestCase {
         let legacy = Data(#"{"leftSwipe":"delete","rightSwipe":"none"}"#.utf8)
         let decoded = try JSONDecoder().decode(ReceiptWalletSettings.self, from: legacy)
         XCTAssertEqual(decoded, ReceiptWalletSettings(leftSwipe: .delete, rightSwipe: .none))
+        let legacyWhite = Data(#"{"leftSwipe":"archive","rightSwipe":"star","paperAppearance":"alwaysWhite"}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(ReceiptWalletSettings.self, from: legacyWhite),
+                       ReceiptWalletSettings(paperAppearance: .alwaysWhite))
         for appearance in ReceiptPaperAppearance.allCases {
-            let preferences = ReceiptWalletSettings(leftSwipe: .none, rightSwipe: .archive, paperAppearance: appearance)
-            XCTAssertEqual(try JSONDecoder().decode(ReceiptWalletSettings.self, from: JSONEncoder().encode(preferences)), preferences)
+            for walletColor in ReceiptWalletColor.allCases {
+                let preferences = ReceiptWalletSettings(leftSwipe: .none, rightSwipe: .archive,
+                                                        paperAppearance: appearance, walletColor: walletColor)
+                XCTAssertEqual(try JSONDecoder().decode(ReceiptWalletSettings.self, from: JSONEncoder().encode(preferences)), preferences)
+            }
         }
         // Unknown values indicate corruption or a future format, rather than silently replacing a choice.
         XCTAssertThrowsError(try JSONDecoder().decode(ReceiptWalletSettings.self,

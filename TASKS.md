@@ -1,5 +1,11 @@
 # Task registry
 
+## Phase 27 · Receipt and wallet appearance
+
+P27-01 · Native light and dark prototypes for completed split and purchase history passed six targeted Simulator checks. The owner chose the original split appearance.
+
+P27-02 · Display & feedback offers independent receipt paper and wallet color presets. Paper offers Match appearance, Always white, Warm white, and Charcoal. The wallet offers Brown, Ivory, and Black. Existing paper choices decode with the original brown wallet. Four Simulator UI checks covered appearance, restart persistence, Settings order, and maximum text size. Three storage and backup checks and the unsigned iOS Release build passed.
+
 ## Phase 26 · Wallet and reader refinements
 
 P26-01 · Two native prototypes were evaluated on an isolated iPhone 15 Pro Simulator with fictional receipts. The owner selected Tactile.

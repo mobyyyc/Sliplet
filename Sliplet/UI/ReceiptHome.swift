@@ -391,6 +391,7 @@ struct ReceiptHome: View {
         }
         .tint(.primary)
         .environment(\.receiptPaperAppearance, workspace.walletSettings.paperAppearance)
+        .environment(\.receiptWalletColor, workspace.walletSettings.walletColor)
     }
 
     private func screen(isSearchRoute: Bool) -> some View {
