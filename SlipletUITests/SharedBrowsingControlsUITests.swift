@@ -340,7 +340,7 @@ import XCTest
         app.buttons["walletSettings"].tap()
         XCTAssertFalse(app.buttons["receiptDisplayMode"].exists)
         XCTAssertTrue(app.buttons["paperAppearanceSetting"].isHittable)
-        XCTAssertTrue(app.staticTexts["Display"].exists)
+        XCTAssertTrue(app.staticTexts["Display & feedback"].exists)
         for _ in 0..<6 {
             if app.buttons["walletInformationSetting"].isHittable { break }
             app.swipeUp()

@@ -1392,30 +1392,37 @@ struct ReceiptWalletSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Display") {
+                Section("Display & feedback") {
                     Picker("Receipt paper", selection: Binding(get: { workspace.walletSettings.paperAppearance }, set: { appearance in
-                        var settings = workspace.walletSettings; settings.paperAppearance = appearance
+                        var settings = workspace.walletSettings
+                        settings.paperAppearance = appearance
                         workspace.setWalletSettings(settings)
                     })) {
                         ForEach(ReceiptPaperAppearance.allCases) { Text($0.title).tag($0) }
                     }.accessibilityIdentifier("paperAppearanceSetting")
+                    Toggle("Haptic feedback", isOn: $hapticFeedbackEnabled)
+                        .tint(.green)
+                        .accessibilityIdentifier("hapticFeedbackSetting")
                 }
-                Section("Recognition") {
+                Section("Receipt reading") {
                     NavigationLink {
                         ReceiptAISettingsView(connection: workspace.aiConnection, privacyCovered: workspace.privacyCovered)
                     } label: {
                         LabeledContent("AI recognition", value: workspace.aiConnection.settingsSummary)
+                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
                     }.accessibilityIdentifier("aiRecognitionSettings")
                 }
-                Section("Feedback") {
-                    Toggle("Haptic feedback", isOn: $hapticFeedbackEnabled)
-                        .accessibilityIdentifier("hapticFeedbackSetting")
-                }
-                ReceiptAppLockSettings()
-                ReceiptBackupSettingsSection(workspace: workspace, mode: $backupMode)
-                Section("Receipt actions") {
-                    LabeledContent("Swipe left", value: "Delete")
-                    LabeledContent("Swipe right", value: "Archive")
+                Section {
+                    ReceiptAppLockControls()
+                    NavigationLink {
+                        ReceiptBackupSettingsView(mode: $backupMode)
+                    } label: {
+                        Label("Encrypted backups", systemImage: "lock.doc")
+                    }.accessibilityIdentifier("backupSettings")
+                } header: {
+                    Text("Privacy & data")
+                } footer: {
+                    Text("Your iPhone passcode is available as a fallback for Face ID.")
                 }
                 Section("About") {
                     Button("Wallet information", systemImage: "info.circle") { information = true }

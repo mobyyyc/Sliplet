@@ -134,10 +134,11 @@ struct ReceiptLockScreen: View {
     }
 }
 
-struct ReceiptAppLockSettings: View {
+struct ReceiptAppLockControls: View {
     @Environment(ReceiptAppLock.self) private var lock
+
     var body: some View {
-        Section {
+        Group {
             Toggle("Require Face ID", isOn: Binding(get: { lock.enabled }, set: { value in
                 Task { await lock.setEnabled(value) }
             })).tint(.green).accessibilityIdentifier("appLockSetting")
@@ -148,8 +149,7 @@ struct ReceiptAppLockSettings: View {
                     .accessibilityIdentifier("appLockDelay")
             }
             if let message = lock.message { Text(message).font(.footnote) }
-        } header: { Text("Privacy") } footer: {
-            Text("Authenticate when opening Sliplet. On return, use the delay you choose. Your iPhone passcode is available as a fallback.")
-        }.disabled(lock.busy)
+        }
+        .disabled(lock.busy)
     }
 }

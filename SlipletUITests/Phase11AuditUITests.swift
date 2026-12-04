@@ -97,6 +97,9 @@ import XCTest
         app.launch()
         XCTAssertTrue(app.buttons["walletSettings"].waitForExistence(timeout: 30))
         app.buttons["walletSettings"].tap()
+        let backups = app.buttons["backupSettings"]
+        reveal(backups, in: app); backups.tap()
+        XCTAssertTrue(app.navigationBars["Encrypted backups"].waitForExistence(timeout: 10))
         reveal(app.buttons["exportBackup"], in: app); app.buttons["exportBackup"].tap()
         XCTAssertTrue(app.secureTextFields["backupPassword"].waitForExistence(timeout: 10))
         capture(app, "P11-backup-export")

@@ -3,18 +3,22 @@ import UniformTypeIdentifiers
 import UIKit
 
 enum ReceiptBackupMode: String, Identifiable { case export, restore; var id: String { rawValue } }
-struct ReceiptBackupSettingsSection: View {
-    @Bindable var workspace: ReceiptWorkspace
+struct ReceiptBackupSettingsView: View {
     @Binding var mode: ReceiptBackupMode?
+
     var body: some View {
-        Section {
-            Button("Export encrypted backup", systemImage: "square.and.arrow.up") { mode = .export }
-                .accessibilityIdentifier("exportBackup")
-            Button("Restore from backup", systemImage: "square.and.arrow.down") { mode = .restore }
-                .accessibilityIdentifier("restoreBackup")
-        } header: { Text("Backup") } footer: {
-            Text("Receipts stay on this device until you choose to export. Deleting Sliplet or losing this device can lose your receipts without a backup.")
+        Form {
+            Section {
+                Button("Export backup", systemImage: "square.and.arrow.up") { mode = .export }
+                    .accessibilityIdentifier("exportBackup")
+                Button("Restore from backup", systemImage: "square.and.arrow.down") { mode = .restore }
+                    .accessibilityIdentifier("restoreBackup")
+            } footer: {
+                Text("Save a password-encrypted copy in Files. Keep a backup before deleting Sliplet or changing devices.")
+            }
         }
+        .navigationTitle("Encrypted backups")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 struct ReceiptBackupView: View {

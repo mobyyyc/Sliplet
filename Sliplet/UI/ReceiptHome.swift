@@ -1154,15 +1154,24 @@ struct WalletInformationView: View {
                 Section("Storage") {
                     Text("Receipts stay on this device. Export a password-encrypted backup in Settings so you can restore them later. Automatic backup is excluded.")
                 }
+                Section("Receipt gestures") {
+                    LabeledContent("Swipe left", value: "Delete")
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("walletSwipeLeftInfo")
+                    LabeledContent("Swipe right", value: "Archive")
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("walletSwipeRightInfo")
+                }
                 Section("Unfinished work") {
-                    Text("Use Continue import for a photo you haven’t saved yet. Find saved drafts under Needs review. Save edits to existing receipts before leaving the app.")
+                    Text("Use Continue import for an unfinished photo. Tap the draft count on the wallet pocket to reopen saved drafts.")
                 }
                 #if DEBUG
                 if !SyntheticNativePreview.enabled {
                     Section("Development") { NavigationLink("Synthetic diagnostics") { DiagnosticsView() } }
                 }
                 #endif
-            }.navigationTitle("Your local wallet").navigationBarTitleDisplayMode(.inline)
+            }.labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+                .navigationTitle("Your local wallet").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }

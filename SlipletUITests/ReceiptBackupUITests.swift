@@ -9,8 +9,26 @@ import XCTest
         if light { app.launchArguments.append("--t05-light") }
         if large { app.launchArguments.append("--t05-large-text") }
         app.launch()
-        XCTAssertTrue(app.buttons["walletSettings"].waitForExistence(timeout: 30)); app.buttons["walletSettings"].tap()
-        XCTAssertTrue(app.buttons["exportBackup"].waitForExistence(timeout: 10)); return app
+        openBackupSettings(app)
+        return app
+    }
+    private func openBackupSettings(_ app: XCUIApplication) {
+        let settings = app.buttons["walletSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30)); settings.tap()
+        let backups = app.buttons["backupSettings"]
+        XCTAssertTrue(backups.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !backups.isHittable { app.swipeUp() }
+        XCTAssertTrue(backups.isHittable); backups.tap()
+        XCTAssertTrue(app.navigationBars["Encrypted backups"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["exportBackup"].waitForExistence(timeout: 10))
+    }
+    private func closeSettings(_ app: XCUIApplication) {
+        let backups = app.navigationBars["Encrypted backups"]
+        XCTAssertTrue(backups.waitForExistence(timeout: 10))
+        backups.buttons.firstMatch.tap()
+        let settings = app.navigationBars["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.buttons["Done"].tap()
     }
     private func type(_ field: XCUIElement, _ value: String) { XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText(value) }
     private func capture(_ app: XCUIApplication, _ name: String) {
@@ -41,7 +59,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["backupMessage"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["backupMessage"].label.contains("cancelled"))
         let close = app.buttons["closeBackup"]; XCTAssertTrue(close.isEnabled); close.tap()
-        app.buttons["Done"].tap()
+        closeSettings(app)
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
         app.terminate()
     }
@@ -58,7 +76,7 @@ import XCTest
         capture(app, "fictional-explicit-restore-files-picker")
         cancel.tap()
         XCTAssertTrue(app.buttons["closeBackup"].waitForExistence(timeout: 5)); app.buttons["closeBackup"].tap()
-        app.buttons["Done"].tap()
+        closeSettings(app)
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
         app.terminate()
     }
@@ -76,7 +94,7 @@ import XCTest
         XCTAssertTrue(message.waitForExistence(timeout: 20))
         XCTAssertTrue(message.label.contains("Restored 1 receipt")); XCTAssertTrue(message.label.contains("Kept 1"))
         let close = app.buttons["closeBackup"]; XCTAssertTrue(close.isEnabled); capture(app, "fictional-merge-complete")
-        close.tap(); app.buttons["Done"].tap()
+        close.tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
         app.terminate()
         app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light", "--t05-reduce-motion"]
@@ -89,7 +107,7 @@ import XCTest
         let fixture = app.buttons["useFictionalBackup"]
         XCTAssertTrue(fixture.waitForExistence(timeout: 10)); fixture.tap()
         XCTAssertTrue(app.buttons["confirmBackupRestore"].waitForExistence(timeout: 30))
-        app.buttons["closeBackup"].tap(); app.buttons["Done"].tap()
+        app.buttons["closeBackup"].tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
         XCTAssertFalse(app.buttons["receipt-3"].exists); app.terminate()
     }
@@ -131,7 +149,7 @@ import XCTest
         let add = app.buttons["confirmBackupRestore"]
         XCTAssertTrue(add.exists); XCTAssertFalse(add.isEnabled); XCTAssertTrue(add.label.contains("0"))
         capture(app, "fictional-files-roundtrip-duplicate-preview")
-        app.buttons["closeBackup"].tap(); app.buttons["Done"].tap()
+        app.buttons["closeBackup"].tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
         app.terminate()
     }
@@ -147,7 +165,7 @@ import XCTest
         XCTAssertTrue(app.secureTextFields["backupPasswordConfirmation"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["confirmBackupRestore"].exists)
         XCTAssertFalse(app.buttons["chooseBackupDestination"].isEnabled)
-        app.buttons["closeBackup"].tap(); app.buttons["Done"].tap()
+        app.buttons["closeBackup"].tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].isEnabled); app.terminate()
     }
     func testBackgroundWhileFilesPickerOpenRevokesOldSessionAndClearsPassword() {
@@ -158,10 +176,10 @@ import XCTest
         XCUIDevice.shared.press(.home); app.activate()
         XCTAssertTrue(app.buttons["walletSettings"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["confirmBackupRestore"].exists)
-        app.buttons["walletSettings"].tap(); app.buttons["restoreBackup"].tap()
+        openBackupSettings(app); app.buttons["restoreBackup"].tap()
         XCTAssertTrue(app.buttons["chooseBackupFile"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["chooseBackupFile"].isEnabled)
-        app.buttons["closeBackup"].tap(); app.buttons["Done"].tap()
+        app.buttons["closeBackup"].tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].isEnabled); app.terminate()
     }
     func testBackgroundDiscardsPasswordAndReturnsToUsableWallet() {
@@ -170,12 +188,12 @@ import XCTest
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.buttons["walletSettings"].waitForExistence(timeout: 20))
-        app.buttons["walletSettings"].tap(); app.buttons["exportBackup"].tap()
+        openBackupSettings(app); app.buttons["exportBackup"].tap()
         let field = app.secureTextFields["backupPassword"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["chooseBackupDestination"].isEnabled)
         capture(app, "fictional-backup-after-background-password-cleared")
-        app.buttons["closeBackup"].tap(); app.buttons["Done"].tap()
+        app.buttons["closeBackup"].tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].isEnabled); app.terminate()
     }
 }

@@ -10,7 +10,9 @@ P26-03 · Wallet shows one primary import action. Continue import resumes the cu
 
 P26-04 · Assignment has one Apply selection action, with Cancel returning to People. Split options holds Original and Save for later. When a tax needs an explicit choice, the tax action takes priority. When allocation is complete, the amounts appear before the Confirm amounts action. Saved splits keep their per-person amounts and Copy and Share actions. Nine targeted Simulator UI checks and 30 split calculation and persistence tests passed across scoped runs. The unsigned iOS Release build passed.
 
-The next proposed task is to improve grouping and discoverability in Settings.
+P26-05 · Settings puts receipt paper and haptics first, with AI connection status in Receipt reading. Privacy & data groups Face ID and a single Encrypted backups entry for export and restore. Wallet information holds the swipe gestures and draft instructions. Ten targeted Simulator UI checks passed across scoped runs, including the largest accessibility text size, and the unsigned iOS Release build passed.
+
+The next proposed task is P26-06, a combined Simulator walkthrough of Wallet, Search, import, Split, and Settings, with special attention to moving between those screens.
 
 ## Phase 25 · Collect receipts now, read them later
 
