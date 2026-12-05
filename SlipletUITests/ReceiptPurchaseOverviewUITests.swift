@@ -108,6 +108,41 @@ import XCTest
         XCTAssertFalse(app.buttons["purchaseOverviewTotal-CAD"].exists)
     }
 
+    func testLongMerchantKeepsAmountBesideItsName() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--t05-dark", "--overview-long-merchant"]
+        app.launch()
+        let entry = app.buttons["walletPurchaseOverview"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        entry.tap()
+
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "purchaseOverviewMerchant-CAD-"))
+        let shop = rows["purchaseOverviewMerchant-CAD-Shop"]
+        let longName = "Fictional Northline Musical Instruments and Recording Equipment Cooperative"
+        let merchant = rows["purchaseOverviewMerchant-CAD-" + longName]
+        XCTAssertTrue(app.buttons["purchaseOverviewTotal-CAD"].waitForExistence(timeout: 10))
+        func reveal(_ row: XCUIElement) {
+            for _ in 0..<8 {
+                if row.isHittable && row.frame.maxY < app.frame.maxY - 12 { return }
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(row.isHittable)
+        }
+        reveal(shop)
+        let shortHeight = shop.frame.height
+        reveal(merchant)
+        XCTAssertTrue(merchant.label.contains(longName))
+        XCTAssertTrue(merchant.label.contains("12.34"))
+        XCTAssertLessThan(merchant.frame.height, shortHeight * 1.9,
+                          "The long name can gain a line while the amount stays in its own column")
+        capture(app, "Merchant amounts aligned")
+
+        merchant.tap()
+        XCTAssertTrue(receiptRows(app).firstMatch.waitForExistence(timeout: 10))
+    }
+
     private func receiptRows(_ app: XCUIApplication) -> XCUIElementQuery {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "purchaseOverviewReceipt-"))
     }

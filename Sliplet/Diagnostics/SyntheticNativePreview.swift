@@ -58,7 +58,18 @@ import CryptoKit
             }
             return (bytes, d)
         }
-        let merchant = mode == "purchase-history" ? "FICTIONAL HISTORY STORE" : ["SYNTHETIC CORNER", "SYNTHETIC MARKET", "SYNTHETIC STORE"][index % 3]
+        let merchant: String
+        if ProcessInfo.processInfo.arguments.contains("--overview-long-merchant") {
+            merchant = [
+                "Fictional Northline Musical Instruments and Recording Equipment Cooperative",
+                "Shop",
+                "Café"
+            ][index % 3]
+        } else if mode == "purchase-history" {
+            merchant = "FICTIONAL HISTORY STORE"
+        } else {
+            merchant = ["SYNTHETIC CORNER", "SYNTHETIC MARKET", "SYNTHETIC STORE"][index % 3]
+        }
         let date: String
         if ProcessInfo.processInfo.arguments.contains("--p1405-undated") {
             date = ""

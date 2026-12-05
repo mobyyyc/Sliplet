@@ -123,16 +123,12 @@ struct ReceiptPurchaseOverviewView: View {
                         ForEach(currency.merchantsBySpending, id: \.self) { name in
                             if let merchant = currency.merchants[name] {
                                 NavigationLink(value: ReceiptOverviewNavigation.Destination.merchant(code, name)) {
-                                    ViewThatFits(in: .horizontal) {
-                                        HStack(alignment: .firstTextBaseline) {
-                                            Text(name).lineLimit(1).fixedSize()
-                                            Spacer(minLength: 12)
-                                            Text(merchant.amount(currency: code)).monospacedDigit().fixedSize()
-                                        }
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(name)
-                                            Text(merchant.amount(currency: code)).monospacedDigit()
-                                        }
+                                    MerchantAmountLayout {
+                                        Text(name).lineLimit(2)
+                                        Text(merchant.amount(currency: code))
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.45)
                                     }
                                     .accessibilityElement(children: .combine)
                                 }
@@ -303,5 +299,41 @@ struct ReceiptPurchaseOverviewView: View {
 
     private func receiptCount(_ count: Int) -> String {
         count == 1 ? "1 receipt" : "\(count) receipts"
+    }
+}
+
+/// Keeps the full amount on one line while leaving room to identify the merchant at large text sizes.
+private struct MerchantAmountLayout: Layout {
+    private let spacing: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+            ?? subviews.reduce(spacing) { $0 + $1.sizeThatFits(.unspecified).width }
+        let row = measured(in: width, subviews: subviews)
+        return CGSize(width: width, height: row.baseline + row.depth)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let row = measured(in: bounds.width, subviews: subviews)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + row.baseline - row.nameBaseline),
+                          anchor: .topLeading, proposal: row.name)
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.minY + row.baseline - row.amountBaseline),
+                          anchor: .topTrailing, proposal: row.amount)
+    }
+
+    private func measured(in width: CGFloat, subviews: Subviews) -> (
+        name: ProposedViewSize, amount: ProposedViewSize, nameBaseline: CGFloat, amountBaseline: CGFloat,
+        baseline: CGFloat, depth: CGFloat
+    ) {
+        let available = max(0, width - spacing)
+        let amountWidth = min(subviews[1].sizeThatFits(.unspecified).width, available * 0.52)
+        let name = ProposedViewSize(width: available - amountWidth, height: nil)
+        let amount = ProposedViewSize(width: amountWidth, height: nil)
+        let nameSize = subviews[0].dimensions(in: name)
+        let amountSize = subviews[1].dimensions(in: amount)
+        let nameBaseline = nameSize[VerticalAlignment.firstTextBaseline]
+        let amountBaseline = amountSize[VerticalAlignment.firstTextBaseline]
+        return (name, amount, nameBaseline, amountBaseline, max(nameBaseline, amountBaseline),
+                max(nameSize.height - nameBaseline, amountSize.height - amountBaseline))
     }
 }
