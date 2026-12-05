@@ -217,11 +217,15 @@ import Vision
             reveal(match, app: app); XCTAssertTrue(match.waitForExistence(timeout: 10)); XCTAssertTrue(match.label.contains(label), match.label)
             if query == "milk" {
                 XCTAssertTrue(match.label.hasPrefix("FICTIONAL CORNER MART"))
+                XCTAssertTrue(match.label.contains("Item total"))
                 XCTAssertTrue(match.label.contains("CAD"))
                 XCTAssertTrue(match.label.contains("1.23"))
                 XCTAssertFalse(match.label.contains("3.23"))
                 XCTAssertFalse(receipts(app).firstMatch.exists)
                 capture(app, "item-merchant-and-price")
+            }
+            if query == "old 123456" {
+                XCTAssertTrue(match.label.contains("Original code OLD-123456"), match.label)
             }
             if query == "removed apples" || query == "fennel" {
                 XCTAssertFalse(match.label.contains("CAD")); capture(app, query == "fennel" ? "unparsed-source-result" : "removed-original-result")
@@ -239,6 +243,13 @@ import Vision
                 returnToResults(app)
             }
         }
+        search("corner mart", app: app)
+        let merchant = receipts(app).firstMatch
+        reveal(merchant, app: app)
+        XCTAssertTrue(merchant.label.contains("Receipt total"), merchant.label)
+        XCTAssertTrue(merchant.label.contains("3.23"), merchant.label)
+        XCTAssertFalse(matches(app).firstMatch.exists)
+        capture(app, "merchant-receipt-total")
         app.terminate(); app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light"]; app.launch()
         XCTAssertTrue(app.buttons["receiptSearch"].waitForExistence(timeout: 30)); app.buttons["receiptSearch"].tap()
         search("milk", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "3 receipts"); app.terminate()
@@ -333,6 +344,9 @@ import Vision
         search("苹果", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "500 receipts"); capture(app, "500-unicode-results")
         app.buttons["searchFilters"].tap()
         let store = app.buttons["searchMerchantFilter"]; reveal(store, app: app); store.tap(); app.buttons["FICTIONAL GROVE"].tap()
+        let date = app.buttons["filterDateMode"]
+        reveal(date, app: app); date.tap()
+        app.buttons["Month"].tap()
         let month = app.buttons["searchMonthFilter"]; reveal(month, app: app); month.tap(); app.buttons["September 2026"].tap()
         app.buttons["applySearchFilters"].tap()
         XCTAssertEqual(app.staticTexts["searchResultCount"].label, "167 receipts"); capture(app, "500-filtered-results")
@@ -342,10 +356,14 @@ import Vision
         app.terminate()
     }
     func testLargeTextReducedMotionDarkSearchAndStructuralAccessibility() throws {
-        let app = launch(flags: ["--t05-large-text", "--t05-reduce-motion", "--t05-opaque", "--t05-contrast"])
+        let app = launch(flags: ["--t05-large-text", "--t05-reduce-motion", "--t05-opaque", "--t05-contrast", "--search-long-merchant"])
         search("creme", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "3 receipts")
         let match = matches(app).firstMatch; reveal(match, app: app); capture(app, "large-dark-search")
-        XCTAssertGreaterThanOrEqual(match.frame.height, 44); match.tap()
+        XCTAssertGreaterThanOrEqual(match.frame.height, 44)
+        XCTAssertTrue(match.label.hasPrefix("FICTIONAL NORTHLINE"), match.label)
+        XCTAssertTrue(match.label.contains("Item total"), match.label)
+        XCTAssertTrue(match.label.contains("2.00"), match.label)
+        match.tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
         let original = app.buttons["original"]
         XCTAssertTrue(original.isHittable)

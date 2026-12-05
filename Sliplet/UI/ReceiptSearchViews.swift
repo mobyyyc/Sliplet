@@ -280,19 +280,11 @@ struct ReceiptSearchResultsView: View {
             dismissKeyboard()
             workspace.open(row.record, match: row.match)
         } label: {
-            Group {
-                if let match = row.match, match.basis != .merchant { ItemSearchResultLabel(match: match, record: row.record) }
-                else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ReceiptSummary(record: row.record)
-                        if let match = row.match, match.matchedText != row.record.current.fields.merchant {
-                            Text("Original name: " + match.matchedText).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle()).accessibilityElement(children: .combine)
+            SearchResultLabel(record: row.record, match: row.match, query: workspace.searchQuery)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain).accessibilityIdentifier(row.identifier).id(row.id)
         .background { scrollProbe }
@@ -310,47 +302,102 @@ struct ReceiptSearchResultsView: View {
     }
 }
 
-private struct ItemSearchResultLabel: View {
-    let match: ReceiptSearchIndex.Match
+private struct SearchResultLabel: View {
     let record: ReceiptRecord
+    let match: ReceiptSearchIndex.Match?
+    let query: String
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var item: ReceiptLine? {
-        record.current.fields.items.first { $0.id == match.itemID }
+    private var itemMatch: ReceiptSearchIndex.Match? {
+        guard let match, match.basis != .merchant else { return nil }
+        return match
     }
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        VStack(alignment: .leading, spacing: 6) {
-            layout {
-                Text(record.current.fields.merchant ?? "Merchant missing")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let item {
-                    if let amount = item.amount {
-                        Text(PurchasePresentation.price(amount))
-                            .font(.headline.monospacedDigit())
-                            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
-                    } else {
-                        Text("Price unavailable").font(.subheadline).foregroundStyle(.secondary)
+        let fields = record.current.fields
+        let item = itemMatch?.itemID.flatMap { id in fields.items.first { $0.id == id } }
+        let amount = itemMatch == nil ? fields.total : item?.amount
+        let merchantName = fields.merchant ?? "Merchant missing"
+
+        VStack(alignment: .leading, spacing: 5) {
+            if let amount {
+                let price = PurchasePresentation.price(amount)
+                PurchaseAmountColumns(maximumTrailingFraction: typeSize.isAccessibilitySize ? 0.44 : 0.52) {
+                    merchant(merchantName)
+                    Text(price)
+                        .font(.headline.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.45)
+                        .accessibilityLabel((itemMatch == nil ? "Receipt total, " : "Item total, ") + price)
+                }
+            } else {
+                merchant(merchantName)
+            }
+
+            if let itemMatch {
+                let name = item?.paperName ?? itemMatch.title
+                if typeSize.isAccessibilitySize {
+                    itemName(name)
+                    date(fields.purchaseDate)
+                } else {
+                    PurchaseAmountColumns {
+                        itemName(name).lineLimit(2)
+                        date(fields.purchaseDate)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
+                if itemMatch.basis == .sku {
+                    Text("Item code " + itemMatch.matchedText).font(.caption).foregroundStyle(.secondary)
+                } else if itemMatch.basis == .originalSKU {
+                    Text("Original code " + itemMatch.matchedText).font(.caption).foregroundStyle(.secondary)
+                }
+                if itemMatch.originalOnly {
+                    Label("Original text only", systemImage: "doc.text.magnifyingglass").font(.caption).foregroundStyle(.secondary)
+                } else if item?.amount == nil {
+                    Text("Price unavailable").font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                date(fields.purchaseDate)
+                if amount == nil { Text("Total missing").font(.caption).foregroundStyle(.secondary) }
+                if let match, match.matchedText != fields.merchant {
+                    Text("Original name: " + match.matchedText).font(.caption).foregroundStyle(.secondary)
+                }
+                if record.isStarred { Label("Starred", systemImage: "star.fill").font(.caption) }
+                if !ReceiptCompletion.isComplete(record) {
+                    Label("Needs review", systemImage: "exclamationmark.circle").font(.caption.weight(.medium))
+                }
             }
-            Text(item?.paperName ?? match.title)
-                .font(.subheadline)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            Text(PurchasePresentation.date(record.current.fields.purchaseDate))
-                .font(.caption).foregroundStyle(.secondary)
             if record.isArchived {
                 Label("Archived", systemImage: "archivebox").font(.caption).foregroundStyle(.secondary)
             }
-            if match.originalOnly {
-                Label("Original text only", systemImage: "doc.text.magnifyingglass")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
         }
+    }
+
+    private func merchant(_ name: String) -> some View {
+        Text(name)
+            .font(.headline)
+            .lineLimit(2)
+            .minimumScaleFactor(0.60)
+            .accessibilityLabel(name)
+    }
+
+    private func date(_ value: ReceiptDate?) -> some View {
+        Text(PurchasePresentation.date(value))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func itemName(_ name: String) -> some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var title = AttributedString(name)
+        if !term.isEmpty,
+           let range = name.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]),
+           let span = Range(range, in: title) {
+            title[span].font = .subheadline.weight(.semibold)
+            title[span].foregroundColor = .primary
+        }
+        return Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityLabel(name)
     }
 }
 

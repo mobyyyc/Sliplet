@@ -304,6 +304,7 @@ struct ReceiptPurchaseOverviewView: View {
 
 /// Keeps the full amount on one line while leaving room to identify the merchant at large text sizes.
 struct PurchaseAmountColumns: Layout {
+    var maximumTrailingFraction: CGFloat = 0.52
     private let spacing: CGFloat = 12
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -326,7 +327,7 @@ struct PurchaseAmountColumns: Layout {
         baseline: CGFloat, depth: CGFloat
     ) {
         let available = max(0, width - spacing)
-        let amountWidth = min(subviews[1].sizeThatFits(.unspecified).width, available * 0.52)
+        let amountWidth = min(subviews[1].sizeThatFits(.unspecified).width, available * maximumTrailingFraction)
         let name = ProposedViewSize(width: available - amountWidth, height: nil)
         let amount = ProposedViewSize(width: amountWidth, height: nil)
         let nameSize = subviews[0].dimensions(in: name)

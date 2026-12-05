@@ -5,7 +5,10 @@ import UIKit
 /// Explicit fictional search previews; called only within the existing isolated preview store.
 @MainActor enum SyntheticSearchPreview {
     static func fixture(_ index: Int, organized: Bool = false) -> (Data, ReceiptExtraction, ReceiptReviewDraft) {
-        let merchant = ["FICTIONAL CORNER MART", "FICTIONAL GROVE", "FICTIONAL HARBOR"][index % 3]
+        let merchants = ["FICTIONAL CORNER MART", "FICTIONAL GROVE", "FICTIONAL HARBOR"]
+        let merchant = index % 3 == 0 && ProcessInfo.processInfo.arguments.contains("--search-long-merchant")
+            ? "FICTIONAL NORTHLINE MUSICAL INSTRUMENTS AND RECORDING EQUIPMENT"
+            : merchants[index % 3]
         let date: String
         if organized {
             var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(secondsFromGMT: 0)!
