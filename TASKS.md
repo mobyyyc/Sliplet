@@ -8,6 +8,8 @@ P27-02 · Display & feedback offers independent receipt paper and wallet color p
 
 P27-02 follow-up · Paper and wallet presets use dedicated native selection pages with color swatches and a checkmark. A saved change returns to Settings. Five focused Simulator checks covered the Settings layout, preset persistence, the largest Dynamic Type size, and returning to the wallet. The unsigned iOS Release build passed.
 
+P27-03 · Purchase History highlights the selected purchase on the chosen receipt paper. Other purchases use a native list with merchant names and right-aligned totals and unit prices. Six targeted Simulator checks across scoped runs covered purchase details, comparison, return navigation, and long merchant names at the largest Dynamic Type size. The unsigned iOS Release build passed.
+
 ## Phase 26 · Wallet and reader refinements
 
 P26-01 · Two native prototypes were evaluated on an isolated iPhone 15 Pro Simulator with fictional receipts. The owner selected Tactile.

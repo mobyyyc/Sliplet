@@ -1260,17 +1260,23 @@ struct ReceiptPaperEdge: Shape {
 struct ReceiptPaperBackground: View {
     var walletPreview = false
     var increasedContrast: Bool? = nil
+    var castsShadow = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var systemContrast
     @Environment(\.receiptPaperAppearance) private var appearance
 
     var body: some View {
         let highlightEdge = increasedContrast ?? (ReceiptAccessibility.contrast(systemContrast) == .increased)
-        ReceiptPaperEdge().fill(appearance.paperColor(in: scheme))
+        let paper = ReceiptPaperEdge().fill(appearance.paperColor(in: scheme))
             .overlay { ReceiptPaperEdge().stroke(.primary.opacity(highlightEdge ? 0.6 : 0.12), lineWidth: 0.5) }
-            .compositingGroup()
-            .shadow(color: .black.opacity(scheme == .dark ? 0.60 : 0.25), radius: walletPreview ? 14 : 12, y: 6)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.12), radius: 2, y: 2)
+        if castsShadow {
+            paper
+                .compositingGroup()
+                .shadow(color: .black.opacity(scheme == .dark ? 0.60 : 0.25), radius: walletPreview ? 14 : 12, y: 6)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.12), radius: 2, y: 2)
+        } else {
+            paper
+        }
     }
 }
 

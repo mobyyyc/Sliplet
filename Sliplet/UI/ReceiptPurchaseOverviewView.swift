@@ -123,7 +123,7 @@ struct ReceiptPurchaseOverviewView: View {
                         ForEach(currency.merchantsBySpending, id: \.self) { name in
                             if let merchant = currency.merchants[name] {
                                 NavigationLink(value: ReceiptOverviewNavigation.Destination.merchant(code, name)) {
-                                    MerchantAmountLayout {
+                                    PurchaseAmountColumns {
                                         Text(name).lineLimit(2)
                                         Text(merchant.amount(currency: code))
                                             .monospacedDigit()
@@ -303,7 +303,7 @@ struct ReceiptPurchaseOverviewView: View {
 }
 
 /// Keeps the full amount on one line while leaving room to identify the merchant at large text sizes.
-private struct MerchantAmountLayout: Layout {
+struct PurchaseAmountColumns: Layout {
     private let spacing: CGFloat = 12
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

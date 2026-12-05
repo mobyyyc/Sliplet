@@ -60,11 +60,12 @@ import CryptoKit
         }
         let merchant: String
         if ProcessInfo.processInfo.arguments.contains("--overview-long-merchant") {
-            merchant = [
+            let merchants = [
                 "Fictional Northline Musical Instruments and Recording Equipment Cooperative",
                 "Shop",
                 "Café"
-            ][index % 3]
+            ]
+            merchant = merchants[mode == "purchase-history" ? 0 : index % merchants.count]
         } else if mode == "purchase-history" {
             merchant = "FICTIONAL HISTORY STORE"
         } else {

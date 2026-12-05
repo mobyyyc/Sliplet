@@ -205,7 +205,10 @@ import XCTest
     }
 
     func testSearchHistoryRetainsQueryAndSupportsLargeText() throws {
-        let app = launch(["--history-long-receipt", "--p1004-price-fixture", "--t05-large-text", "--t05-reduce-motion"])
+        let app = launch([
+            "--history-long-receipt", "--p1004-price-fixture", "--overview-long-merchant",
+            "--t05-large-text", "--t05-reduce-motion"
+        ])
         let search = app.buttons["receiptSearch"]
         XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
@@ -217,6 +220,16 @@ import XCTest
         let history = app.buttons["searchPurchaseHistory"]
         reveal(history, app: app); history.tap()
         XCTAssertTrue(app.navigationBars["Purchase history"].waitForExistence(timeout: 10))
+        let merchant = app.staticTexts.matching(identifier: "historyPurchaseMerchant").firstMatch
+        let amount = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Line total, ")).firstMatch
+        reveal(amount, app: app)
+        let currentShot = XCTAttachment(screenshot: app.screenshot())
+        currentShot.name = "Large text current purchase"; currentShot.lifetime = .keepAlways; add(currentShot)
+        XCTAssertTrue(merchant.exists)
+        XCTAssertTrue(merchant.label.contains("Fictional Northline"))
+        XCTAssertGreaterThan(amount.frame.minX, merchant.frame.minX)
+        XCTAssertLessThan(amount.frame.minY, merchant.frame.maxY)
+        XCTAssertTrue(amount.label.contains("12.34"))
         let compare = app.buttons["compareUnitPrices"]
         reveal(compare, app: app); compare.tap()
         let previousChoice = comparisonChoices(app).firstMatch

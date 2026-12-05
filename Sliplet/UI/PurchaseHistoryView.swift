@@ -14,24 +14,44 @@ struct PurchaseHistoryView: View {
                 let entries = PurchaseHistoryEntry.entries(for: endpoint, in: workspace.receipts)
                 List {
                     Section {
-                        PurchaseHistoryRow(purchase: current)
-                            .accessibilityIdentifier("currentHistoryPurchase")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("This purchase")
+                                .font(.footnote.weight(.semibold))
+                                .receiptPaperSecondaryInk()
+                            PurchaseHistoryRow(purchase: current, emphasized: true)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("currentHistoryPurchase")
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 14)
+                        .padding(.bottom, 19)
+                        .background { ReceiptPaperBackground(castsShadow: false) }
+                        .receiptPaperStyle()
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                         if !entries.isEmpty {
                             NavigationLink {
                                 PurchaseComparisonPicker(workspace: workspace, endpoint: endpoint)
                             } label: {
-                                Label("Compare prices", systemImage: "arrow.left.arrow.right")
-                                    .frame(minHeight: 44)
+                                Label {
+                                    Text("Compare prices")
+                                        .lineLimit(2)
+                                        .minimumScaleFactor(0.75)
+                                } icon: {
+                                    Image(systemName: "arrow.left.arrow.right")
+                                }
+                                .frame(minHeight: 44)
                             }
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                             .accessibilityIdentifier("compareUnitPrices")
                         }
                     } header: {
-                        VStack(alignment: .leading, spacing: 16) {
-                            PurchaseItemHeading(name: item.paperName, code: item.sku)
-                                .foregroundStyle(Color(uiColor: .label))
-                            Text("This purchase")
-                        }
-                        .textCase(nil)
+                        PurchaseItemHeading(name: item.paperName, code: item.sku)
+                            .foregroundStyle(Color(uiColor: .label))
+                            .padding(.bottom, 4)
+                            .textCase(nil)
                     }
                     if entries.isEmpty {
                         ContentUnavailableView("No other purchases found", systemImage: "clock",
@@ -53,6 +73,7 @@ struct PurchaseHistoryView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .listSectionSpacing(18)
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
                 .accessibilityIdentifier("purchaseHistory")
             } else {
@@ -132,20 +153,23 @@ private extension PurchaseHistoryEntry {
 
 private struct PurchaseHistoryRow: View {
     let purchase: PurchaseHistoryEntry
+    var emphasized = false
     var comparisonSaved = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let record = purchase.record
         let line = purchase.line
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(record.current.fields.merchant ?? "Unknown merchant").font(.body.weight(.medium))
+        let merchant = record.current.fields.merchant ?? "Unknown merchant"
+        return PurchaseAmountColumns {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(merchant)
+                    .font(.body.weight(.medium))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.70)
+                    .accessibilityLabel(merchant)
+                    .accessibilityIdentifier("historyPurchaseMerchant")
                 Text(PurchasePresentation.date(record.current.fields.purchaseDate))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.footnote).receiptPaperSecondaryInk()
                 if !ReceiptCompletion.isComplete(record) {
                     Text("Needs review").font(.caption).foregroundStyle(.secondary)
                 }
@@ -155,22 +179,32 @@ private struct PurchaseHistoryRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
-                Text(line.amount.map(PurchasePresentation.price) ?? "Line total unavailable")
-                    .font(.body.weight(.semibold).monospacedDigit())
-                    .accessibilityLabel(line.amount.map { "Line total, " + PurchasePresentation.price($0) } ?? "Line total unavailable")
+            VStack(alignment: .trailing, spacing: 4) {
+                if let amount = line.amount {
+                    let price = PurchasePresentation.price(amount)
+                    Text(price)
+                        .font((emphasized ? Font.title3 : .headline).weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.45)
+                        .accessibilityLabel("Line total, " + price)
+                } else {
+                    Text("Line total unavailable").font(.footnote).receiptPaperSecondaryInk()
+                }
                 if let rate = PurchasePresentation.recordedUnitPrice(line) {
-                    Text(rate).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(rate).font(.footnote.monospacedDigit()).receiptPaperSecondaryInk()
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.70)
                         .accessibilityLabel(rate.hasPrefix("Unit price") ? rate : "Unit price, " + rate)
                         .accessibilityIdentifier("historyRecordedUnitPrice")
                 }
             }
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(.primary)
         .padding(.vertical, 5)
         .frame(minHeight: 44)
     }
-
 }
 
 struct PurchaseItemHeading: View {
