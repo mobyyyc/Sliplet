@@ -680,7 +680,13 @@ struct ReceiptHome: View {
                 searchField.background(Color(uiColor: .secondarySystemGroupedBackground), in: .capsule)
                     .overlay { Capsule().stroke(.primary.opacity(0.35), lineWidth: 1).allowsHitTesting(false) }
             } else {
-                searchField.glassEffect(.regular, in: .capsule)
+                // Keep the field and clear button independently hittable under the glass.
+                searchField.background {
+                    Color.clear
+                        .glassEffect(.regular, in: .capsule)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }

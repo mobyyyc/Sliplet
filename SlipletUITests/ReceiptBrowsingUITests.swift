@@ -24,7 +24,7 @@ import XCTest
     }
     func testCleanFiltersCancelApplyAndSearchHistoryReturn() {
         let app = XCUIApplication()
-        app.launchArguments = ["--t05-synthetic-preview", "search-large", "--t05-light"]
+        app.launchArguments = ["--t05-synthetic-preview", "search-large", "--t05-light", "--search-distinct-purchases"]
         app.launch()
         XCTAssertTrue(app.staticTexts["500 saved"].waitForExistence(timeout: 90))
         app.buttons["receiptSearch"].tap()
@@ -43,8 +43,11 @@ import XCTest
         app.buttons["applySearchFilters"].tap()
         let summary = app.buttons["searchFilterSummary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        XCTAssertTrue((summary.value as? String)?.contains("FICTIONAL GROVE") == true)
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
+        let activeFilters = summary.value as? String
+        XCTAssertTrue(activeFilters?.contains("FICTIONAL GROVE") == true)
+        XCTAssertTrue(activeFilters?.contains("September 2026") == true)
+        let query = app.searchFields.firstMatch
+        XCTAssertTrue(query.waitForExistence(timeout: 10))
         search("milk", app: app)
         XCTAssertEqual(app.staticTexts["searchResultCount"].label, "167 receipts")
         capture(app, "filtered-item-search")
@@ -55,18 +58,59 @@ import XCTest
         let identifier = visible.identifier
         let target = app.buttons[identifier]
         let before = target.frame
-        target.tap(); XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
+        target.tap()
+        XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["original"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Current receipt match"].exists)
+        let matchedLine = app.scrollViews["detailScreen"].buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'paperLine-' AND value == 'Search match'")).firstMatch
+        XCTAssertTrue(matchedLine.waitForExistence(timeout: 10))
+        XCTAssertTrue(matchedLine.isHittable)
+        XCTAssertTrue(matchedLine.label.contains("Organic milk"), matchedLine.label)
+        let matchedLineID = matchedLine.identifier
+        let matchedLineY = matchedLine.frame.minY
         capture(app, "compact-search-context")
+
         app.buttons["searchPurchaseHistory"].tap()
-        XCTAssertTrue(app.navigationBars["Purchase history"].waitForExistence(timeout: 10))
+        let historyBar = app.navigationBars["Purchase history"]
+        XCTAssertTrue(historyBar.waitForExistence(timeout: 10))
+        let purchase = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'purchaseHistoryEntry-'")).firstMatch
+        XCTAssertTrue(purchase.waitForExistence(timeout: 10))
+        XCTAssertTrue(purchase.isHittable)
+        let purchaseID = purchase.identifier
+        let purchaseY = purchase.frame.minY
+        capture(app, "filtered-item-purchase-history")
+        purchase.tap()
+        let highlight = app.descendants(matching: .any)["historyHighlightedPurchase"].firstMatch
+        XCTAssertTrue(highlight.waitForExistence(timeout: 10))
+        XCTAssertTrue(highlight.isHittable)
+        XCTAssertTrue(highlight.label.contains("Organic milk"), highlight.label)
+        let relatedReceipt = app.navigationBars.containing(.button, identifier: "historyReceiptOriginal").firstMatch
+        relatedReceipt.buttons.firstMatch.tap()
+        XCTAssertTrue(historyBar.waitForExistence(timeout: 10))
+        let returnedPurchase = app.buttons[purchaseID]
+        XCTAssertTrue(returnedPurchase.isHittable)
+        XCTAssertEqual(returnedPurchase.frame.minY, purchaseY, accuracy: 5)
+
         app.buttons["closePurchaseHistory"].tap()
+        let returnedLine = app.buttons[matchedLineID]
+        XCTAssertTrue(returnedLine.waitForExistence(timeout: 10))
+        XCTAssertTrue(returnedLine.isHittable)
+        XCTAssertEqual(returnedLine.frame.minY, matchedLineY, accuracy: 5)
         app.buttons["back"].tap()
         let restored = app.buttons[identifier]
-        XCTAssertTrue(restored.waitForExistence(timeout: 10)); XCTAssertTrue(restored.isHittable)
+        XCTAssertTrue(restored.waitForExistence(timeout: 10))
+        XCTAssertTrue(restored.isHittable)
         XCTAssertEqual(restored.frame.minY, before.minY, accuracy: 12)
-        XCTAssertEqual(app.searchFields.firstMatch.value as? String, "milk")
+        XCTAssertEqual(query.value as? String, "milk")
+        XCTAssertEqual(summary.value as? String, activeFilters)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        capture(app, "restored-filtered-item-search")
+
+        app.navigationBars["Search"].buttons.firstMatch.tap()
+        XCTAssertTrue(query.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["167 matching"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["import"].isHittable)
         app.terminate()
     }
 
@@ -122,7 +166,12 @@ import XCTest
             XCTAssertTrue(blockedScope.contains(title), title)
         }
 
-        app.buttons["Clear text"].tap()
+        let clearText = app.buttons["Clear text"]
+        XCTAssertTrue(clearText.isHittable)
+        XCTAssertGreaterThanOrEqual(clearText.frame.width, 44)
+        XCTAssertLessThanOrEqual(query.frame.maxX, clearText.frame.minX)
+        clearText.tap()
+        XCTAssertTrue(clearText.waitForNonExistence(timeout: 5))
         query.tap()
         query.typeText("no matching item\n")
         XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 10))
@@ -130,7 +179,8 @@ import XCTest
         XCTAssertFalse(clear.exists)
         XCTAssertFalse(app.buttons["includeArchivedSearchMatches"].exists)
 
-        app.buttons["Clear text"].tap()
+        clearText.tap()
+        XCTAssertTrue(clearText.waitForNonExistence(timeout: 5))
         query.tap()
         query.typeText(term)
         XCTAssertTrue(clear.waitForExistence(timeout: 10))

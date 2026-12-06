@@ -17,7 +17,10 @@ import UIKit
             let parts = calendar.dateComponents([.year, .month, .day], from: value)
             date = index % 37 == 36 ? "" : String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day! - index % 10)
         } else { date = index % 3 == 2 ? "" : index % 3 == 1 ? "2026-09-14" : "2026-10-08" }
-        let content = [merchant, date, "ORG MLK 2% OLD-123456 1.23", "CREME OCR 2.00", "REMOVED APPLES 0.99", "UNPARSED FENNEL 9.99", "FICTIONAL SEARCH TEST — NOT A PURCHASE"]
+        let footer = ProcessInfo.processInfo.arguments.contains("--search-distinct-purchases")
+            ? "FICTIONAL SEARCH TEST \(index + 1) — NOT A PURCHASE"
+            : "FICTIONAL SEARCH TEST — NOT A PURCHASE"
+        let content = [merchant, date, "ORG MLK 2% OLD-123456 1.23", "CREME OCR 2.00", "REMOVED APPLES 0.99", "UNPARSED FENNEL 9.99", footer]
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
         let bytes = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 700), format: format).pngData { _ in
             UIColor.white.setFill(); UIRectFill(CGRect(x: 0, y: 0, width: 800, height: 700))

@@ -12,6 +12,8 @@ P27-03 · Purchase History highlights the selected purchase on the chosen receip
 
 P27-04 · Search puts the merchant and the applicable amount at the top of each result. Item matches show the item total, highlight literal matches, and show the matched code when relevant. Merchant matches show the receipt total. Six Simulator checks across scoped runs covered source evidence, the 500-receipt list, filters and return position, late receipt lines, and the largest Dynamic Type size. The unsigned iOS Release build passed.
 
+P27-05 · Phase 27 closed with a fictional 500-receipt walkthrough. Opening a related purchase and backing out restores the selected history entry, highlighted line, filtered result position, query, and wallet. The search field and clear button now have separate hit regions beneath the glass background. Scoped Simulator checks covered this round trip, filter recovery, keyboard dismissal, wallet position, appearance presets, and maximum Dynamic Type. The unsigned iOS Release build passed. Physical iPhone verification was skipped at the owner's request.
+
 ## Phase 26 · Wallet and reader refinements
 
 P26-01 · Two native prototypes were evaluated on an isolated iPhone 15 Pro Simulator with fictional receipts. The owner selected Tactile.
