@@ -599,19 +599,38 @@ actor ReceiptStore {
             let previous = try shoppingList()
             var list = previous
             list.apply(change)
-            guard list.isValid else { throw ReceiptStoreError.corruptStore }
-            guard list != previous else { return list }
-
-            let bytes = try JSONEncoder().encode(list)
-            guard bytes.count <= Self.maximumRecordBytes else { throw ReceiptStoreError.sizeLimit }
-            let payload = try cipher.seal(bytes, context: Self.shoppingListContext)
-            try database.run("INSERT INTO metadata(name, value) VALUES ('shopping-list', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
-                             [.blob(payload)])
-            #if DEBUG
-            try fault?(.beforeCommit)
-            #endif
+            if list != previous { try writeShoppingList(list) }
             return list
         }
+    }
+
+    func addShoppingPurchase(_ purchase: PurchaseEndpoint, permit: ReceiptOperationPermit? = nil) throws -> ShoppingList.Selection {
+        try database.transaction(permit: permit) {
+            var list = try shoppingList()
+            if let item = list.items.first(where: { $0.purchase == purchase }) {
+                return ShoppingList.Selection(list: list, itemID: item.id)
+            }
+            guard let record = try load(purchase.receiptID),
+                  let line = record.current.fields.items.first(where: { $0.id == purchase.lineID }) else {
+                throw ReceiptStoreError.notFound
+            }
+            let item = ShoppingList.Item(name: line.paperName, purchase: purchase)
+            list.apply(.insert(item, at: 0))
+            try writeShoppingList(list)
+            return ShoppingList.Selection(list: list, itemID: item.id)
+        }
+    }
+
+    private func writeShoppingList(_ list: ShoppingList) throws {
+        guard list.isValid else { throw ReceiptStoreError.corruptStore }
+        let bytes = try JSONEncoder().encode(list)
+        guard bytes.count <= Self.maximumRecordBytes else { throw ReceiptStoreError.sizeLimit }
+        let payload = try cipher.seal(bytes, context: Self.shoppingListContext)
+        try database.run("INSERT INTO metadata(name, value) VALUES ('shopping-list', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                         [.blob(payload)])
+        #if DEBUG
+        try fault?(.beforeCommit)
+        #endif
     }
 
     func walletSettings() throws -> ReceiptWalletSettings {

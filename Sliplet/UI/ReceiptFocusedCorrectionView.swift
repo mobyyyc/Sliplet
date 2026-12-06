@@ -20,6 +20,7 @@ struct ReceiptFocusedCorrectionView: View {
     @State private var sourceIndex = 0
     @State private var showReadText = false
     @State private var editingSavedLine = false
+    @State private var shoppingPurchase: PurchaseEndpoint?
     @State private var expanded = false
     @State private var rereading = false
     @State private var zoomTarget = UUID()
@@ -225,6 +226,14 @@ struct ReceiptFocusedCorrectionView: View {
                             .modifier(ReceiptActionBarLayout())
                     }
                 }
+                .sheet(item: $shoppingPurchase) { purchase in
+                    if workspace.active && !workspace.privacyCovered {
+                        ShoppingListView(workspace: workspace, adding: purchase)
+                            .dynamicTypeSize(effectiveTypeSize)
+                    } else {
+                        ReceiptLockScreen()
+                    }
+                }
                 .sheet(isPresented: $rereading) {
                     if let image = workspace.image, !rereadFields.isEmpty {
                         ReceiptRereadView(workspace: workspace, image: image, boxes: boxes, fields: rereadFields, lineID: lineID, input: input) { event in
@@ -316,11 +325,14 @@ struct ReceiptFocusedCorrectionView: View {
             }
         }
         Section {
-            if item != nil {
+            if let item {
+                let purchase = PurchaseEndpoint(receiptID: receipt.id, lineID: item.id)
                 NavigationLink {
-                    PurchaseHistoryView(workspace: workspace, endpoint: PurchaseEndpoint(receiptID: receipt.id, lineID: detailLine.id))
+                    PurchaseHistoryView(workspace: workspace, endpoint: purchase)
                 } label: { Label("Purchase history", systemImage: "clock.arrow.circlepath") }
                     .accessibilityIdentifier("openPurchaseHistory")
+                Button("Add to Shopping List", systemImage: "checklist") { shoppingPurchase = purchase }
+                    .accessibilityIdentifier("addPurchaseToShoppingList")
             }
             Button("View original", systemImage: "doc.viewfinder") { expanded = true }
                 .disabled(workspace.image == nil).accessibilityIdentifier("viewSavedLineOriginal")

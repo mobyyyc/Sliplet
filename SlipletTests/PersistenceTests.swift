@@ -151,6 +151,51 @@ final class PersistenceTests: XCTestCase {
         try await failing.close()
     }
 
+    func testShoppingListLinksExactPurchaseOnceAndKeepsItAfterSourceDeletion() async throws {
+        let legacy = Data("""
+            {"items":[{"id":"00000000-0000-0000-0000-000000000001","name":"FICTIONAL OATS","quantity":3,"checked":true}]}
+            """.utf8)
+        let oldList = try JSONDecoder().decode(ShoppingList.self, from: legacy)
+        XCTAssertEqual(oldList.items.first?.quantity, 3)
+        XCTAssertNil(oldList.items.first?.purchase)
+
+        let url = try directory(); defer { clean(url) }
+        let store = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        let original = extraction()
+        let receipt = try await store.create(extraction: original, originalImage: image(), mediaType: "image/png")
+        let line = try XCTUnwrap(receipt.current.fields.items.first)
+        let purchase = PurchaseEndpoint(receiptID: receipt.id, lineID: line.id)
+        let secondStore = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        async let first = store.addShoppingPurchase(purchase)
+        async let second = secondStore.addShoppingPurchase(purchase)
+        let (a, b) = try await (first, second)
+        XCTAssertEqual(a.itemID, b.itemID)
+        XCTAssertEqual(a.list.items.count, 1)
+        XCTAssertEqual(a.list.items.first?.purchase, purchase)
+        XCTAssertEqual(a.list.items.first?.name, line.paperName)
+        XCTAssertEqual(a.list.items.first?.quantity, 1)
+
+        _ = try await store.changeShoppingList(.edit(id: a.itemID, name: "FICTIONAL CUSTOM NAME", quantity: 6))
+        _ = try await secondStore.changeShoppingList(.check(id: a.itemID, checked: true))
+        let again = try await store.addShoppingPurchase(purchase)
+        XCTAssertEqual(again.list.items.count, 1)
+        XCTAssertEqual(again.list.items.first?.quantity, 6)
+        XCTAssertEqual(again.list.items.first?.checked, true)
+        XCTAssertEqual(again.list.items.first?.name, "FICTIONAL CUSTOM NAME")
+        try await store.delete(id: receipt.id)
+        let afterDelete = try await secondStore.shoppingList()
+        XCTAssertEqual(afterDelete, again.list)
+
+        do {
+            _ = try await store.addShoppingPurchase(.init(receiptID: receipt.id, lineID: UUID()))
+            XCTFail("A missing source must not create a new shopping item")
+        } catch {
+            XCTAssertEqual(error as? ReceiptStoreError, .notFound)
+        }
+        try await secondStore.close()
+        try await store.close()
+    }
+
     func testExistingWalletPreferencesKeepSwipeActionsAndDefaultPaperAppearance() throws {
         let legacy = Data(#"{"leftSwipe":"delete","rightSwipe":"none"}"#.utf8)
         let decoded = try JSONDecoder().decode(ReceiptWalletSettings.self, from: legacy)

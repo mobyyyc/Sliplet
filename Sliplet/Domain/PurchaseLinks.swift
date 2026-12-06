@@ -1,9 +1,10 @@
 import Foundation
 
 /// Identity is a saved purchase row, not a description or a model-generated SKU.
-struct PurchaseEndpoint: Codable, Equatable, Hashable, Sendable {
+struct PurchaseEndpoint: Codable, Equatable, Hashable, Sendable, Identifiable {
     let receiptID: UUID
     let lineID: UUID
+    var id: Self { self }
 }
 
 struct PurchaseEvidence: Codable, Equatable, Sendable {

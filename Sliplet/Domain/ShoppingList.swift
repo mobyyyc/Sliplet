@@ -6,12 +6,15 @@ struct ShoppingList: Codable, Equatable, Sendable {
         var name: String
         var quantity: Int
         var checked: Bool
+        let purchase: PurchaseEndpoint?
 
-        init(id: UUID = UUID(), name: String, quantity: Int = 1, checked: Bool = false) {
+        init(id: UUID = UUID(), name: String, quantity: Int = 1, checked: Bool = false,
+             purchase: PurchaseEndpoint? = nil) {
             self.id = id
             self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             self.quantity = quantity
             self.checked = checked
+            self.purchase = purchase
         }
 
         var isValid: Bool {
@@ -26,16 +29,24 @@ struct ShoppingList: Codable, Equatable, Sendable {
         case remove(id: UUID)
     }
 
+    struct Selection: Sendable {
+        let list: ShoppingList
+        let itemID: UUID
+    }
+
     private(set) var items: [Item] = []
 
     var isValid: Bool {
-        Set(items.map(\.id)).count == items.count && items.allSatisfy(\.isValid)
+        let purchases = items.compactMap(\.purchase)
+        return Set(items.map(\.id)).count == items.count
+            && Set(purchases).count == purchases.count
+            && items.allSatisfy(\.isValid)
     }
 
     mutating func apply(_ change: Change) {
         switch change {
         case .insert(let item, let position):
-            guard !items.contains(where: { $0.id == item.id }) else { return }
+            guard !items.contains(where: { $0.id == item.id || (item.purchase != nil && $0.purchase == item.purchase) }) else { return }
             items.insert(item, at: min(max(position, 0), items.count))
         case .edit(let id, let name, let quantity):
             guard let index = items.firstIndex(where: { $0.id == id }) else { return }

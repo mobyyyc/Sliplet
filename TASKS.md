@@ -6,6 +6,8 @@ P28-01 · An isolated native prototype verified the wallet entry, adding from pu
 
 P28-02 · Shopping List opens from the wallet, including empty wallets. Manually added items support name and quantity edits, check-off and uncheck, and swipe removal with undo. The list is persisted in the encrypted local store. Scoped Simulator UI and storage tests verified restart, the largest Dynamic Type size, concurrent writes, rollback, and existing receipt backup compatibility. The unsigned iOS Release build passed.
 
+P28-03 · From a saved line or a search result’s context menu, Add to Shopping List copies the name with a planned quantity of one and retains the exact receipt and line IDs. Repeating the action finds the existing entry and preserves edits and check status. Receipt references show a recorded unit price only when a unit is present and open the highlighted source line and original image. A deleted source leaves the shopping item and shows the reference as unavailable. Scoped Simulator UI and storage checks and the unsigned iOS Release build passed.
+
 ## Phase 27 · Receipt and wallet appearance
 
 P27-01 · Native light and dark prototypes for completed split and purchase history passed six targeted Simulator checks. The owner chose the original split appearance.

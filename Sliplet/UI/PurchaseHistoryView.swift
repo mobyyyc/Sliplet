@@ -245,7 +245,7 @@ enum PurchasePresentation {
     }
 }
 
-private struct PurchaseReceiptView: View {
+struct PurchaseReceiptView: View {
     @Bindable var workspace: ReceiptWorkspace
     let purchase: PurchaseEndpoint
     @State private var positioned = false
@@ -255,7 +255,8 @@ private struct PurchaseReceiptView: View {
         Group {
             if !workspace.active || workspace.privacyCovered {
                 ContentUnavailableView("Wallet locked", systemImage: "lock")
-            } else if let record = workspace.receipts.first(where: { $0.id == purchase.receiptID }) {
+            } else if let record = workspace.receipts.first(where: { $0.id == purchase.receiptID }),
+                      record.current.fields.items.contains(where: { $0.id == purchase.lineID }) {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {

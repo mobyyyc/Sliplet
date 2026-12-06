@@ -2,10 +2,14 @@ import SwiftUI
 
 struct ShoppingListView: View {
     let workspace: ReceiptWorkspace
+    var adding: PurchaseEndpoint? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var list: ShoppingList?
+    @State private var focusedItem: UUID?
+    @State private var showingPurchase: PurchaseEndpoint?
+    private var addingPurchase: Bool { adding != nil && list == nil && !loadingFailed }
     @State private var loadingFailed = false
     @State private var saving = false
     @State private var saveFailed = false
@@ -57,10 +61,13 @@ struct ShoppingListView: View {
             }
             .navigationTitle("Shopping List")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $showingPurchase) { purchase in
+                PurchaseReceiptView(workspace: workspace, purchase: purchase)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
-                        .disabled(saving)
+                        .disabled(saving || addingPurchase)
                         .accessibilityIdentifier("closeShoppingList")
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -91,29 +98,62 @@ struct ShoppingListView: View {
                 Text("Try again.")
             }
         }
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || addingPurchase)
     }
 
     private func itemList(_ list: ShoppingList) -> some View {
-        List {
-            Section("To buy") {
-                let remaining = list.items.filter { !$0.checked }
-                if remaining.isEmpty { Text("Everything is checked").foregroundStyle(.secondary) }
-                ForEach(remaining) { item in row(item, in: list) }
-            }
-            let checked = list.items.filter(\.checked)
-            if !checked.isEmpty {
-                Section("Checked") {
-                    ForEach(checked) { item in row(item, in: list) }
+        let sourceIDs = Set(list.items.compactMap { $0.purchase?.receiptID })
+        let sources = Dictionary(uniqueKeysWithValues: workspace.receipts.lazy
+            .filter { sourceIDs.contains($0.id) }.map { ($0.id, $0) })
+        return ScrollViewReader { scroll in
+            List {
+                Section("To buy") {
+                    let remaining = list.items.filter { !$0.checked }
+                    if remaining.isEmpty { Text("Everything is checked").foregroundStyle(.secondary) }
+                    ForEach(remaining) { item in row(item, in: list, sources: sources).id(item.id) }
+                }
+                let checked = list.items.filter(\.checked)
+                if !checked.isEmpty {
+                    Section("Checked") {
+                        ForEach(checked) { item in row(item, in: list, sources: sources).id(item.id) }
+                    }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .disabled(saving)
+            .onChange(of: focusedItem, initial: true) { _, id in
+                if let id { scroll.scrollTo(id, anchor: .center) }
+            }
         }
-        .listStyle(.insetGrouped)
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
-        .disabled(saving)
     }
 
-    private func row(_ item: ShoppingList.Item, in list: ShoppingList) -> some View {
+    private func row(_ item: ShoppingList.Item, in list: ShoppingList, sources: [UUID: ReceiptRecord]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            itemControls(item)
+            if let purchase = item.purchase {
+                purchaseReference(purchase, record: sources[purchase.receiptID])
+            }
+        }
+        .padding(.vertical, 4)
+        .background {
+            if focusedItem == item.id {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(.primary.opacity(0.07))
+                    .padding(.horizontal, -7)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash") {
+                guard let index = list.items.firstIndex(where: { $0.id == item.id }) else { return }
+                save(.remove(id: item.id)) { removedItem = (item, index) }
+            }
+            .tint(.red)
+            .accessibilityIdentifier("deleteShoppingItem")
+        }
+    }
+
+    private func itemControls(_ item: ShoppingList.Item) -> some View {
         HStack(spacing: 8) {
             Button {
                 save(.check(id: item.id, checked: !item.checked))
@@ -135,7 +175,7 @@ struct ShoppingListView: View {
             .accessibilityLabel(item.name)
             .accessibilityValue(item.checked ? "Checked" : "To buy")
             .accessibilityHint(item.checked ? "Mark as to buy" : "Check off this item")
-            .accessibilityIdentifier("shoppingItem")
+            .accessibilityIdentifier(controlID("shoppingItem", purchase: item.purchase))
 
             Button {
                 editor = Draft(item: item)
@@ -154,23 +194,65 @@ struct ShoppingListView: View {
             .foregroundStyle(.secondary)
             .accessibilityLabel("Edit \(item.name)")
             .accessibilityValue("Quantity \(item.quantity.formatted())")
-            .accessibilityIdentifier("editShoppingItem")
+            .accessibilityIdentifier(controlID("editShoppingItem", purchase: item.purchase))
         }
-        .padding(.vertical, 4)
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Delete", systemImage: "trash") {
-                guard let index = list.items.firstIndex(where: { $0.id == item.id }) else { return }
-                save(.remove(id: item.id)) { removedItem = (item, index) }
+    }
+
+    @ViewBuilder private func purchaseReference(_ purchase: PurchaseEndpoint, record: ReceiptRecord?) -> some View {
+        if let record, let line = record.current.fields.items.first(where: { $0.id == purchase.lineID }) {
+            let fields = record.current.fields
+            let stamp = [fields.merchant, fields.purchaseDate.map { PurchasePresentation.date($0) }]
+                .compactMap { $0 }.joined(separator: " · ")
+            let hasUnit = line.unit?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty != nil
+            let price = hasUnit && (line.unitPrice?.minorUnits ?? 0) > 0
+                ? PurchasePresentation.recordedUnitPrice(line) : nil
+            Button {
+                showingPurchase = purchase
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "receipt")
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let price { Text("Previously \(price)") }
+                        Text(stamp.nilIfEmpty ?? "View purchase")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .tint(.red)
-            .accessibilityIdentifier("deleteShoppingItem")
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the matching line on the receipt")
+            .accessibilityIdentifier(controlID("shoppingPurchaseReference", purchase: purchase))
+        } else {
+            Label("Purchase unavailable", systemImage: "receipt")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier(controlID("shoppingPurchaseUnavailable", purchase: purchase))
         }
+    }
+
+    private func controlID(_ name: String, purchase: PurchaseEndpoint?) -> String {
+        guard let purchase else { return name }
+        return name + "-" + purchase.receiptID.uuidString + purchase.lineID.uuidString
     }
 
     private func load() async {
         loadingFailed = false
-        do { list = try await workspace.loadShoppingList() }
-        catch is CancellationError {}
+        do {
+            if let adding {
+                let selection = try await workspace.addShoppingPurchase(adding)
+                focusedItem = selection.itemID
+                list = selection.list
+            } else {
+                list = try await workspace.loadShoppingList()
+            }
+        } catch is CancellationError {}
         catch { loadingFailed = true }
     }
 

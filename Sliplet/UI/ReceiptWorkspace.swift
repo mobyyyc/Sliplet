@@ -1386,6 +1386,14 @@ final class ReceiptWorkspace {
         return list
     }
 
+    func addShoppingPurchase(_ purchase: PurchaseEndpoint) async throws -> ShoppingList.Selection {
+        guard active, !privacyCovered, availability == .ready, let store else { throw ReceiptStoreError.closed }
+        let session = sessionID
+        let selection = try await store.addShoppingPurchase(purchase, permit: permit)
+        guard isCurrent(session), !privacyCovered else { throw CancellationError() }
+        return selection
+    }
+
     @discardableResult
     func saveReturnReminder(_ reminder: ReceiptReturnReminder?, receiptID: UUID) async throws -> Bool {
         guard active, !privacyCovered, flow == .detail, selected?.id == receiptID,

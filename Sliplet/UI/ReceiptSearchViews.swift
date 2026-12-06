@@ -126,6 +126,7 @@ struct ReceiptSearchResultsView: View {
     @State private var pendingRestore: ReceiptBrowsingAnchor?
     @State private var userScrolled = false
     @State private var scrollAccess = ReceiptListScrollAccess()
+    @State private var shoppingPurchase: PurchaseEndpoint?
     init(workspace: ReceiptWorkspace, requestDelete: @escaping (ReceiptRecord) -> Void,
          dismissKeyboard: @escaping () -> Void) {
         self.workspace = workspace
@@ -194,6 +195,14 @@ struct ReceiptSearchResultsView: View {
                         remember(workspace.browsing.rows[index])
                     }
                 }
+            }
+        }
+        .sheet(item: $shoppingPurchase) { purchase in
+            if workspace.active && !workspace.privacyCovered {
+                ShoppingListView(workspace: workspace, adding: purchase)
+                    .dynamicTypeSize(typeSize)
+            } else {
+                ReceiptLockScreen()
             }
         }
     }
@@ -287,6 +296,16 @@ struct ReceiptSearchResultsView: View {
                 .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain).accessibilityIdentifier(row.identifier).id(row.id)
+        .contextMenu {
+            if let match = row.match, !match.originalOnly, let id = match.itemID {
+                Button("Add to Shopping List", systemImage: "checklist") {
+                    remember(row)
+                    dismissKeyboard()
+                    shoppingPurchase = PurchaseEndpoint(receiptID: row.record.id, lineID: id)
+                }
+                .accessibilityIdentifier("searchAddPurchaseToShoppingList")
+            }
+        }
         .background { scrollProbe }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             if frame.maxY >= -80 && frame.minY <= viewportBottom + 80 { scrollAccess.rowFrames[row.id] = frame }
