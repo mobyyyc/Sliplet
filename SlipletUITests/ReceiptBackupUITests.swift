@@ -153,6 +153,109 @@ import XCTest
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
         app.terminate()
     }
+    func testFilesRestoreAddsMissingShoppingItemAndItsReceiptLink() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--t05-light"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["A place for your receipts"].waitForExistence(timeout: 30))
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "purchase-history", "--t05-light", "--p1004-price-fixture"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 30))
+        let receipt = app.buttons.matching(NSPredicate(format: "identifier MATCHES %@ AND label CONTAINS %@",
+                                                       "receipt-[0-9]+", "2026-10-07")).firstMatch
+        XCTAssertTrue(receipt.isHittable)
+        receipt.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.10)).tap()
+        let line = app.scrollViews["detailScreen"].buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'paperLine-'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        line.tap()
+        let add = app.buttons["addPurchaseToShoppingList"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let reference = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                         "shoppingPurchaseReference-", "Oct 7, 2026")).firstMatch
+        XCTAssertTrue(reference.waitForExistence(timeout: 10))
+        let key = String(reference.identifier.dropFirst("shoppingPurchaseReference-".count))
+        let restoredReference = app.buttons["shoppingPurchaseReference-" + key]
+        let shoppingItem = app.buttons["shoppingItem-" + key]
+        app.buttons["closeShoppingList"].tap()
+        app.buttons["applyFocusedCorrection"].tap()
+        app.buttons["back"].tap()
+
+        openBackupSettings(app)
+        app.buttons["exportBackup"].tap()
+        type(app.secureTextFields["backupPassword"], "fictional-backup-password")
+        type(app.secureTextFields["backupPasswordConfirmation"], "fictional-backup-password")
+        app.buttons["chooseBackupDestination"].tap()
+        let save = app.buttons["DOCPicker.actionButton"]
+        XCTAssertTrue(save.waitForExistence(timeout: 30))
+        let name = "P2804-fictional-" + String(UUID().uuidString.prefix(8))
+        let filename = app.textFields["DOCPicker.filenameTextField"]
+        XCTAssertTrue(filename.exists)
+        let old = filename.value as? String ?? "Sliplet-backup"
+        filename.coordinate(withNormalizedOffset: .init(dx: 0.95, dy: 0.5)).tap()
+        filename.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + name)
+        save.tap()
+        let message = app.staticTexts["backupMessage"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
+        XCTAssertTrue(message.label.contains("Encrypted backup saved"))
+        app.buttons["closeBackup"].tap()
+        closeSettings(app)
+
+        let open = app.buttons["openShoppingList"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        XCTAssertTrue(shoppingItem.waitForExistence(timeout: 10))
+        let start = shoppingItem.coordinate(withNormalizedOffset: .init(dx: 0.88, dy: 0.5))
+        let end = shoppingItem.coordinate(withNormalizedOffset: .init(dx: 0.28, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+        let delete = app.buttons["deleteShoppingItem"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 8))
+        delete.tap()
+        XCTAssertTrue(shoppingItem.waitForNonExistence(timeout: 10))
+        app.buttons["closeShoppingList"].tap()
+
+        openBackupSettings(app)
+        app.buttons["restoreBackup"].tap()
+        type(app.secureTextFields["backupPassword"], "fictional-backup-password")
+        app.buttons["chooseBackupFile"].tap()
+        XCTAssertTrue(app.buttons["Browse"].waitForExistence(timeout: 10))
+        app.buttons["Browse"].tap()
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        if !file.waitForExistence(timeout: 3) {
+            let location = app.staticTexts["On My iPhone"]
+            XCTAssertTrue(location.waitForExistence(timeout: 10))
+            location.tap()
+        }
+        XCTAssertTrue(file.waitForExistence(timeout: 15))
+        file.tap()
+        let confirm = app.buttons["confirmBackupRestore"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 30))
+        XCTAssertTrue(confirm.isEnabled)
+        XCTAssertEqual(confirm.label, "Add 1 shopping item")
+        if !confirm.isHittable { app.swipeUp() }
+        XCTAssertTrue(confirm.isHittable)
+        capture(app, "Shopping item restore preview")
+        confirm.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        XCTAssertTrue(message.label.contains("Restored 0 receipts"))
+        XCTAssertTrue(message.label.contains("Added 1 shopping item"))
+        app.buttons["closeBackup"].tap()
+        closeSettings(app)
+
+        open.tap()
+        XCTAssertTrue(restoredReference.waitForExistence(timeout: 10))
+        XCTAssertTrue(restoredReference.label.contains("6.17 / each"), restoredReference.label)
+        capture(app, "Restored shopping list with purchase reference")
+        restoredReference.tap()
+        let highlighted = app.descendants(matching: .any)["historyHighlightedPurchase"].firstMatch
+        XCTAssertTrue(highlighted.waitForExistence(timeout: 10))
+        XCTAssertTrue(highlighted.isHittable)
+        XCTAssertTrue(highlighted.label.contains("TEST ITEM"))
+        app.buttons["historyReceiptOriginal"].tap()
+        XCTAssertTrue(app.images["purchaseOriginalRaster"].waitForExistence(timeout: 10))
+    }
+
     func testSwipeDismissPreparedRestoreClearsStateBeforeExportReopens() {
         let app = launch(); app.buttons["restoreBackup"].tap()
         let fixture = app.buttons["useFictionalBackup"]

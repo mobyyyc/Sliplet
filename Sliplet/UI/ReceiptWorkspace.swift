@@ -1637,7 +1637,7 @@ final class ReceiptWorkspace {
     }
     func confirmBackupRestore() {
         guard active, !privacyCovered, !saving, !backupBusy, let store, let preparedBackup,
-              let expected = backupPreview, let lease = backupPermit else { return }
+              let expected = backupPreview, expected.hasAdditions, let lease = backupPermit else { return }
         let session = sessionID
         backupBusy = true; saving = true; backupMessage = nil
         backupTask = Task { [weak self] in
@@ -1648,12 +1648,18 @@ final class ReceiptWorkspace {
                 guard let self, self.isCurrent(session), self.backupPermit === lease, let result else { return }
                 self.receipts = records; self.preparedBackup = nil; self.backupPreview = nil
                 self.saving = false; self.backupBusy = false
-                self.backupMessage = "Restored \(result.added) \(result.added == 1 ? "receipt" : "receipts"). Kept \(result.skipped) existing \(result.skipped == 1 ? "receipt" : "receipts") unchanged."
+                let receipts = "Restored \(result.added) \(result.added == 1 ? "receipt" : "receipts"). Kept \(result.skipped) existing \(result.skipped == 1 ? "receipt" : "receipts") unchanged."
+                if let shopping = result.shopping {
+                    let items = "Added \(shopping.added) \(shopping.added == 1 ? "shopping item" : "shopping items")."
+                    self.backupMessage = result.total > 0 ? receipts + " " + items : items
+                } else {
+                    self.backupMessage = receipts
+                }
             } catch {
                 guard let self, self.isCurrent(session), self.backupPermit === lease else { return }
                 self.saving = false; self.backupBusy = false
                 self.preparedBackup = nil; self.backupPreview = nil
-                self.backupMessage = result == nil ? Self.backupErrorMessage(error) : "Receipts restored, but the wallet could not refresh. Close Settings and reopen Sliplet."
+                self.backupMessage = result == nil ? Self.backupErrorMessage(error) : "Backup restored. Reopen Sliplet to refresh the wallet."
             }
         }
     }

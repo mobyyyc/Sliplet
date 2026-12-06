@@ -48,15 +48,23 @@ struct ReceiptBackupView: View {
                 } else {
                     if let preview = workspace.backupPreview {
                         Section("Restore preview") {
-                            LabeledContent("Receipts in backup", value: "\(preview.total)")
-                            LabeledContent("New receipts", value: "\(preview.added)")
-                            LabeledContent("Existing receipts skipped", value: "\(preview.skipped)")
-                            LabeledContent("Differing versions skipped", value: "\(preview.conflicts)")
-                            Text("Existing receipts, edits and wallet settings will stay unchanged. Only missing receipts will be added with their originals, history and split choices. Differing versions are included in the skipped count.")
+                            if preview.total > 0 || preview.shopping == nil {
+                                LabeledContent("Receipts in backup", value: "\(preview.total)")
+                                LabeledContent("New receipts", value: "\(preview.added)")
+                                LabeledContent("Existing receipts skipped", value: "\(preview.skipped)")
+                                LabeledContent("Differing versions skipped", value: "\(preview.conflicts)")
+                            }
+                            if let shopping = preview.shopping {
+                                LabeledContent("Shopping items in backup", value: "\(shopping.total)")
+                                LabeledContent("New shopping items", value: "\(shopping.added)")
+                                    .accessibilityIdentifier("newShoppingItems")
+                                LabeledContent("Existing shopping items skipped", value: "\(shopping.skipped)")
+                            }
+                            Text("Restore adds only missing records from this file. Your existing receipts, shopping items, and wallet preferences are kept.")
                                 .font(.footnote).foregroundStyle(.secondary)
-                            Button("Add \(preview.added) \(preview.added == 1 ? "receipt" : "receipts")") { workspace.confirmBackupRestore() }
+                            Button(restoreTitle(preview)) { workspace.confirmBackupRestore() }
                                 .buttonStyle(ReceiptProminentStyle())
-                                .disabled(preview.added == 0 || workspace.backupBusy).accessibilityIdentifier("confirmBackupRestore")
+                                .disabled(!preview.hasAdditions || workspace.backupBusy).accessibilityIdentifier("confirmBackupRestore")
                         }
                     } else {
                         Section {
@@ -94,7 +102,7 @@ struct ReceiptBackupView: View {
                                     .disabled(!passwordValid || workspace.backupBusy).accessibilityIdentifier("chooseBackupFile")
                             }
                         } footer: {
-                            Text(mode == .export ? "Includes every saved receipt and original image, revisions, review notes, archive/star choices, split choices and wallet preferences. You choose the destination in Files; the file is encrypted before it leaves Sliplet." : "Choose one .slipletbackup file in Files. Sliplet validates it before showing a preview. Restore adds missing receipts and keeps existing versions and wallet preferences.")
+                            Text(mode == .export ? "Includes saved receipts and original images, revisions, review notes, archive and star choices, split choices, wallet preferences, and your Shopping List. Sliplet encrypts the file before you save it to Files." : "Choose one .slipletbackup file in Files. Sliplet validates it before showing which receipts and shopping items can be added.")
                         }
                     }
                     if workspace.backupBusy { Section { ProgressView(mode == .export ? "Encrypting backup…" : "Checking or restoring backup…") } }
@@ -144,6 +152,14 @@ struct ReceiptBackupView: View {
             .onDisappear { if !selectingFile && workspace.backupExportURL == nil { clearPasswords() } }
         }.tint(.primary)
     }
+    private func restoreTitle(_ preview: ReceiptBackupPreview) -> String {
+        if let shopping = preview.shopping, shopping.added > 0 {
+            if preview.added > 0 { return "Add receipts and shopping items" }
+            return "Add \(shopping.added) \(shopping.added == 1 ? "shopping item" : "shopping items")"
+        }
+        return "Add \(preview.added) \(preview.added == 1 ? "receipt" : "receipts")"
+    }
+
     private func clearPasswords() { password = ""; confirmation = ""; selectionPassword = "" }
 }
 /// Export an already encrypted file; avoid FileDocument's whole-archive Data copy on the UI thread.

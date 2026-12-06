@@ -43,6 +43,19 @@ struct ShoppingList: Codable, Equatable, Sendable {
             && items.allSatisfy(\.isValid)
     }
 
+    func addingMissingItems(from incoming: ShoppingList) -> ShoppingList {
+        var merged = self
+        var ids = Set(items.map(\.id))
+        var purchases = Set(items.compactMap(\.purchase))
+        for item in incoming.items {
+            guard !ids.contains(item.id) else { continue }
+            if let purchase = item.purchase, !purchases.insert(purchase).inserted { continue }
+            ids.insert(item.id)
+            merged.items.append(item)
+        }
+        return merged
+    }
+
     mutating func apply(_ change: Change) {
         switch change {
         case .insert(let item, let position):

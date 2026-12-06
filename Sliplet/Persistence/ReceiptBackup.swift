@@ -12,7 +12,7 @@ enum ReceiptBackupError: Error, Equatable, LocalizedError {
         case .unsupported: "This backup version is not supported. Keep the file and try a newer Sliplet version."
         case .invalidArchive: "This backup is incomplete or invalid. Your wallet has not changed."
         case .authentication: "The password is incorrect or this backup is damaged. Your wallet has not changed."
-        case .limit: "This backup exceeds a supported limit: 1,000 receipts or 256 MB. Your wallet has not changed."
+        case .limit: "This backup exceeds a supported size limit for the file, receipts, or shopping list. Your wallet has not changed."
         case .assetCollision: "Original-image ownership conflicts with this wallet. Restore stopped without changing it."
         case .changedPreview: "The wallet changed after the preview. Choose the backup again to review an updated preview."
         case .unavailable: "The selected file could not be accessed. Choose an available backup in Files and try again."
@@ -26,12 +26,23 @@ struct ReceiptBackupManifest: Codable, Sendable {
     let createdAt: Date
     let receiptCount: Int
     let walletSettings: ReceiptWalletSettings
+    var shoppingItemCount: Int? = nil
 }
 struct ReceiptBackupPreview: Equatable, Sendable {
+    struct Shopping: Equatable, Sendable {
+        let total: Int
+        let missingIDs: [UUID]
+        var added: Int { missingIDs.count }
+        var skipped: Int { total - added }
+    }
+
     let total: Int
     let added: Int
     let skipped: Int
     let conflicts: Int
+    var shopping: Shopping? = nil
+
+    var hasAdditions: Bool { added > 0 || (shopping?.added ?? 0) > 0 }
 }
 
 /// Only an encrypted, fully validated isolated store survives preparation. No password is retained.

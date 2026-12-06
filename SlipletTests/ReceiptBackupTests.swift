@@ -35,14 +35,19 @@ import CryptoKit
     private func prepare(_ url: URL, password override: String? = nil) async throws -> ReceiptPreparedBackup {
         try await ReceiptBackupPreparation.prepare(url: url, password: override ?? password, permit: ReceiptOperationPermit())
     }
-    private func customArchive(records: [(ReceiptRecord, Data)], count: Int? = nil, schema: Int64 = 2) throws -> URL {
+    private func customArchive(records: [(ReceiptRecord, Data)], count: Int? = nil, schema: Int64 = 2,
+                               version: Int = 1, shoppingCount: Int? = nil, shoppingBytes: Data? = nil) throws -> URL {
         let url = try directory().appendingPathComponent("custom.slipletbackup"), lease = ReceiptOperationPermit()
         let writer = try ReceiptBackupArchive.Writer(url: url, password: password)
-        try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: 1, storeSchema: schema, createdAt: Date(),
-            receiptCount: count ?? records.count, walletSettings: ReceiptWalletSettings())), maximum: 16_384, permit: lease)
+        try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: version, storeSchema: schema, createdAt: Date(),
+            receiptCount: count ?? records.count, walletSettings: ReceiptWalletSettings(),
+            shoppingItemCount: shoppingCount)), maximum: 16_384, permit: lease)
         for (record, data) in records {
             try writer.write(JSONEncoder().encode(record), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
             try writer.write(data, maximum: ReceiptStore.maximumAssetBytes, permit: lease)
+        }
+        if let shoppingBytes {
+            try writer.write(shoppingBytes, maximum: ReceiptStore.maximumRecordBytes, permit: lease)
         }
         try writer.finish(); return url
     }
@@ -100,6 +105,124 @@ import CryptoKit
         XCTAssertTrue(ReceiptCompletion.isComplete(restored))
         let plan = SplitFixture.plan(restored)
         XCTAssertEqual(try ReceiptSplitEngine.compute(restored, plan: plan).total, 400)
+    }
+
+    func testShoppingBackupAcrossDifferentKeysPreservesExactSourceAndLocalEdits() async throws {
+        let source = try store(), target = try store(key: 0x73)
+        let receipt = try await record(source, finalized: true)
+        let line = try XCTUnwrap(receipt.current.fields.items.first)
+        let link = PurchaseEndpoint(receiptID: receipt.id, lineID: line.id)
+        let linked = try await source.addShoppingPurchase(link)
+        let manual = ShoppingList.Item(name: "FICTIONAL PRIVATE FRESH APPLES", quantity: 3, checked: true)
+        let expected = try await source.changeShoppingList(.insert(manual, at: 0))
+        let url = try await backup(source)
+        XCTAssertNil(try Data(contentsOf: url).range(of: Data(manual.name.utf8)))
+        let prepared = try await prepare(url)
+        XCTAssertEqual(prepared.manifest.version, 2)
+        XCTAssertEqual(prepared.manifest.shoppingItemCount, 2)
+
+        let preview = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        XCTAssertEqual(preview.added, 1)
+        XCTAssertEqual(preview.shopping?.missingIDs, [manual.id, linked.itemID])
+        _ = try await target.mergeBackup(prepared, expected: preview, permit: ReceiptOperationPermit())
+        let restored = try await target.shoppingList()
+        XCTAssertEqual(restored, expected)
+        let resolved = try await target.receipt(id: link.receiptID)
+        XCTAssertEqual(resolved?.current.fields.items.first { $0.id == link.lineID }, line)
+        let original = try await target.originalImage(receiptID: link.receiptID)
+        XCTAssertEqual(original, try SyntheticFixture.imageData())
+        let database = await target.directory.appendingPathComponent("receipts.sqlite")
+        XCTAssertNil(try Data(contentsOf: database).range(of: Data(manual.name.utf8)))
+
+        _ = try await target.changeShoppingList(.remove(id: linked.itemID))
+        let localLink = ShoppingList.Item(name: "FICTIONAL LOCAL PURCHASE NAME", quantity: 4, checked: true, purchase: link)
+        _ = try await target.changeShoppingList(.insert(localLink, at: 0))
+        let local = try await target.changeShoppingList(.edit(id: manual.id, name: "FICTIONAL LOCAL APPLES", quantity: 5))
+        let repeatPreview = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        XCTAssertFalse(repeatPreview.hasAdditions)
+        XCTAssertEqual(repeatPreview.shopping?.skipped, 2)
+        _ = try await target.mergeBackup(prepared, expected: repeatPreview, permit: ReceiptOperationPermit())
+        let afterRepeat = try await target.shoppingList()
+        XCTAssertEqual(afterRepeat, local)
+        try await source.close()
+        try await target.close()
+    }
+
+    func testLegacyBackupLeavesShoppingListAndShoppingOnlyBackupCanBeRestored() async throws {
+        let source = try store(), target = try store(key: 0x78)
+        let initial = ShoppingList.Item(name: "FICTIONAL LOCAL MILK")
+        _ = try await target.changeShoppingList(.insert(initial, at: 0))
+        let legacy = try await prepare(customArchive(records: []))
+        XCTAssertEqual(legacy.manifest.version, 1)
+        let legacyPreview = try await target.previewBackup(legacy, permit: ReceiptOperationPermit())
+        XCTAssertNil(legacyPreview.shopping)
+        _ = try await target.mergeBackup(legacy, expected: legacyPreview, permit: ReceiptOperationPermit())
+        let afterLegacy = try await target.shoppingList()
+        XCTAssertEqual(afterLegacy.items, [initial])
+
+        let incoming = ShoppingList.Item(name: initial.name, quantity: 2)
+        _ = try await source.changeShoppingList(.insert(incoming, at: 0))
+        let shoppingOnly = try await prepare(backup(source))
+        let preview = try await target.previewBackup(shoppingOnly, permit: ReceiptOperationPermit())
+        XCTAssertEqual(preview.total, 0)
+        XCTAssertTrue(preview.hasAdditions)
+        XCTAssertEqual(preview.shopping?.added, 1)
+        _ = try await target.mergeBackup(shoppingOnly, expected: preview, permit: ReceiptOperationPermit())
+        let restored = try await target.shoppingList()
+        XCTAssertEqual(restored.items, [initial, incoming])
+        try await source.close()
+        try await target.close()
+    }
+
+    func testShoppingRestoreRejectsWrongCountsAndChangedPreview() async throws {
+        let source = try store(), target = try store(key: 0x76)
+        let first = ShoppingList.Item(name: "FICTIONAL FIRST SHOPPING ITEM")
+        let second = ShoppingList.Item(name: "FICTIONAL SECOND SHOPPING ITEM")
+        _ = try await source.changeShoppingList(.insert(first, at: 0))
+        let list = try await source.changeShoppingList(.insert(second, at: 0))
+        let bytes = try JSONEncoder().encode(list)
+        await fails(try customArchive(records: [], version: 2, shoppingCount: 1, shoppingBytes: bytes), expected: .invalidArchive)
+        await fails(try customArchive(records: [], version: 2, shoppingCount: 2), expected: .invalidArchive)
+
+        let repeated = try JSONEncoder().encode(["items": [first, first]])
+        await fails(try customArchive(records: [], version: 2, shoppingCount: 2, shoppingBytes: repeated),
+                    expected: .invalidArchive)
+        let prepared = try await prepare(backup(source))
+        _ = try await target.changeShoppingList(.insert(first, at: 0))
+        let expected = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        XCTAssertEqual(expected.shopping?.missingIDs, [second.id])
+        _ = try await target.changeShoppingList(.remove(id: first.id))
+        let changed = try await target.changeShoppingList(.insert(second, at: 0))
+        do {
+            _ = try await target.mergeBackup(prepared, expected: expected, permit: ReceiptOperationPermit())
+            XCTFail("The same count with different items must require a new preview")
+        } catch { XCTAssertEqual(error as? ReceiptBackupError, .changedPreview) }
+        let kept = try await target.shoppingList()
+        XCTAssertEqual(kept, changed)
+        try await source.close()
+        try await target.close()
+    }
+
+    func testFailedCommitRollsBackReceiptsAndShoppingTogether() async throws {
+        let source = try store()
+        let receipt = try await record(source)
+        let line = try XCTUnwrap(receipt.current.fields.items.first)
+        _ = try await source.addShoppingPurchase(.init(receiptID: receipt.id, lineID: line.id))
+        let prepared = try await prepare(backup(source))
+        let target = try store(key: 0x79) { if $0 == .beforeCommit { throw ReceiptStoreError.injectedFailure } }
+        let preview = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        XCTAssertEqual(preview.added, 1)
+        XCTAssertEqual(preview.shopping?.added, 1)
+        do {
+            _ = try await target.mergeBackup(prepared, expected: preview, permit: ReceiptOperationPermit())
+            XCTFail("Injected failure should roll the entire import back")
+        } catch { XCTAssertEqual(error as? ReceiptStoreError, .injectedFailure) }
+        let receipts = try await target.receipts()
+        let list = try await target.shoppingList()
+        XCTAssertTrue(receipts.isEmpty)
+        XCTAssertTrue(list.items.isEmpty)
+        try await source.close()
+        try await target.close()
     }
 
     func testMergeIsIdempotentAndDivergentExistingEditsWin() async throws {
