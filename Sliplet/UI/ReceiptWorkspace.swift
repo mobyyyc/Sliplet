@@ -1370,6 +1370,22 @@ final class ReceiptWorkspace {
             }
         }
     }
+    func loadShoppingList() async throws -> ShoppingList {
+        guard active, !privacyCovered, availability == .ready, let store else { throw ReceiptStoreError.closed }
+        let session = sessionID
+        let list = try await store.shoppingList()
+        guard isCurrent(session), !privacyCovered else { throw CancellationError() }
+        return list
+    }
+
+    func changeShoppingList(_ change: ShoppingList.Change) async throws -> ShoppingList {
+        guard active, !privacyCovered, availability == .ready, let store else { throw ReceiptStoreError.closed }
+        let session = sessionID
+        let list = try await store.changeShoppingList(change, permit: permit)
+        guard isCurrent(session), !privacyCovered else { throw CancellationError() }
+        return list
+    }
+
     @discardableResult
     func saveReturnReminder(_ reminder: ReceiptReturnReminder?, receiptID: UUID) async throws -> Bool {
         guard active, !privacyCovered, flow == .detail, selected?.id == receiptID,

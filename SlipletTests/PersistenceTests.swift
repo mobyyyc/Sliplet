@@ -83,6 +83,74 @@ final class PersistenceTests: XCTestCase {
         try await reopened.close()
     }
 
+    func testShoppingListEncryptsItemsAndCombinesChangesAcrossConnections() async throws {
+        let url = try directory(); defer { clean(url) }
+        let store = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        let initial = try await store.shoppingList()
+        XCTAssertTrue(initial.items.isEmpty)
+        let otherConnection = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        let oats = ShoppingList.Item(name: "FICTIONAL PRIVATE ROLLED OATS")
+        let lemons = ShoppingList.Item(name: "FICTIONAL PRIVATE LEMONS", quantity: 3)
+        async let first = store.changeShoppingList(.insert(oats, at: 0))
+        async let second = otherConnection.changeShoppingList(.insert(lemons, at: 0))
+        _ = try await (first, second)
+
+        _ = try await store.changeShoppingList(.check(id: oats.id, checked: true))
+        let edited = try await otherConnection.changeShoppingList(.edit(id: oats.id, name: oats.name, quantity: 2))
+        XCTAssertEqual(edited.items.count, 2)
+        XCTAssertEqual(edited.items.first { $0.id == oats.id }?.quantity, 2)
+        XCTAssertEqual(edited.items.first { $0.id == oats.id }?.checked, true)
+
+        try await otherConnection.close()
+        try await store.close()
+        let raw = try rawDatabase(url)
+        let rows = try raw.run("SELECT value FROM metadata WHERE name = 'shopping-list'")
+        guard case .blob(let payload) = try XCTUnwrap(rows.first?.first) else {
+            return XCTFail("Expected an encrypted payload")
+        }
+        XCTAssertNil(payload.range(of: Data(oats.name.utf8)))
+        XCTAssertNil(payload.range(of: Data(lemons.name.utf8)))
+        try raw.close()
+
+        let reopened = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        let restored = try await reopened.shoppingList()
+        XCTAssertEqual(restored, edited)
+        let removed = try await reopened.changeShoppingList(.remove(id: lemons.id))
+        XCTAssertEqual(removed.items.map(\.id), [oats.id])
+        let undone = try await reopened.changeShoppingList(.insert(lemons, at: 0))
+        let retried = try await reopened.changeShoppingList(.insert(lemons, at: 0))
+        XCTAssertEqual(undone, retried)
+        XCTAssertEqual(retried.items.map(\.id), [lemons.id, oats.id])
+        try await reopened.close()
+    }
+
+    func testShoppingListRollsBackRevokedAndFailedChanges() async throws {
+        let url = try directory(); defer { clean(url) }
+        let store = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        let item = ShoppingList.Item(name: "FICTIONAL PRIVATE COFFEE")
+        let saved = try await store.changeShoppingList(.insert(item, at: 0))
+        let permit = ReceiptOperationPermit()
+        permit.revoke()
+        do {
+            _ = try await store.changeShoppingList(.remove(id: item.id), permit: permit)
+            XCTFail("A revoked permit must not remove a shopping item")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        let afterRevoke = try await store.shoppingList()
+        XCTAssertEqual(afterRevoke, saved)
+        try await store.close()
+
+        let failing = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key)) { point in
+            if point == .beforeCommit { throw ReceiptStoreError.injectedFailure }
+        }
+        do {
+            _ = try await failing.changeShoppingList(.check(id: item.id, checked: true))
+            XCTFail("A failed write must not check off the item")
+        } catch { XCTAssertEqual(error as? ReceiptStoreError, .injectedFailure) }
+        let afterFailure = try await failing.shoppingList()
+        XCTAssertEqual(afterFailure, saved)
+        try await failing.close()
+    }
+
     func testExistingWalletPreferencesKeepSwipeActionsAndDefaultPaperAppearance() throws {
         let legacy = Data(#"{"leftSwipe":"delete","rightSwipe":"none"}"#.utf8)
         let decoded = try JSONDecoder().decode(ReceiptWalletSettings.self, from: legacy)

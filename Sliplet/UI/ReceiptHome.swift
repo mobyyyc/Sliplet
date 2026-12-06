@@ -58,6 +58,7 @@ struct ReceiptHome: View {
     @State private var recoveryAISettings = false
     @State private var walletInformation = false
     @State private var showingSavedDrafts = false
+    @State private var showingShoppingList = false
     @State private var chosenSavedDraft: UUID?
     @State private var purchaseOverview: ReceiptOverviewNavigation?
     @State private var presentedPurchaseOverview: ReceiptOverviewNavigation?
@@ -180,7 +181,7 @@ struct ReceiptHome: View {
         guard scenePhase == .active, workspace.active, !workspace.privacyCovered,
               workspace.availability == .ready, !workspace.saving,
               workspace.flow == .wallet || workspace.flow == .detail,
-              !showingReturnReminder, !settings, !sharingReceipt, !walletInformation,
+              !showingReturnReminder, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
               !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
               presentedPurchaseOverview == nil,
@@ -281,6 +282,14 @@ struct ReceiptHome: View {
         .sheet(isPresented: $walletInformation) { WalletInformationView() }
         .sheet(isPresented: $settings) {
             ReceiptWalletSettingsView(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled)
+        }
+        .sheet(isPresented: $showingShoppingList) {
+            if workspace.active && !workspace.privacyCovered {
+                ShoppingListView(workspace: workspace)
+                    .dynamicTypeSize(typeSize)
+            } else {
+                ReceiptLockScreen()
+            }
         }
         .sheet(isPresented: $showingSavedDrafts, onDismiss: {
             let id = chosenSavedDraft
@@ -1086,8 +1095,9 @@ struct ReceiptHome: View {
         if overviewReceiptID != nil && workspace.flow != .wallet {
             ReceiptSearchDetailView(workspace: workspace)
         } else {
-            ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled, openOverview: showPurchaseOverview, openSavedDrafts: openSavedDrafts,
-                               requestDelete: requestBrowseDeletion)
+            ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
+                               openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
+                               openSavedDrafts: openSavedDrafts, requestDelete: requestBrowseDeletion)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if workspace.flow == .wallet || workspace.searching {
                         bottomActions(for: .wallet).modifier(ReceiptActionBarLayout())

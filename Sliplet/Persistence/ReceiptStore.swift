@@ -580,6 +580,40 @@ actor ReceiptStore {
         }
     }
 
+    private static let shoppingListContext = "Sliplet/shopping-list/v1"
+
+    func shoppingList() throws -> ShoppingList {
+        guard let row = try database.run("SELECT value FROM metadata WHERE name = 'shopping-list'").first else {
+            return ShoppingList()
+        }
+        guard case .blob(let sealed) = row[0] else { throw ReceiptStoreError.corruptStore }
+        let bytes = try cipher.open(sealed, context: Self.shoppingListContext)
+        guard let list = try? JSONDecoder().decode(ShoppingList.self, from: bytes), list.isValid else {
+            throw ReceiptStoreError.corruptStore
+        }
+        return list
+    }
+
+    func changeShoppingList(_ change: ShoppingList.Change, permit: ReceiptOperationPermit? = nil) throws -> ShoppingList {
+        try database.transaction(permit: permit) {
+            let previous = try shoppingList()
+            var list = previous
+            list.apply(change)
+            guard list.isValid else { throw ReceiptStoreError.corruptStore }
+            guard list != previous else { return list }
+
+            let bytes = try JSONEncoder().encode(list)
+            guard bytes.count <= Self.maximumRecordBytes else { throw ReceiptStoreError.sizeLimit }
+            let payload = try cipher.seal(bytes, context: Self.shoppingListContext)
+            try database.run("INSERT INTO metadata(name, value) VALUES ('shopping-list', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                             [.blob(payload)])
+            #if DEBUG
+            try fault?(.beforeCommit)
+            #endif
+            return list
+        }
+    }
+
     func walletSettings() throws -> ReceiptWalletSettings {
         let rows = try database.run("SELECT value FROM metadata WHERE name = 'wallet-settings'")
         guard let row = rows.first else { return ReceiptWalletSettings() }

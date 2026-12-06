@@ -1,5 +1,11 @@
 # Task registry
 
+## Phase 28 · Shopping List
+
+P28-01 · An isolated native prototype verified the wallet entry, adding from purchased items, and check-off at the largest Dynamic Type size.
+
+P28-02 · Shopping List opens from the wallet, including empty wallets. Manually added items support name and quantity edits, check-off and uncheck, and swipe removal with undo. The list is persisted in the encrypted local store. Scoped Simulator UI and storage tests verified restart, the largest Dynamic Type size, concurrent writes, rollback, and existing receipt backup compatibility. The unsigned iOS Release build passed.
+
 ## Phase 27 · Receipt and wallet appearance
 
 P27-01 · Native light and dark prototypes for completed split and purchase history passed six targeted Simulator checks. The owner chose the original split appearance.

@@ -151,6 +151,7 @@ struct ReceiptWalletScene: View {
     @Bindable var workspace: ReceiptWorkspace
     let hapticFeedbackEnabled: Bool
     var openOverview: (String?) -> Void
+    var openShoppingList: () -> Void
     var openSavedDrafts: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
     @State private var presented: ReceiptRecord?
@@ -251,6 +252,9 @@ struct ReceiptWalletScene: View {
                                         }
                                         if workspace.hasBrowseFilters { Button("Clear filters", action: workspace.resetBrowseFilters).buttonStyle(ReceiptSecondaryStyle()) }
                                     }.multilineTextAlignment(.center)
+                                    Button("Shopping List", systemImage: "checklist", action: openShoppingList)
+                                        .buttonStyle(ReceiptSecondaryStyle())
+                                        .accessibilityIdentifier("openShoppingList")
                                     Label("Private · on this device", systemImage: "lock").font(.footnote).padding(.top, 4)
                                 }
                                 .padding(.horizontal, 8).padding(.vertical, 32)
@@ -736,7 +740,7 @@ struct ReceiptWalletScene: View {
                     }, showOverview: {
                         saveWalletPosition(in: geometry)
                         openOverview(records.last.flatMap(ReceiptHistory.monthKey))
-                    }, jumpToLatest: jump)
+                    }, openShoppingList: openShoppingList, jumpToLatest: jump)
             .fixedSize(horizontal: false, vertical: true)
             .allowsHitTesting(presented == nil)
     }
@@ -969,6 +973,7 @@ private struct WalletCrown: View {
     let draftCount: Int
     var showDrafts: () -> Void
     var showOverview: () -> Void
+    var openShoppingList: () -> Void
     var jumpToLatest: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.receiptWalletColor) private var walletColor
@@ -993,20 +998,46 @@ private struct WalletCrown: View {
                     }
                 }
                 Spacer(minLength: 6)
+                if !typeSize.isAccessibilitySize {
+                    Button("Shopping List", systemImage: "checklist", action: openShoppingList)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(ReceiptSecondaryStyle(circular: true))
+                        .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
+                        .accessibilityIdentifier("openShoppingList")
+                }
                 Button("Purchase overview", systemImage: "chart.bar", action: showOverview)
                     .labelStyle(.iconOnly)
+                    .font(typeSize.isAccessibilitySize ? .system(size: 21, weight: .medium) : nil)
                     .buttonStyle(ReceiptSecondaryStyle(circular: true))
                     .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
                     .accessibilityIdentifier("walletPurchaseOverview")
                 if count > 3 {
                     Button("Jump to newest receipt", systemImage: "arrow.down", action: jumpToLatest)
                         .labelStyle(.iconOnly)
+                        .font(typeSize.isAccessibilitySize ? .system(size: 21, weight: .medium) : nil)
                         .buttonStyle(ReceiptSecondaryStyle(circular: true))
                     .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
                         .accessibilityIdentifier("latestReceipt")
                 }
             }
             if draftCount > 0 && typeSize.isAccessibilitySize { draftButton }
+            if typeSize.isAccessibilitySize {
+                Button(action: openShoppingList) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "checklist")
+                            .font(.system(size: 20, weight: .medium))
+                            .accessibilityHidden(true)
+                        Text("Shopping List")
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.70)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(ReceiptSecondaryStyle())
+                .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
+                .accessibilityIdentifier("openShoppingList")
+            }
         }
         .foregroundStyle(palette.ink)
         .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 26)
