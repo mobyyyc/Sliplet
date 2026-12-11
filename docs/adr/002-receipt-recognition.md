@@ -1,5 +1,7 @@
 # ADR 002 — Vision and deterministic parsing for the manual-review pilot
 
+> Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
+
 Date: 2026-10-07. Status: **accepted for the five-receipt pilot; broader accuracy remains provisional**.
 
 ## Context
@@ -24,7 +26,7 @@ When AI is unavailable, refuses, fails structured generation, exceeds context or
 
 ## Evidence and remaining work
 
-See [OCR evaluation](../OCR_EVALUATION.md), [harness instructions](../../evaluation/receipt-eval/README.md) and aggregate evidence under `docs/evidence/t03/`. Real field/item accuracy was scored against the five checked human labels, matched to unchanged original-image hashes. The local review page supplies optional unverified OCR drafts and requires explicit field/item/amount/adjustment checks; null reference values are unscored unknowns. Actual invented-content adjudication and timed correction burden remain unmeasured.
+The pilot scored field and item accuracy against five human-checked receipts matched to the original image hashes. Reviewers checked fields, item amounts, and adjustments. Unknown reference values were excluded. The pilot did not measure invented-content adjudication or timed correction burden.
 
 Revisit the decision after an expanded retailer corpus, parser/source-binding improvements, timed correction usability and device testing. Prefer the approach that reduces verified correction burden without weakening provenance, offline behavior or exact reconciliation. Real B produced equal successful output across five repeat pairs; real C had only one successful pair, with four pairs containing failures (six total timeouts). A long synthetic image also demonstrated that a successful structured response can omit essentially all expected items. API success and equal failures are insufficient evidence of extraction quality.
 

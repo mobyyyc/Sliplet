@@ -1,5 +1,7 @@
 # T04 storage implementation and verification
 
+> Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
+
 Verified 2026-10-07 on Xcode 27.0 / Swift 6.4, iOS 27.0 (24A434), iPhone 18 Pro arm64 simulator `50661E83-1F58-466B-99F0-9DC517D8EC82`. All inputs were fictional. This task did not read the private receipt corpus, modify extraction/design artifacts, install software, start T05, commit or push. Coordinator registry changes belong to the main chat.
 
 ## Implemented boundary
@@ -31,17 +33,17 @@ The selected approach and protection/backup tradeoffs are in [ADR 003](adr/003-l
 | Directory/database/journal | Directory 0700, DB and live journal 0600. Directory/database backup exclusion flags true. Live journal contained no synthetic receipt or PNG marker. |
 | Physical file protection | **Unverified.** This simulator returned nil NSFileProtection attributes; dedicated hardware test explicitly skipped. Complete protection is requested by code/SQLite flags and verified by production-device open, but lock/unlock enforcement requires the later phone phase. |
 
-Reviewable evidence: [xcresult summary](evidence/t04/test-summary.json), [test suite excerpt](evidence/t04/test-results.txt), [validation summary and source hashes](evidence/t04/validation-summary.json), [generated simulator entitlements](evidence/t04/simulator-entitlements.plist). Xcode embeds these in the executable’s Simulator entitlement section; the ad-hoc signature itself has [empty entitlements](evidence/t04/simulator-signature-entitlements.txt). The emitted XML was verified byte-for-byte in the built executable, and actual Simulator Keychain calls passed. This is not device provisioning evidence.
+Reviewable evidence: xcresult summary, test suite excerpt, validation summary and source hashes, generated simulator entitlements. Xcode embeds these in the executable’s Simulator entitlement section; the ad-hoc signature itself has empty entitlements. The emitted XML was verified byte-for-byte in the built executable, and actual Simulator Keychain calls passed. This is not device provisioning evidence.
 
 ## Actual separate-process checks
 
 The dedicated database is `Library/Application Support/T04SyntheticStore/receipts.sqlite`, using Keychain service `com.mobyyyc.RcpLens.T04-diagnostics` / account `synthetic-only-v1`. It cannot import private images or access the eventual application receipt store. Reports contain counts and booleans only.
 
-1. Debug process **33890** created one fictional record/image and corrected its unknown amount by appending a second draft revision. [Create report](evidence/t04/process-create.json).
-2. Termination and new process **33930** reopened the record through real Keychain, verified original extraction/image plus both revisions. [Reopen report](evidence/t04/process-reopen.json).
-3. Final bounded-cache diagnostic process **34200** received SIGKILL before COMMIT while inserting a 24 MiB padded fictional PNG BLOB. The resulting **30,216-byte hot rollback journal** had the SQLite hot header and no synthetic plaintext/PNG marker. [Hot journal proof](evidence/t04/process-crash-journal.json).
-4. Fresh process **34237** recovered one committed receipt, one asset, both revisions and original bytes. No interrupted receipt/image remained; journal removed and integrity_check returned ok. [Recovery report](evidence/t04/process-recovery.json).
-5. Process **34314** hard-deleted the receipt. Fresh process **34434** verified zero receipts/assets, no foreign-key violations and integrity_check ok. [Delete report](evidence/t04/process-delete.json), [deletion reopen report](evidence/t04/process-deletion-reopen.json).
+1. Debug process **33890** created one fictional record/image and corrected its unknown amount by appending a second draft revision. Create report.
+2. Termination and new process **33930** reopened the record through real Keychain, verified original extraction/image plus both revisions. Reopen report.
+3. Final bounded-cache diagnostic process **34200** received SIGKILL before COMMIT while inserting a 24 MiB padded fictional PNG BLOB. The resulting **30,216-byte hot rollback journal** had the SQLite hot header and no synthetic plaintext/PNG marker. Hot journal proof.
+4. Fresh process **34237** recovered one committed receipt, one asset, both revisions and original bytes. No interrupted receipt/image remained; journal removed and integrity_check returned ok. Recovery report.
+5. Process **34314** hard-deleted the receipt. Fresh process **34434** verified zero receipts/assets, no foreign-key violations and integrity_check ok. Delete report, deletion reopen report.
 
 An earlier 8 MiB abrupt-exit trial left a non-hot journal; it verified reopen but did not establish spilled-page recovery. The final test deliberately bounded the SQLite cache and used 24 MiB to establish the hot-journal condition above. Earlier unsigned tests failed Keychain with -34018, and an overly broad protection assertion failed because Simulator returns no attribute. The simulator-only entitlement, ad-hoc signing and explicit physical-protection skip resolved those test assumptions. These are documented environmental limits, not substituted security passes.
 

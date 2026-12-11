@@ -1,5 +1,7 @@
 # Guided receipt camera
 
+> Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
+
 Choose **Import receipt → Take a photo**. Sliplet opens a full-screen rear-camera preview with rounded corner guides, frosted guidance and soft shading behind the controls. A short reminder asks you to keep all four edges visible and avoid glare. Landscape places the guide beside the controls. Glass controls match the rest of the app. Cancel and confirmation actions use the shared 44-point baseline; the capture shutter uses a familiar 72-point camera target. Controls and guidance grow with Dynamic Type, with vertically arranged photo-confirmation actions when needed. Reduced Motion removes the capture-state fade.
 
 Tap the shutter, then check the photo. **Retake** drops that capture and resumes the camera. **Use photo** closes capture before starting the existing local Vision/parser review. Nothing is saved until you explicitly save a draft or finish a reviewed receipt. The original encoded image, including orientation, is retained; the guide does not crop it. The confirmation preview alone is downsampled. Capture does not write to Photos or request microphone access. Flash is off; supported continuous focus/exposure/white balance modes are enabled.
@@ -20,4 +22,4 @@ If you denied Camera, use **Open Settings**, enable Camera for Sliplet, and reop
 
 ## Verification scope
 
-Simulator has no physical camera. Debug tests inject clearly fictional image bytes and camera states only when the isolated synthetic store is explicitly selected. They test the actual confirmation-to-Vision/parser-to-storage path, cancellation, background clearing, permission alternatives, retries, large text and landscape. Release excludes those injection branches. Actual permission prompts, live orientation, autofocus/exposure and receipt sharpness require the physical test above; an unsigned iPhone SDK build establishes compilation, not hardware capture. Evidence: [guided camera validation](evidence/t08-camera/README.md).
+Simulator has no physical camera. Debug tests inject clearly fictional image bytes and camera states only when the isolated synthetic store is explicitly selected. They test the actual confirmation-to-Vision/parser-to-storage path, cancellation, background clearing, permission alternatives, retries, large text and landscape. Release excludes those injection branches. Actual permission prompts, live orientation, autofocus/exposure and receipt sharpness require the physical test above; an unsigned iPhone SDK build establishes compilation, not hardware capture. Evidence: guided camera validation.

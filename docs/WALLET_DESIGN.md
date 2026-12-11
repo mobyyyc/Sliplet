@@ -1,5 +1,7 @@
 # T05 follow-up: receipt wallet
 
+> Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
+
 The user's 2026-10-08 direction supersedes the earlier compact recent-three-card layout. The sections below preserve the T05 design history. T06 is implemented and pushed; T07 awaits separate approval.
 
 ## Interaction and appearance
@@ -32,7 +34,7 @@ Organization is stored inside the authenticated encrypted receipt payload. Old d
 
 ## Verification
 
-The current elastic stack is recorded in [t05-elastic-stack](evidence/t05-elastic-stack/validation-summary.json). Earlier [leather pocket evidence](evidence/t05-leather-wallet/) remains unchanged. Exported screenshots and movies use the isolated fictional store; no personal originals or receipt fields are included.
+The current elastic stack is recorded in t05-elastic-stack. Earlier leather pocket evidence remains unchanged. Exported screenshots and movies use the isolated fictional store; no personal originals or receipt fields are included.
 
 The projection’s unit checks cover monotonic order, gap bounds, inverse mapping, peak travel speed and the anchored joint end spring across different viewport heights. A separate sample-addition test proves that exactly ten marked samples append without changing an existing receipt or settings and that a repeated addition adds zero duplicates. Native checks measure wider reading-zone gaps and different actual travel distances during the same slow swipe, reverse the swipe to check continuity, and open/return from the projected frame. Short-stack tests retain the back/paper/front pixel checks for one, two and three receipts. Existing swipe, archive/star, delete, date, paper appearance, 30-receipt navigation and native accessibility checks are rerun. Final verification covers thirteen unique native cases across two disjoint runs with identical final app sources, plus a repeated elastic case for animation capture. Fifty-one unique unit checks pass across the full suite and the separate sample-addition test; one physical-device check skips. Unit runs precede a UI-only immutable-render-snapshot fix, with projection/domain code unchanged. Three pre-existing review-screen invalid-frame runtime warnings remain, matching the preceding wallet run. Exact run scope and limits are in the manifest.
 
@@ -40,15 +42,15 @@ The requested demo data comprises ten clearly marked fictional No Frills, Costco
 
 Twelve existing narrow contrast exceptions remain documented, with strict structural checks and no broadened exception rules. Device accessibility, camera and physical file protection remain later iPhone checks. Recognition accuracy is not re-scored. The user accepted T05 and approved T06 on 2026-10-08.
 
-Review the [stretched reading zone and compressed pocket](evidence/t05-elastic-stack/elastic-stack-rest.png), [stack after a short upward swipe](evidence/t05-elastic-stack/elastic-stack-pulled.png), and [one receipt still tucked into the wallet](evidence/t05-elastic-stack/native-one-wallet.png).
+Review the stretched reading zone and compressed pocket, stack after a short upward swipe, and one receipt still tucked into the wallet.
 
-Review the [final stretch/reverse/detail-return animation](evidence/t05-elastic-stack/elastic-scroll-motion.mp4), [dark paper](evidence/t05-elastic-stack/elastic-stack-dark.png) and [white paper in Dark Mode](evidence/t05-elastic-stack/elastic-stack-white-dark.png).
+Review the final stretch/reverse/detail-return animation, dark paper and white paper in Dark Mode.
 
 ## Pocket shadow refinement
 
 The opaque backing beneath the pocket previously cut receipt shadows at a horizontal plane, visible beside the leather front. Its upper edge now fades from transparent to opaque across 32 points behind the front panel. This lets the paper and its shadows disappear into the pocket together; the lower backing remains solid. The rear panel, receipt and leather front retain their depth order, and the same feathered backing moves with the wallet during expansion, return and the joint end spring. The backing remains non-interactive.
 
-The earlier elastic-stack verification above is historical. The combined T06 update records the affected short-stack layering, open/return and elastic-scroll reruns and final source fingerprints in [current verification](evidence/t06-splitting/validation-summary.json).
+The earlier elastic-stack verification above is historical. The combined T06 update records the affected short-stack layering, open/return and elastic-scroll reruns and final source fingerprints in current verification.
 
 ## Receipt transition simplification · 2026-10-08
 
@@ -56,4 +58,4 @@ The detail transition now uses a single frozen set of visible papers. The live s
 
 The motion has a bounded 0.38-second ease in/out; Reduced Motion uses a 0.12-second fade. Offscreen destinations include the system insets and a shadow margin. Only visible neighbours are cloned, the receipt ordering is frozen during detail, and reading-scroll updates stay inside the selected-paper subtree. Wallet height/scroll/frame observations remain frozen until return completes. A canceled original-image load does not display a loading indicator during return. Native rubber-banding and the elastic scrolling curve are unchanged.
 
-Current verification and fictional motion captures are recorded in [the transition evidence](evidence/t06-wallet-transition/README.md). Earlier captures remain historical. Simulator automation timings include event synthesis and quiescence and are not application frame times; physical iPhone profiling remains a later check.
+Current verification and fictional motion captures are recorded in the transition evidence. Earlier captures remain historical. Simulator automation timings include event synthesis and quiescence and are not application frame times; physical iPhone profiling remains a later check.

@@ -1,15 +1,5 @@
 # User workflow
 
-## Current direction · 2026-10-13
-
-The user accepts Phase 3 based on their Simulator check and moves on; a Phase 3 phone update/walkthrough is no longer the next prerequisite. Phase 4 **P4-01 is approved and verified**, with primarily Simulator-based receipt-accuracy testing and a read-only planning subagent explicitly requested. Follow [the Phase 4 proposal](PHASE4_RECOGNITION.md). P4-01 completed the actual Simulator import baseline and failure map. P4-02 through P4-06 remain unstarted and each needs separate approval. Existing five receipts are development data. Main remains the sole user coordination point, with on-device recognition and private evidence preserved. Historical phone-measurement limitations below remain limitations, not failed prerequisites or newly passed checks. P4-01: 10 successful imports, five stable repeat pairs and preserved draft round trips; parser purchase recovery 53/66, three currency-unresolved receipts, zero fully correct receipts and zero held-out purchases. [Measured report](RECOGNITION_LAB.md). Production app source is unchanged.
-
-Use the original planning chat as the main point of contact. Seven Phase 1 task chats were archived on 2026-10-09; their implementation evidence remains in the repository. Five Phase 2 chats are prepared in the “Sliplet · Phase 2” sidebar section, with Main first. The user does not need to choose among them or copy messages between them.
-
-## Current phase · 2026-10-12
-
-Phase 3 is explicitly authorized as a complete audit, repair and verification pass in Main. All five Phase 2 work chats are archived; no new chats or agents were created. Follow [the current Phase 3 plan](PHASE3_UX.md), rather than dispatching the historical Phase 2 order below. After verified commit/push, Main reports the result and asks approval for the concrete in-place phone update and walkthrough. Physical acceptance remains separate from Simulator tests.
-
 ## Starting
 
 The user approves one task at a time in this main chat. Saying "approved" in response to the proposed next task authorizes the main chat to start that task in its existing task chat and send the follow-ups necessary to complete it. The user approved T01, then T02, then T03, then T04, then T05 on 2026-10-07.
@@ -49,11 +39,3 @@ Give design preferences, receipt-folder locations, corrections and demo feedback
 - Extraction evaluation and any private real-receipt dataset required.
 - Imported-image demo walkthrough.
 - Split/search demo before physical iPhone camera work.
-
-## Phase 2 preparation
-
-The user requested the old-task cleanup and five corresponding Phase 2 chats on 2026-10-09. These chats have only read the roadmap/workflow and acknowledged their pending status; this request does not start the recognition audit. Detailed scopes, acceptance criteria and chat identities are in TASKS.md. The actual repository is /Users/moby/Desktop/cs/Sliplet, even if the saved desktop project still displays its former RcpLens name/path. Always use the actual path for repository work.
-
-## Historical handoff · 2026-10-09
-
-P2-01 through P2-05 implementations have been individually approved and accepted in Main. P2-05 adds password-encrypted portable backups and merge-only restore. Next is the guided personal v0.2 iPhone walkthrough, requiring separate user approval; stay in Main. Follow [personal release protocol](PERSONAL_RELEASE.md). Real accuracy, human correction time and phone acceptance remain open.

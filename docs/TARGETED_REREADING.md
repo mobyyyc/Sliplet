@@ -1,5 +1,7 @@
 # P4-05 — Targeted help in review
 
+> Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
+
 2026-10-16. Explicit, on-device assistance in the focused correction editor. Automatic imports still use the existing single read; P4-03 automatic promotion remains disabled.
 
 ## User flow
@@ -18,7 +20,7 @@ An accepted event retains the original asset digest, selected region, OCR revisi
 
 ## Validation and limits
 
-Final native run on Xcode 27.1 / iOS 27.0: 94 methods executed, 93 passed, one hardware-only skip, zero failures. This includes the clipped-boundary regression and all eight EXIF orientations. Both final Simulator UI methods passed on Xcode 27 / iOS 27.0 after the boundary fix; their fictional light/dark screenshots were inspected. The intervening Xcode update initially blocked the final native rerun until first-launch setup completed; that infrastructure failure did not execute tests. See [validation record](evidence/p4-05/validation.json) for source fingerprints. Native tests cover exact literal conversion, transactional edits, malformed evidence, legacy decoding, persistence/backup and all eight EXIF orientations with real Vision. Focused Simulator UI checks exercise actual region reading, explicit selection, nested cancellation, Apply and independent review gates. Fictional fixtures are used throughout.
+Final native run on Xcode 27.1 / iOS 27.0: 94 methods executed, 93 passed, one hardware-only skip, zero failures. This includes the clipped-boundary regression and all eight EXIF orientations. Both final Simulator UI methods passed on Xcode 27 / iOS 27.0 after the boundary fix; their fictional light/dark screenshots were inspected. The intervening Xcode update initially blocked the final native rerun until first-launch setup completed; that infrastructure failure did not execute tests. See validation record for source fingerprints. Native tests cover exact literal conversion, transactional edits, malformed evidence, legacy decoding, persistence/backup and all eight EXIF orientations with real Vision. Focused Simulator UI checks exercise actual region reading, explicit selection, nested cancellation, Apply and independent review gates. Fictional fixtures are used throughout.
 
 Early UI attempts exposed an offscreen lazy Form row in the test driver and an actual missing full-row hit target. The driver now scrolls to candidates; candidate rows now accept taps throughout their bounds. The drawing check also exposed boundary-crossing OCR observations; these are now omitted while valid contained rows remain available. All 4,211 preexisting private/signing files remain byte-identical. No private receipt text or images are included in public evidence.
 
