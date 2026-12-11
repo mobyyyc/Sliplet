@@ -251,7 +251,7 @@ actor ReceiptStore {
                 now: Date = Date(), correction: ReceiptFields? = nil,
                 review: ReceiptRevision.Review = .draft, reviewInput: Data? = nil, permit: ReceiptOperationPermit? = nil, pendingImportID: UUID? = nil) throws -> ReceiptRecord {
         try permit?.check()
-        guard !originalImage.isEmpty, ["image/png", "image/jpeg", "image/heic", "image/heif"].contains(mediaType) else {
+        guard !originalImage.isEmpty, ["image/png", "image/jpeg", "image/heic", "image/heif", ReceiptPDF.mediaType].contains(mediaType) else {
             throw ReceiptStoreError.invalidAsset
         }
         guard originalImage.count <= Self.maximumAssetBytes else { throw ReceiptStoreError.sizeLimit }
@@ -375,7 +375,7 @@ actor ReceiptStore {
 
     func readPendingImport() throws -> (ReceiptImportCheckpoint, ReceiptImage) {
         guard let checkpoint = try pendingImportCheckpoint() else { throw ReceiptStoreError.corruptStore }
-        return (checkpoint, try ReceiptImage.decode(pendingImportPhoto(id: checkpoint.id)))
+        return (checkpoint, try ReceiptImage.decodeOriginal(pendingImportPhoto(id: checkpoint.id)))
     }
 
     func discardPendingImport(permit: ReceiptOperationPermit) throws {
@@ -727,11 +727,11 @@ actor ReceiptStore {
         try record.validate()
         guard bytes.count <= maximumAssetBytes, bytes.count == record.asset.byteCount,
               Data(SHA256.hash(data: bytes)) == record.asset.sha256,
-              ["image/png", "image/jpeg", "image/heic", "image/heif"].contains(record.asset.mediaType) else {
+              ["image/png", "image/jpeg", "image/heic", "image/heif", ReceiptPDF.mediaType].contains(record.asset.mediaType) else {
             throw ReceiptBackupError.invalidArchive
         }
         // Validate encoded originals, retaining the exact bytes/metadata; never re-encode or OCR them.
-        let decoded = try ReceiptImage.decode(bytes)
+        let decoded = try ReceiptImage.decodeOriginal(bytes)
         guard decoded.mediaType == record.asset.mediaType else { throw ReceiptBackupError.invalidArchive }
         guard record.original.rawOCR.count <= 10_000, record.original.issues.count <= 10_000,
               record.original.rawParserOutput.count <= 2 * 1024 * 1024, record.revisions.count <= 1_000 else {

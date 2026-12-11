@@ -66,6 +66,7 @@ struct ReceiptSessionView: View {
                 if appLock.unlocked { activateWorkspace() }
                 else { await appLock.unlock() }
                 #if DEBUG
+                ReceiptPDFFixture.seedFilesIfRequested()
                 await SyntheticNativePreview.run(workspace)
                 await SyntheticNativePreview.addRequestedDemoReceipts(workspace)
                 #endif

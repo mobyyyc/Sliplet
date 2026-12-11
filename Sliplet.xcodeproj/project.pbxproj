@@ -393,6 +393,7 @@
 				DEVELOPMENT_TEAM = BXLSLLMSM9;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Sliplet;
+				"INFOPLIST_FILE[sdk=iphonesimulator*]" = "Configuration/PDFPrototypeSimulator-Info.plist";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo of a receipt to read and save it on this device.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Use Face ID to unlock your receipts in Sliplet.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save the receipt image you choose to your photo library.";

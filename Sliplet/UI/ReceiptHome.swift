@@ -125,6 +125,10 @@ struct ReceiptHome: View {
         case .success(let urls):
             guard let first = urls.first else { return }
             if mode == .queue || (mode == .check && urls.count > 1) {
+                guard !urls.contains(where: { $0.pathExtension.lowercased() == "pdf" }) else {
+                    workspace.sharedReceiptError = "Choose one PDF at a time."
+                    return
+                }
                 workspace.queueFiles(urls, onQueued: showQueuedPhotos)
             } else {
                 workspace.importFile(first, chooseRecognition: true, replacingPendingImport: mode == .replace)
@@ -210,7 +214,7 @@ struct ReceiptHome: View {
                 photoPickerMode = nil
             }.ignoresSafeArea()
         }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.png, .jpeg, .heic, .heif],
+        .fileImporter(isPresented: $files, allowedContentTypes: [.png, .jpeg, .heic, .heif, .pdf],
                       allowsMultipleSelection: filePickerMode != .replace && availableQueueSlots > 1) { result in
             finishFilePicker(result, session: session)
         }

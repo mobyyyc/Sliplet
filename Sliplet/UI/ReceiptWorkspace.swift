@@ -569,7 +569,7 @@ final class ReceiptWorkspace {
 
     func startImport(modelReader: (any ReceiptModelReader)? = nil, chooseRecognition: Bool = false,
                      fromCamera: Bool = false, replacingPendingImport: Bool = false,
-                     sharedReceiptID: UUID? = nil, _ load: @escaping @Sendable () async throws -> Data) {
+                     sharedReceiptID: UUID? = nil, allowPDF: Bool = false, _ load: @escaping @Sendable () async throws -> Data) {
         guard active, !privacyCovered, availability == .ready, !saving, let store else { return }
         if replacingPendingImport {
             guard flow == .wallet, hasPendingImport, !importReplacementReady else { return }
@@ -589,7 +589,7 @@ final class ReceiptWorkspace {
                 // Image validation is performed off the UI thread, preserving encoded bytes.
                 let validationStarted = ReceiptImportTiming.begin()
                 let decode = Task.detached(priority: .userInitiated) { () throws -> (ReceiptImage, Data, UIImage?) in
-                    let image = try ReceiptImage.decode(data)
+                    let image = try allowPDF ? ReceiptImage.decodeOriginal(data) : ReceiptImage.decode(data)
                     let hash = Data(SHA256.hash(data: data))
                     ReceiptImportTiming.end(.importValidate, since: validationStarted)
                     try Task.checkCancellation()
@@ -625,9 +625,10 @@ final class ReceiptWorkspace {
                 }
                 self.prepareImportPhoto(image, hash: hash, preview: preview, id: id, fromCamera: fromCamera)
                 if sharedReceiptID == nil {
-                    self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id), original: image.bytes)
+                    self.enqueueImportCheckpoint(store: store, checkpoint: self.importCheckpoint(id: id), original: image.originalBytes)
                 }
-                if let modelReader { self.readModelImage(using: modelReader) }
+                if image.pdfBytes != nil { self.readImage() }
+                else if let modelReader { self.readModelImage(using: modelReader) }
                 else if chooseRecognition {
                     self.flow = .preparingUpload
                     ReceiptImportTiming.end(.importToPhoto, since: importStarted)
@@ -686,13 +687,14 @@ final class ReceiptWorkspace {
             await previous?.value
             do {
                 // Commit the new photo and checkpoint together so any write failure leaves the old pair intact.
-                try await store.writePendingImport(checkpoint, original: replacement.image.bytes, permit: lease)
+                try await store.writePendingImport(checkpoint, original: replacement.image.originalBytes, permit: lease)
                 guard let self, self.isCurrent(session) else { return }
                 self.prepareImportPhoto(replacement.image, hash: replacement.hash, preview: replacement.preview,
                                         id: id, fromCamera: replacement.fromCamera)
                 self.importCheckpointError = nil
                 self.saving = false
-                self.flow = .preparingUpload
+                if replacement.image.pdfBytes != nil { self.readImage() }
+                else { self.flow = .preparingUpload }
             } catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false
@@ -792,7 +794,7 @@ final class ReceiptWorkspace {
         task = Task { [weak self] in
             do {
                 let (checkpoint, image) = try await store.readPendingImport()
-                let hash = await Task.detached(priority: .userInitiated) { Data(SHA256.hash(data: image.bytes)) }.value
+                let hash = await Task.detached(priority: .userInitiated) { Data(SHA256.hash(data: image.originalBytes)) }.value
                 guard let self, self.isCurrent(session), self.flow == .loading else { return }
                 self.pendingImportID = checkpoint.id; self.image = image
                 self.importPhotoHash = hash; self.acceptedDuplicatePhoto = checkpoint.acceptedDuplicatePhoto == true
@@ -801,7 +803,8 @@ final class ReceiptWorkspace {
                 self.importCovers = checkpoint.covers
                 if let review = checkpoint.review {
                     self.draft = review.draft; self.extraction = review.extraction; self.flow = .review
-                } else { self.flow = .preparingUpload }
+                } else if image.pdfBytes != nil { self.readImage() }
+                else { self.flow = .preparingUpload }
             } catch {
                 guard let self, self.isCurrent(session), self.flow == .loading else { return }
                 self.flow = .wallet
@@ -846,7 +849,7 @@ final class ReceiptWorkspace {
     }
 
     func importFile(_ url: URL, chooseRecognition: Bool = false, replacingPendingImport: Bool = false) {
-        startImport(chooseRecognition: chooseRecognition, replacingPendingImport: replacingPendingImport) {
+        startImport(chooseRecognition: chooseRecognition, replacingPendingImport: replacingPendingImport, allowPDF: true) {
             try await Self.readImportFile(url)
         }
     }
@@ -916,7 +919,7 @@ final class ReceiptWorkspace {
     /// Opt-in integration boundary. Existing imports continue to use local Vision.
     /// No in-flight response may overwrite edits, a new import, or a locked session.
     private func readModelImage(using reader: any ReceiptModelReader, credentialID: UUID? = nil, model: ReceiptAIModel? = nil) {
-        guard let image, active, !saving, selected == nil else { return }
+        guard let image, image.pdfBytes == nil, active, !saving, selected == nil else { return }
         let readStarted = ReceiptImportTiming.begin()
         task?.cancel(); worker?.cancel(); recognition?.cancel(); recognition = nil
         draft = ReceiptReviewDraft(); extraction = nil; sourceVisible = false
@@ -982,6 +985,10 @@ final class ReceiptWorkspace {
             let prepared = try adjustment.prepare(image)
             ReceiptImportTiming.end(.localImage, since: imageStarted)
             let visionStarted = ReceiptImportTiming.begin()
+            if let text = try ReceiptPDF.text(in: prepared) {
+                try Task.checkCancellation()
+                return try ReceiptParser.extraction(text, recognizer: "PDFKit embedded text")
+            }
             let result = try job.run(prepared, adaptive: adaptive)
             ReceiptImportTiming.end(.localVision, since: visionStarted)
             try Task.checkCancellation()
@@ -1096,7 +1103,7 @@ final class ReceiptWorkspace {
                 let recovery: Result<ReceiptEditCheckpoint?, Error>
                 do { recovery = .success(try await store.savedEdit(for: record.id)) }
                 catch { recovery = .failure(error) }
-                let decode = Task.detached(priority: .userInitiated) { try ReceiptImage.decode(bytes) }
+                let decode = Task.detached(priority: .userInitiated) { try ReceiptImage.decodeOriginal(bytes) }
                 let decoded = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
                 guard self.isCurrent(session), self.flow == loadingFlow, self.selected?.id == record.id else { return }
                 switch recovery {
@@ -1325,7 +1332,7 @@ final class ReceiptWorkspace {
                 if let old {
                     saved = try await store.revise(id: old.id, expectedRevision: old.current.id, fields: fields, review: review, reviewInput: encodedInput, permit: lease, resolvingEdit: resolvingEdit)
                 } else {
-                    saved = try await store.create(extraction: extraction, originalImage: image.bytes, mediaType: image.mediaType,
+                    saved = try await store.create(extraction: extraction, originalImage: image.originalBytes, mediaType: image.mediaType,
                         correction: fields, review: review, reviewInput: encodedInput, permit: lease, pendingImportID: importID)
                 }
                 try lease.check()
@@ -1518,7 +1525,7 @@ final class ReceiptWorkspace {
         let session = sessionID, lease = permit
         let bytes = try await store.originalImage(receiptID: id)
         try lease.check()
-        let image = try await Task.detached(priority: .userInitiated) { try ReceiptImage.decode(bytes) }.value
+        let image = try await Task.detached(priority: .userInitiated) { try ReceiptImage.decodeOriginal(bytes) }.value
         try lease.check()
         guard isCurrent(session) else { throw CancellationError() }
         return image

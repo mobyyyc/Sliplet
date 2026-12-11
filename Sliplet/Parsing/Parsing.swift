@@ -707,10 +707,10 @@ enum ReceiptParser {
         issue("source_review_required", observations.map(\.id))
         return result
     }
-    static func extraction(_ result: OCRResult) throws -> ReceiptExtraction {
+    static func extraction(_ result: OCRResult, recognizer: String = "Apple Vision accurate") throws -> ReceiptExtraction {
         let parsed = parse(result.lines)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        return ReceiptExtraction(capturedAt: Date(), recognizer: "Apple Vision accurate", recognizerVersion: String(result.revision),
+        return ReceiptExtraction(capturedAt: Date(), recognizer: recognizer, recognizerVersion: String(result.revision),
             parser: "Deterministic retailer Swift parser", parserVersion: version, rawOCR: result.lines,
             rawParserOutput: try encoder.encode(parsed), fields: parsed.fields(), issues: parsed.issues, readingEvidence: result.readingEvidence)
     }

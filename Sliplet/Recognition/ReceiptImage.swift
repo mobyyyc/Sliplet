@@ -9,6 +9,9 @@ struct ReceiptImage: Sendable {
     let pixelWidth: Int
     let pixelHeight: Int
 
+    var pdfBytes: Data? = nil
+    var originalBytes: Data { pdfBytes ?? bytes }
+
     static let maximumBytes = 32 * 1024 * 1024
 
     static func validateForHandoff(_ bytes: Data) throws {
@@ -47,11 +50,12 @@ struct ReceiptImage: Sendable {
 }
 
 enum ImportFailure: Error, Sendable {
-    case tooLarge, unsupportedImage, unavailableFile, noText, recognitionFailed
+    case tooLarge, unsupportedImage, unsupportedPDF, unavailableFile, noText, recognitionFailed
     var message: String {
         switch self {
         case .tooLarge: "Choose an image under 32 MB. Very large images cannot be stored."
         case .unsupportedImage: "This image could not be decoded. Choose a single PNG, JPEG or HEIC image."
+        case .unsupportedPDF: "Choose an unprotected PDF with one page."
         case .unavailableFile: "The image could not be accessed. It may be unavailable or access may have been denied. Try Files or another photo."
         case .noText: "No readable text was found. You can retry or enter the receipt manually while viewing the original."
         case .recognitionFailed: "Text recognition stopped. You can retry or enter the receipt manually while viewing the original."

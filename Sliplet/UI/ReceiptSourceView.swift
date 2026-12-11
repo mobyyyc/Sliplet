@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import PDFKit
 
 struct ReceiptSourceView: View {
     @Bindable var workspace: ReceiptWorkspace
@@ -13,11 +14,13 @@ struct ReceiptSourceView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Evidence", selection: $mode) {
-                    Text("Original image").tag(0)
+                    Text(workspace.image?.pdfBytes == nil ? "Original image" : "Original PDF").tag(0)
                     Text("Printed text").tag(1)
                 }.pickerStyle(.segmented).padding().accessibilityIdentifier("sourceMode")
                 if workspace.privacyCovered || !workspace.active {
                     ContentUnavailableView("Original locked", systemImage: "lock")
+                } else if mode == 0, let pdf = workspace.image?.pdfBytes {
+                    ReceiptOriginalPDF(bytes: pdf)
                 } else if mode == 0, let image = workspace.image {
                     ZoomReceiptImage(bytes: image.bytes, boxes: (workspace.extraction?.rawOCR ?? []).filter { workspace.sourceLineIDs.contains($0.id) }.compactMap(\.boundingBox), reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "sourceRaster")
                         .accessibilityIdentifier("sourceImage")
@@ -342,4 +345,21 @@ enum ReceiptSourceGeometry {
         // Keep surrounding context; the full image remains scrollable and resettable.
         return union.insetBy(dx: -size.width * 0.08, dy: -max(size.width * 0.12, union.height * 0.5)).intersection(bounds)
     }
+}
+
+private struct ReceiptOriginalPDF: UIViewRepresentable {
+    let bytes: Data
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.backgroundColor = .systemBackground
+        view.displayMode = .singlePage
+        view.displaysPageBreaks = false
+        view.document = PDFDocument(data: bytes)
+        view.autoScales = true
+        view.accessibilityIdentifier = "sourcePDF"
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {}
 }
