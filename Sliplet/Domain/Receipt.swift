@@ -374,12 +374,14 @@ struct ReceiptRecord: Codable, Equatable, Sendable, Identifiable {
     var isArchived: Bool { organization?.archived ?? false }
     var isStarred: Bool { organization?.starred ?? false }
     var note: String? { organization?.note }
+    var tags: [String] { organization?.tags ?? [] }
     var current: ReceiptRevision { revisions.last! }
 
     func validate() throws {
         try original.validate()
         try splitPlan?.validateStructure()
         try purchaseLinks?.validate(owner: self)
+        guard ReceiptTags.validate(tags) else { throw ReceiptValidationError.invalidEvidence }
         if let note, !ReceiptOrganization.isValidNote(note) || ReceiptOrganization.normalizedNote(note) != note {
             throw ReceiptValidationError.invalidEvidence
         }
@@ -421,6 +423,7 @@ struct ReceiptOrganization: Codable, Equatable, Sendable {
     var archived = false
     var starred = false
     var note: String? = nil
+    var tags: [String]? = nil
 
     static let noteCharacterLimit = 500
 

@@ -505,12 +505,30 @@ actor ReceiptStore {
         try permit?.check()
         let nextNote = note.flatMap(ReceiptOrganization.normalizedNote)
         if let nextNote, !ReceiptOrganization.isValidNote(nextNote) { throw ReceiptStoreError.sizeLimit }
-        return try database.transaction(permit: permit) {
-            guard var record = try load(id) else { throw ReceiptStoreError.notFound }
-            guard record.note == expectedNote else { throw ReceiptStoreError.editConflict }
-            guard record.note != nextNote else { return record }
-            var organization = record.organization ?? ReceiptOrganization()
+        return try updateReceiptMetadata(id: id, permit: permit) { organization in
+            guard organization.note == expectedNote else { throw ReceiptStoreError.editConflict }
             organization.note = nextNote
+        }
+    }
+
+    func setTags(id: UUID, expected: [String], tags: [String],
+                 permit: ReceiptOperationPermit? = nil) throws -> ReceiptRecord {
+        try permit?.check()
+        guard ReceiptTags.validate(tags) else { throw ReceiptStoreError.sizeLimit }
+        return try updateReceiptMetadata(id: id, permit: permit) { organization in
+            guard (organization.tags ?? []) == expected else { throw ReceiptStoreError.editConflict }
+            organization.tags = tags.isEmpty ? nil : tags
+        }
+    }
+
+    private func updateReceiptMetadata(id: UUID, permit: ReceiptOperationPermit?,
+                                       edit: (inout ReceiptOrganization) throws -> Void) throws -> ReceiptRecord {
+        try database.transaction(permit: permit) {
+            guard var record = try load(id) else { throw ReceiptStoreError.notFound }
+            let previous = record.organization ?? ReceiptOrganization()
+            var organization = previous
+            try edit(&organization)
+            guard organization != previous else { return record }
             record.organization = organization == ReceiptOrganization() ? nil : organization
             try database.run("UPDATE receipts SET payload = ? WHERE id = ?", [.blob(try encode(record)), .text(id.uuidString)])
             #if DEBUG

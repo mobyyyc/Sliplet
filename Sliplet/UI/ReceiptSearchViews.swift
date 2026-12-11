@@ -24,6 +24,7 @@ struct SearchScreenAppearance: UIViewControllerRepresentable {
 struct ReceiptSearchDetailView: View {
     @Bindable var workspace: ReceiptWorkspace
     let editNote: () -> Void
+    let editTags: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var revealed = false
     @State private var placedMatch: PurchaseEndpoint?
@@ -86,6 +87,7 @@ struct ReceiptSearchDetailView: View {
                                  { visible in positionMatch(purchase, alreadyVisible: visible, proxy: proxy) }
                              })
                 VStack(alignment: .leading, spacing: 18) {
+                    if !record.tags.isEmpty { ReceiptTagSummary(tags: record.tags, edit: editTags) }
                     if match?.basis != .note, let note = record.note { ReceiptNoteSummary(text: note, edit: editNote) }
                     if workspace.image == nil && workspace.errorMessage == nil {
                         ProgressView("Loading original").font(.footnote)
@@ -222,7 +224,7 @@ struct ReceiptSearchResultsView: View {
             searchRecovery(title: typeSize.isAccessibilitySize ? nil : "Matches outside filters",
                            symbol: "line.3.horizontal.decrease.circle",
                            button: "Clear purchase filters", identifier: "clearSearchPurchaseFilters",
-                           hint: "Matches exist outside your store, date and total filters. Clears those filters.",
+                           hint: "Clears the store, tag, date and total filters.",
                            action: workspace.clearPurchaseFiltersForSearch)
         } else {
             let hasQuery = !workspace.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

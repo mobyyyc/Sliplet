@@ -8,8 +8,9 @@ struct ReceiptBrowsingFilter: Equatable {
     var minimum = ""
     var maximum = ""
     var currency = ReceiptCurrency.cad
+    var tag: String? = nil
     var hasAmount: Bool { !minimum.isEmpty || !maximum.isEmpty }
-    var active: Bool { dateMode == .day || dateMode == .range || hasAmount }
+    var active: Bool { dateMode == .day || dateMode == .range || hasAmount || tag != nil }
     static func key(_ date: Date) -> String {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
@@ -29,7 +30,9 @@ struct ReceiptBrowsingFilter: Equatable {
         let lastDay = hasDateBounds ? Self.key(dateMode == .day ? start : end) : nil
         let low = minimum.isEmpty ? nil : ExactInput.money(minimum, scale: currency.minorUnitScale)
         let high = maximum.isEmpty ? nil : ExactInput.money(maximum, scale: currency.minorUnitScale)
+        let tagKey = tag.map(ReceiptTags.key)
         return { record in
+            if let tagKey, !record.tags.contains(where: { ReceiptTags.key($0) == tagKey }) { return false }
             if let firstDay, let lastDay {
                 guard let date = record.current.fields.purchaseDate else { return false }
                 let key = String(format: "%04d-%02d-%02d", date.year, date.month, date.day)

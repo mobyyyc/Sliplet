@@ -154,6 +154,7 @@ struct ReceiptWalletScene: View {
     var openShoppingList: () -> Void
     var openSavedDrafts: () -> Void
     var editNote: () -> Void
+    var editTags: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
     @State private var presented: ReceiptRecord?
     @State private var expanded = false
@@ -777,7 +778,7 @@ struct ReceiptWalletScene: View {
                            error: workspace.errorMessage,
                            loading: selectedID != nil && workspace.image == nil && workspace.errorMessage == nil,
                            showingReader: selectedID != nil && workspace.flow == .detail,
-                           editLine: { workspace.openDetailLine($0) }, editNote: editNote) {
+                           editLine: { workspace.openDetailLine($0) }, editNote: editNote, editTags: editTags) {
             guard selectedID == record.id, presented?.id == record.id, !expanded else { return }
             withAnimation(motion, completionCriteria: .removed) { expanded = true } completion: {
                 if expanded && selectedID == record.id { readerSettled = true }
@@ -805,6 +806,7 @@ private struct WalletReadingScene: View {
     let showingReader: Bool
     let editLine: ((UUID) -> Void)?
     let editNote: () -> Void
+    let editTags: () -> Void
     var onReady: () -> Void
     private let reviewInput: ReceiptReviewDraft?
     private let contentReady: Bool
@@ -815,12 +817,12 @@ private struct WalletReadingScene: View {
     let settled: Bool
     init(record: ReceiptRecord, preview: ReceiptWalletPreview, emphasized: Bool, input: ReceiptReviewDraft?, contentReady: Bool, expanded: Bool, settled: Bool, origin: ReceiptWalletPaperPose,
          reduceMotion: Bool, error: String?, loading: Bool, showingReader: Bool,
-         editLine: ((UUID) -> Void)?, editNote: @escaping () -> Void, onReady: @escaping () -> Void) {
+         editLine: ((UUID) -> Void)?, editNote: @escaping () -> Void, editTags: @escaping () -> Void, onReady: @escaping () -> Void) {
         self.record = record; self.preview = preview; self.emphasized = emphasized; self.expanded = expanded; self.settled = settled; self.origin = origin
         self.reduceMotion = reduceMotion; self.error = error; self.loading = loading
         self.showingReader = showingReader
         self.onReady = onReady
-        self.editLine = editLine; self.editNote = editNote
+        self.editLine = editLine; self.editNote = editNote; self.editTags = editTags
         reviewInput = input; self.contentReady = contentReady
         taxedMarkers = record.original.paperTaxedMarkers
     }
@@ -855,6 +857,7 @@ private struct WalletReadingScene: View {
                             .opacity(settled ? 1 : 0)
                             .accessibilityHidden(!settled || !showingReader)
                         VStack(alignment: .leading, spacing: 18) {
+                            if !record.tags.isEmpty { ReceiptTagSummary(tags: record.tags, edit: editTags) }
                             if let note = record.note { ReceiptNoteSummary(text: note, edit: editNote) }
                             if loading { ProgressView("Loading original").font(.footnote) }
                             if let error { Text(error).font(.subheadline) }

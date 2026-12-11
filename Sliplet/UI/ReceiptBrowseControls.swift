@@ -94,7 +94,7 @@ struct ReceiptActiveFiltersBar: View {
     }
 
     private struct Filter: Identifiable {
-        enum Kind { case collection, merchant, month, date, amount, archive }
+        enum Kind { case collection, merchant, tag, month, date, amount, archive }
         let id: Kind
         let title: String
     }
@@ -105,6 +105,7 @@ struct ReceiptActiveFiltersBar: View {
         if workspace.merchantFilter != .all {
             filters.append(.init(id: .merchant, title: workspace.merchantFilter.title(missing: "Merchant missing")))
         }
+        if let tag = workspace.browsingFilter.tag { filters.append(.init(id: .tag, title: tag)) }
         if workspace.monthFilter != .all { filters.append(.init(id: .month, title: workspace.monthFilter.monthTitle)) }
         if let date = workspace.browseDateTitle { filters.append(.init(id: .date, title: date)) }
         if let amount = workspace.browseAmountTitle { filters.append(.init(id: .amount, title: amount)) }
@@ -121,6 +122,8 @@ struct ReceiptActiveFiltersBar: View {
                 archived: workspace.collection != "Archive" && workspace.includeArchived, scope: "All receipts")
         case .merchant:
             workspace.merchantFilter = .all
+        case .tag:
+            workspace.browsingFilter.tag = nil
         case .month:
             var filter = workspace.browsingFilter
             if filter.dateMode == .month { filter.dateMode = .any }
@@ -159,6 +162,12 @@ struct ReceiptBrowseFiltersView: View {
         if workspace.monthFilter != .all { filter.dateMode = .month }
         _extra = State(initialValue: filter)
     }
+    private var tags: [String] {
+        ReceiptTags.uniqueNames([extra.tag].compactMap { $0 } + workspace.browseTags).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+    }
+
     private var currencies: [ReceiptCurrency] {
         workspace.receipts.compactMap { $0.current.fields.total?.currency }.reduce([extra.currency]) { result, currency in
             result.contains(currency) ? result : result + [currency]
@@ -177,6 +186,12 @@ struct ReceiptBrowseFiltersView: View {
                         if case .value(let selected) = merchant, !workspace.browseMerchants.contains(selected) { Text(selected).tag(merchant) }
                         Text("Merchant missing").tag(ReceiptHistoryChoice.missing)
                     }.accessibilityIdentifier("searchMerchantFilter")
+                    if !tags.isEmpty {
+                        Picker("Tag", selection: $extra.tag) {
+                            Text("All tags").tag(String?.none)
+                            ForEach(tags, id: \.self) { Text($0).tag(Optional($0)) }
+                        }.accessibilityIdentifier("searchTagFilter")
+                    }
                     if scope != "Archive" { Toggle("Include archived", isOn: $archived).tint(.green).accessibilityIdentifier("searchIncludeArchived") }
                 }
                 Section("Purchase date") {

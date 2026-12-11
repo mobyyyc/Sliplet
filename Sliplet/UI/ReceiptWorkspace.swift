@@ -19,6 +19,9 @@ final class ReceiptWorkspace {
         activeSavedDrafts = orderedReceipts.filter { !$0.isArchived && walletPreviews[$0.id]?.isComplete == false }
         let previousWallet = walletLayout
         browseMerchants = Array(Set(receipts.compactMap { $0.current.fields.merchant })).sorted()
+        browseTags = ReceiptTags.uniqueNames(orderedReceipts.lazy.flatMap(\.tags)).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
         browseMonths = Array(Set(receipts.compactMap(ReceiptHistory.monthKey))).sorted(by: >)
         var titles = Dictionary(uniqueKeysWithValues: walletLayout.sections.map { ($0.id, $0.title) })
         for month in browseMonths where titles[month] == nil { titles[month] = ReceiptHistory.monthTitle(month) }
@@ -75,6 +78,7 @@ final class ReceiptWorkspace {
     private(set) var hasArchivedSearchMatch = false
     private(set) var hasMatchOutsidePurchaseFilters = false
     private(set) var browseMerchants: [String] = []
+    private(set) var browseTags: [String] = []
     private(set) var browseMonths: [String] = []
     private(set) var browseMonthTitles: [String: String] = [:]
     private(set) var browseDateTitle: String?
@@ -1508,6 +1512,18 @@ final class ReceiptWorkspace {
         if let index = receipts.firstIndex(where: { $0.id == id }) { receipts[index] = updated }
         if selected?.id == id { selected = updated }
         if searchMatch?.basis == .note { searchMatch = nil }
+    }
+
+    func saveTags(for id: UUID, expected: [String], tags: [String]) async throws {
+        guard let store, active, !privacyCovered, !saving, selected?.id == id else { throw CancellationError() }
+        let session = sessionID, lease = permit
+        saving = true
+        defer { if sessionID == session { saving = false } }
+        let updated = try await store.setTags(id: id, expected: expected, tags: tags, permit: lease)
+        try lease.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        if let index = receipts.firstIndex(where: { $0.id == id }) { receipts[index] = updated }
+        if selected?.id == id { selected = updated }
     }
 
     func savePurchaseDecision(first: ReceiptRecord, line firstLine: UUID,
