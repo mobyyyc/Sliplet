@@ -156,6 +156,9 @@ struct ReceiptWalletScene: View {
     var editNote: () -> Void
     var editTags: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
+    #if DEBUG
+    @Environment(\.syntheticWalletPocket) private var syntheticWalletPocket
+    #endif
     @State private var presented: ReceiptRecord?
     @State private var expanded = false
     @State private var readerSettled = false
@@ -277,7 +280,7 @@ struct ReceiptWalletScene: View {
                                                 let target = focusOffset(focus, geometry: geometry, calibration: 0)
                                                 walletScroll.scrollTo(y: target); workspace.walletScrollOffset = target
                                                 workspace.walletFocus = nil
-                                            } else if let offset = workspace.walletScrollOffset {
+                                            } else if let offset = initialWalletOffset {
                                                 walletScroll.scrollTo(y: offset)
                                             } else {
                                                 // Keep the resting position at the pocket as the keyboard inset settles.
@@ -357,6 +360,11 @@ struct ReceiptWalletScene: View {
                     }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                         scrollOffset = offset
+                        #if DEBUG
+                        if positioned && presented == nil && walletScrollPhase != .idle {
+                            syntheticWalletPocket?.trackOffset(max(0, offset))
+                        }
+                        #endif
                     }
                     .walletScreenEdges(in: geometry)
                 }
@@ -436,7 +444,12 @@ struct ReceiptWalletScene: View {
                     positioned = false; stackSceneY = nil; scrollOffset = 0; openingOffset = 0
                 }
             }
-            .onDisappear { if !workspace.searching { saveWalletPosition(in: geometry) } }
+            .onDisappear {
+                #if DEBUG
+                if syntheticWalletPocket != nil { return }
+                #endif
+                if !workspace.searching { saveWalletPosition(in: geometry) }
+            }
             .onChange(of: workspace.selected) { _, current in
                 guard let current, presented?.id == current.id else { return }
                 presented = current
@@ -471,9 +484,19 @@ struct ReceiptWalletScene: View {
 
         }
     }
+    private var initialWalletOffset: CGFloat? {
+        #if DEBUG
+        if let syntheticWalletPocket { return syntheticWalletPocket.initialOffset }
+        #endif
+        return workspace.walletScrollOffset
+    }
+
     private func saveWalletPosition(in geometry: GeometryProxy, at finalOffset: CGFloat? = nil) {
         guard positioned, presented == nil, workspace.active, !workspace.openedFromSavedDraftShortcut, !records.isEmpty else { return }
         let position = finalOffset ?? scrollOffset
+        #if DEBUG
+        syntheticWalletPocket?.trackOffset(max(0, position))
+        #endif
         let curve = projection(in: geometry)
         // Scroll phase can report the settled offset just before the geometry callback.
         let baseY = (stackSceneY ?? stackTop(in: geometry)) + scrollOffset - position
@@ -734,7 +757,20 @@ struct ReceiptWalletScene: View {
     private func tilt(_ index: Int) -> Double {
         typeSize.isAccessibilitySize ? 0 : [-0.32, 0.40, -0.24, 0.34][index % 4]
     }
+    @ViewBuilder
     private func walletPocket(in geometry: GeometryProxy, _ jump: @escaping () -> Void) -> some View {
+        #if DEBUG
+        if let syntheticWalletPocket {
+            syntheticWalletPocket.render(records.count)
+        } else {
+            standardWalletPocket(in: geometry, jump)
+        }
+        #else
+        standardWalletPocket(in: geometry, jump)
+        #endif
+    }
+
+    private func standardWalletPocket(in geometry: GeometryProxy, _ jump: @escaping () -> Void) -> some View {
         WalletCrown(count: records.count, filtered: workspace.hasBrowseFilters,
                     draftCount: workspace.savedDraftShortcutCount, showDrafts: {
                         saveWalletPosition(in: geometry)
@@ -1159,7 +1195,7 @@ private extension ReceiptWalletColor {
     }
 }
 
-private struct LeatherWalletSurface: View {
+struct LeatherWalletSurface: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.receiptWalletColor) private var walletColor
 
@@ -1204,7 +1240,7 @@ private struct LeatherWalletSurface: View {
     }
 }
 
-private struct WalletBackPanel: View {
+struct WalletBackPanel: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.receiptWalletColor) private var walletColor
 

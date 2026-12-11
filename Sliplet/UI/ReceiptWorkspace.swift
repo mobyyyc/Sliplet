@@ -1851,12 +1851,17 @@ final class ReceiptWorkspace {
                 receipts = try await store.receipts()
                 return
             }
-            if ["search", "search-large", "wallet-months"].contains(SyntheticNativePreview.mode) {
+            if ["search", "search-large", "wallet-months", "wallet-navigation"].contains(SyntheticNativePreview.mode) {
+                let walletNavigation = SyntheticNativePreview.mode == "wallet-navigation"
                 for index in 0..<count {
                     try Task.checkCancellation()
-                    let (bytes, extraction, draft) = SyntheticSearchPreview.fixture(index, organized: SyntheticNativePreview.mode == "wallet-months")
-                    _ = try await store.create(extraction: extraction, originalImage: bytes, mediaType: "image/png", correction: draft.fields,
+                    let (bytes, extraction, draft) = SyntheticSearchPreview.fixture(
+                        index, organized: walletNavigation || SyntheticNativePreview.mode == "wallet-months")
+                    let receipt = try await store.create(extraction: extraction, originalImage: bytes, mediaType: "image/png", correction: draft.fields,
                         review: draft.date.isEmpty ? .draft : .sourceReviewed, reviewInput: JSONEncoder().encode(draft), permit: permit)
+                    if walletNavigation && index.isMultiple(of: 9) {
+                        _ = try await store.organize(id: receipt.id, expectedRevision: receipt.current.id, action: .star, permit: permit)
+                    }
                 }
                 receipts = try await store.receipts()
                 return

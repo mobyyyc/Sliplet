@@ -17,8 +17,11 @@ struct ReceiptSessionView: View {
         #if DEBUG
         if SyntheticNativePreview.enabled {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            let workspace = ReceiptWorkspace(directory: base.appendingPathComponent("T05SyntheticPreviewStore"),
-                keyProvider: KeychainReceiptStoreKey(service: "com.mobyyyc.RcpLens.T05-synthetic-preview", account: "v1"),
+            let walletPrototype = SyntheticNativePreview.mode == "wallet-navigation"
+            let directory = walletPrototype ? "P30WalletPrototypeStore" : "T05SyntheticPreviewStore"
+            let service = walletPrototype ? "com.mobyyyc.RcpLens.P30-wallet-preview" : "com.mobyyyc.RcpLens.T05-synthetic-preview"
+            let workspace = ReceiptWorkspace(directory: base.appendingPathComponent(directory),
+                keyProvider: KeychainReceiptStoreKey(service: service, account: "v1"),
                 returnNotifications: FictionalReceiptReturnNotifications())
             workspace.resetFictionalImportOnNextOpen = SyntheticNativePreview.mode != "resume"
             return workspace
@@ -41,9 +44,7 @@ struct ReceiptSessionView: View {
     var body: some View {
         Group {
             if appLock.unlocked {
-                ReceiptHome(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled,
-                            returnReminderRoute: returnReminderRoute)
-                    .id(workspace.sessionID)
+                unlockedContent.id(workspace.sessionID)
             }
             else { ReceiptLockScreen(lock: appLock) }
         }.environment(appLock)
@@ -109,6 +110,24 @@ struct ReceiptSessionView: View {
             .task { await SyntheticStorageDiagnostics.runIfRequested() }
             #endif
     }
+    @ViewBuilder
+    private var unlockedContent: some View {
+        #if DEBUG
+        if SyntheticNativePreview.enabled && SyntheticNativePreview.mode == "wallet-navigation" {
+            SyntheticWalletNavigationPreview(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled)
+        } else {
+            home
+        }
+        #else
+        home
+        #endif
+    }
+
+    private var home: some View {
+        ReceiptHome(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled,
+                    returnReminderRoute: returnReminderRoute)
+    }
+
     private func activateWorkspace() {
         guard appLock.unlocked else { return }
         workspace.activate(protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)

@@ -166,7 +166,9 @@ import CryptoKit
             try? await Task.sleep(for: .milliseconds(25))
         }
         guard !Task.isCancelled else { return }
-        if mode == "wallet-months" {
+        if mode == "wallet-navigation" {
+            await workspace.seedSyntheticPreview(count: 36)
+        } else if mode == "wallet-months" {
             let requested = Int(ProcessInfo.processInfo.environment["SLIPLET_PREVIEW_COUNT"] ?? "50") ?? 50
             await workspace.seedSyntheticPreview(count: min(1000, max(1, requested)))
         } else if mode != "resume" { await workspace.seedSyntheticPreview(count: (mode == "library" || mode == "search-large") ? 500 : mode == "many" ? 30 : (mode == "one" || mode == "split") ? 1 : mode == "two" ? 2 : (["empty", "search-import"].contains(mode) ? 0 : 3)) }
