@@ -1,0 +1,90 @@
+import Foundation
+
+/// Owns the protected temporary ZIP until the system Files picker completes.
+final class ReceiptReimbursementArchive: Sendable {
+    private static let directoryPrefix = "SlipletReimbursement-"
+    private let directory: URL
+    let url: URL
+
+    private init(directory: URL, url: URL) {
+        self.directory = directory
+        self.url = url
+    }
+
+    deinit { discard() }
+
+    func discard() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    static func prepare(_ report: ReceiptReimbursement, permit: ReceiptOperationPermit,
+                        original: @Sendable (ReceiptReimbursement.Row) async throws -> Data) async throws -> ReceiptReimbursementArchive {
+        try permit.check()
+        guard !report.rows.isEmpty else { throw ReceiptStoreError.notFound }
+        let manager = FileManager.default
+        removeExpiredExports(in: manager.temporaryDirectory)
+        let directory = manager.temporaryDirectory.appendingPathComponent(directoryPrefix + UUID().uuidString, isDirectory: true)
+        let contents = directory.appendingPathComponent("Sliplet Reimbursement", isDirectory: true)
+        let originals = contents.appendingPathComponent("Receipts", isDirectory: true)
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.calendar = Calendar(identifier: .gregorian)
+        date.dateFormat = "yyyy-MM-dd-HHmmss"
+        let output = directory.appendingPathComponent("Sliplet-Reimbursement-\(date.string(from: Date())).zip")
+        let file = ReceiptReimbursementArchive(directory: directory, url: output)
+        try ReceiptBackupArchive.protectedDirectory(directory)
+        try ReceiptBackupArchive.protectedDirectory(originals)
+        for (index, row) in report.rows.enumerated() {
+            try permit.check()
+            let bytes = try await original(row)
+            try permit.check()
+            try bytes.write(to: contents.appendingPathComponent(row.originalPath(number: index + 1)),
+                            options: [.atomic, .completeFileProtection])
+        }
+        try report.csv().write(to: contents.appendingPathComponent("Expenses.csv"),
+                               options: [.atomic, .completeFileProtection])
+        try zip(contents, to: output, permit: permit)
+        try manager.removeItem(at: contents)
+        try permit.check()
+        return file
+    }
+
+    private static func zip(_ directory: URL, to output: URL, permit: ReceiptOperationPermit) throws {
+        var coordinationError: NSError?
+        var result: Result<Void, Error>?
+        // This reading option creates a local ZIP snapshot of a directory.
+        NSFileCoordinator().coordinate(readingItemAt: directory, options: .forUploading, error: &coordinationError) { snapshot in
+            result = Result {
+                try permit.check()
+                guard FileManager.default.createFile(atPath: output.path, contents: nil,
+                    attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o600]) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                let input = try FileHandle(forReadingFrom: snapshot)
+                defer { try? input.close() }
+                let target = try FileHandle(forWritingTo: output)
+                defer { try? target.close() }
+                while let bytes = try input.read(upToCount: 1_048_576), !bytes.isEmpty {
+                    try permit.check()
+                    try target.write(contentsOf: bytes)
+                }
+                try target.synchronize()
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileWriteUnknown) }
+        try result.get()
+    }
+
+    private static func removeExpiredExports(in temporary: URL) {
+        let manager = FileManager.default
+        let cutoff = Date.now.addingTimeInterval(-86_400)
+        guard let entries = try? manager.contentsOfDirectory(at: temporary, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        for entry in entries where entry.lastPathComponent.hasPrefix(directoryPrefix) {
+            let suffix = entry.lastPathComponent.dropFirst(directoryPrefix.count)
+            guard UUID(uuidString: String(suffix)) != nil,
+                  let created = try? entry.resourceValues(forKeys: [.creationDateKey]).creationDate, created < cutoff else { continue }
+            try? manager.removeItem(at: entry)
+        }
+    }
+}

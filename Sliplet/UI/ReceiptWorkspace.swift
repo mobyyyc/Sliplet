@@ -1645,6 +1645,25 @@ final class ReceiptWorkspace {
             }
         }
     }
+    func prepareReimbursement(_ report: ReceiptReimbursement,
+                              permit exportPermit: ReceiptOperationPermit) async throws -> ReceiptReimbursementArchive {
+        guard active, availability == .ready, !privacyCovered, !saving, let store else { throw CancellationError() }
+        let session = sessionID, walletPermit = permit
+        let work = Task.detached(priority: .userInitiated) {
+            try await ReceiptReimbursementArchive.prepare(report, permit: exportPermit) { row in
+                try walletPermit.check()
+                let bytes = try await store.originalImage(receiptID: row.id, expectedRevision: row.revisionID)
+                try walletPermit.check()
+                return bytes
+            }
+        }
+        let archive = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+        try exportPermit.check()
+        try walletPermit.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        return archive
+    }
+
     func finishBackupExport(saved: Bool) {
         cancelBackup(); backupMessage = saved ? "Encrypted backup saved. Keep its password separately." : "Export cancelled. No backup was saved by Sliplet."
     }

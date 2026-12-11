@@ -139,7 +139,7 @@ struct ReceiptBackupView: View {
                 exportingFile = false
             })) {
                 if let url = exportedURL {
-                    ReceiptBackupFileExporter(url: url) { saved in
+                    ReceiptFilesExporter(url: url) { saved in
                         guard workspace.active, workspace.sessionID == exportSession, workspace.backupExportURL == url else { return }
                         workspace.finishBackupExport(saved: saved)
                     }
@@ -162,8 +162,8 @@ struct ReceiptBackupView: View {
 
     private func clearPasswords() { password = ""; confirmation = ""; selectionPassword = "" }
 }
-/// Export an already encrypted file; avoid FileDocument's whole-archive Data copy on the UI thread.
-struct ReceiptBackupFileExporter: UIViewControllerRepresentable {
+/// Uses the system Files exporter without loading the complete staged file into memory.
+struct ReceiptFilesExporter: UIViewControllerRepresentable {
     let url: URL
     let completion: @MainActor (Bool) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(completion: completion) }

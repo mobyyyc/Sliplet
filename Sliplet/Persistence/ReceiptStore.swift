@@ -235,9 +235,10 @@ actor ReceiptStore {
         }
     }
 
-    func originalImage(receiptID: UUID) throws -> Data {
+    func originalImage(receiptID: UUID, expectedRevision: UUID? = nil) throws -> Data {
         try database.transaction {
             guard let record = try load(receiptID) else { throw ReceiptStoreError.notFound }
+            if let expectedRevision, record.current.id != expectedRevision { throw ReceiptStoreError.editConflict }
             let bytes = try Self.asset(record, db: database, cipher: cipher)
             guard bytes.count == record.asset.byteCount, Data(SHA256.hash(data: bytes)) == record.asset.sha256 else {
                 throw ReceiptStoreError.corruptStore

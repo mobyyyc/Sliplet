@@ -173,6 +173,15 @@ struct ReceiptBrowseFiltersView: View {
             result.contains(currency) ? result : result + [currency]
         }
     }
+    private func reimbursement(for tag: String) -> ReceiptReimbursement {
+        let results = workspace.searchIndex.results(
+            query: workspace.searching ? workspace.searchQuery : "",
+            collection: scope, includeArchived: scope != "Archive" && archived,
+            merchant: merchant, month: extra.dateMode == .month ? month : .all, accepting: extra.predicate()
+        )
+        return ReceiptReimbursement(tag: tag, records: results.map(\.record))
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -226,6 +235,15 @@ struct ReceiptBrowseFiltersView: View {
                     if extra.hasAmount { Text("Only \(extra.currency.code) receipts with a recorded total are included.") }
                 }
                 if let error = extra.validation { Section { Text(error).foregroundStyle(.red) } }
+                if let tag = extra.tag, extra.validation == nil {
+                    Section {
+                        NavigationLink {
+                            ReceiptReimbursementView(workspace: workspace, report: reimbursement(for: tag))
+                        } label: {
+                            Label("Export reimbursement package", systemImage: "doc.zipper")
+                        }.accessibilityIdentifier("openReimbursementExport")
+                    }
+                }
                 Section {
                     Button("Reset filters") { merchant = .all; month = .all; archived = false; scope = "All receipts"; extra = ReceiptBrowsingFilter() }
                         .accessibilityIdentifier("resetSearchFilterDraft")
