@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 import ImageIO
 
-/// The app group holds images awaiting import. Wallet data stays in app-private storage.
+/// The app group holds receipt files awaiting import. Wallet data stays in app-private storage.
 struct SharedReceiptInbox: Sendable {
     static let maximumCount = 8
     static let maximumBytes = 96 * 1024 * 1024
@@ -22,8 +22,8 @@ struct SharedReceiptInbox: Sendable {
         var errorDescription: String? {
             switch self {
             case .unavailable: "Sliplet couldn’t access shared storage. Try again."
-            case .full: "There isn’t room for this selection. Choose fewer photos or free space in the review inbox."
-            case .selectionTooLarge: "This selection is too large. Choose fewer photos at a time."
+            case .full: "There isn’t room for this selection. Choose fewer receipts or free space in the review inbox."
+            case .selectionTooLarge: "This selection is too large. Choose fewer receipts at a time."
             case .changed: "This shared receipt is no longer available."
             }
         }
@@ -45,11 +45,11 @@ struct SharedReceiptInbox: Sendable {
 
     @discardableResult
     func addBatch(from urls: [URL], commit: (() throws -> Void) throws -> Void = { try $0() }) throws -> Addition {
-        try publish(count: urls.count, commit: commit) { try Self.readImage(at: urls[$0]) }
+        try publish(count: urls.count, commit: commit) { try Self.readFile(at: urls[$0]) }
     }
 
     @MainActor
-    func addPhotoSelection(count: Int,
+    func addSelection(count: Int,
                            excluding knownPhotos: Set<Data> = [],
                            didStage: (Int) -> Void = { _ in },
                            commit: @escaping @Sendable (() throws -> Void) throws -> Void = { try $0() },
@@ -122,7 +122,9 @@ struct SharedReceiptInbox: Sendable {
             for index in 0..<count {
                 try Task.checkCancellation()
                 let bytes = try load(index)
-                try ReceiptImage.validateForHandoff(bytes)
+                let isPDF = ReceiptPDFSource.hasHeader(bytes)
+                if isPDF { _ = try ReceiptPDFSource.page(in: bytes) }
+                else { try ReceiptImage.validateForHandoff(bytes) }
                 guard seen.insert(Data(SHA256.hash(data: bytes))).inserted else { continue }
                 guard ids.count < Self.maximumCount - files.count, bytes.count <= remainingBytes else {
                     throw Failure.full
@@ -131,7 +133,8 @@ struct SharedReceiptInbox: Sendable {
                 order += 1
 
                 let id = UUID()
-                let target = temporary.appendingPathComponent("\(order)-\(id.uuidString).image")
+                let fileExtension = isPDF ? "pdf" : "image"
+                let target = temporary.appendingPathComponent("\(order)-\(id.uuidString).\(fileExtension)")
                 try bytes.write(to: target, options: .completeFileProtection)
                 let file = try FileHandle(forWritingTo: target)
                 defer { try? file.close() }
@@ -147,7 +150,7 @@ struct SharedReceiptInbox: Sendable {
                     if ids.count == 1 {
                         try manager.moveItem(at: firstFile, to: directory.appendingPathComponent(firstFile.lastPathComponent))
                     } else {
-                        // A directory rename publishes all new images in one filesystem operation.
+                        // A directory rename publishes all new receipt files in one filesystem operation.
                         let destination = directory.appendingPathComponent("\(UUID().uuidString).batch", isDirectory: true)
                         try manager.moveItem(at: temporary, to: destination)
                     }
@@ -176,7 +179,7 @@ struct SharedReceiptInbox: Sendable {
             guard let pending = try pendingFiles(in: directory).first(where: { $0.id == id }) else {
                 throw Failure.changed
             }
-            return try Self.readImage(at: pending.url)
+            return try Self.readFile(at: pending.url)
         }
     }
 
@@ -184,7 +187,12 @@ struct SharedReceiptInbox: Sendable {
         let url = try withLock { directory in
             try pendingFiles(in: directory).first(where: { $0.id == id })?.url
         }
-        guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        guard let url else { return nil }
+        if url.pathExtension == "pdf" {
+            let page = try ReceiptPDFSource.page(in: Self.readFile(at: url))
+            return try ReceiptPDFSource.raster(page, maximumSide: 160)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -205,7 +213,7 @@ struct SharedReceiptInbox: Sendable {
     }
 
     /// The item provider can delete its file as soon as its callback returns.
-    static func readImage(at url: URL) throws -> Data {
+    static func readFile(at url: URL) throws -> Data {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         guard let data = try file.read(upToCount: ReceiptImage.maximumBytes + 1), !data.isEmpty else {
@@ -222,7 +230,7 @@ struct SharedReceiptInbox: Sendable {
         let batch: URL?
 
         init?(_ url: URL, batch: URL? = nil) {
-            guard url.pathExtension == "image" else { return nil }
+            guard ["image", "pdf"].contains(url.pathExtension) else { return nil }
             let name = url.deletingPathExtension().lastPathComponent
             if let id = UUID(uuidString: name) {
                 // The single-slot inbox used an unprefixed UUID for its only waiting image.

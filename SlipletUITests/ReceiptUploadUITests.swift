@@ -992,18 +992,18 @@ extension ReceiptUploadUITests {
             app.buttons["Add"].firstMatch.tap()
         }
 
-        let inbox = app.navigationBars["Waiting photos"]
+        let inbox = app.navigationBars["Waiting receipts"]
         let importButton = app.buttons["import"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 15)); importButton.tap()
         app.buttons["Photo library"].tap()
         selectPhotos([0, 1])
         XCTAssertTrue(inbox.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["2 photos waiting"].exists)
+        XCTAssertTrue(app.staticTexts["2 receipts waiting"].exists)
         inbox.buttons["Done"].tap()
 
         let next = app.buttons["reviewNextSharedReceipt"]
         XCTAssertTrue(next.waitForExistence(timeout: 8))
-        XCTAssertEqual(next.value as? String, "2 photos waiting")
+        XCTAssertEqual(next.value as? String, "2 receipts waiting")
         XCTAssertFalse(app.buttons["resumePendingImport"].exists)
         next.tap()
         let readLocal = app.buttons["readLocal"]
@@ -1012,7 +1012,7 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(saveDraft.waitForExistence(timeout: 20)); saveDraft.tap()
         let reviewAfterSave = app.buttons["reviewNextAfterSave"]
         XCTAssertTrue(reviewAfterSave.waitForExistence(timeout: 12))
-        XCTAssertEqual(reviewAfterSave.label, "Review next photo")
+        XCTAssertEqual(reviewAfterSave.label, "Review next receipt")
         reviewAfterSave.tap()
         XCTAssertTrue(readLocal.waitForExistence(timeout: 12))
 
@@ -1028,13 +1028,13 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(app.buttons["resumeImportFromSharedInbox"].isHittable)
         let waiting = app.buttons["sharedInboxReceipt-1"]
         XCTAssertTrue(waiting.isHittable); waiting.tap()
-        XCTAssertTrue(app.navigationBars["Photo 1"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.navigationBars["Receipt 1"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.buttons["waitingReceiptPreviewZoomIn"].waitForExistence(timeout: 10))
-        app.navigationBars["Photo 1"].buttons.firstMatch.tap()
+        app.navigationBars["Receipt 1"].buttons.firstMatch.tap()
         inbox.buttons["Done"].tap()
 
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        XCTAssertEqual(resume.value as? String, "1 photo waiting")
+        XCTAssertEqual(resume.value as? String, "1 receipt waiting")
         let drafts = app.buttons["savedDraftShortcut"]
         XCTAssertTrue(drafts.isHittable)
         XCTAssertEqual(drafts.label, "Saved drafts")
@@ -1045,7 +1045,7 @@ extension ReceiptUploadUITests {
         wallet.lifetime = .keepAlways
         add(wallet)
 
-        options.tap(); app.buttons["View waiting photos"].tap()
+        options.tap(); app.buttons["View waiting receipts"].tap()
         XCTAssertTrue(inbox.waitForExistence(timeout: 10))
         app.buttons["resumeImportFromSharedInbox"].tap()
         XCTAssertTrue(readLocal.waitForExistence(timeout: 12)); readLocal.tap()
@@ -1053,7 +1053,7 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(reviewAfterSave.waitForExistence(timeout: 12))
         app.buttons["back"].tap()
         XCTAssertTrue(next.waitForExistence(timeout: 10))
-        XCTAssertEqual(next.value as? String, "1 photo waiting")
+        XCTAssertEqual(next.value as? String, "1 receipt waiting")
         XCTAssertEqual(drafts.value as? String, "2 saved drafts")
         XCTAssertFalse(resume.exists)
         drafts.tap()

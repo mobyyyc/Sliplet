@@ -9,9 +9,9 @@ struct ReceiptSharedInboxView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var discardID: UUID?
-    @State private var preview: PhotoPreview?
+    @State private var preview: ReceiptPreview?
 
-    private struct PhotoPreview: Hashable {
+    private struct ReceiptPreview: Hashable {
         let id: UUID
         let number: Int
     }
@@ -19,17 +19,17 @@ struct ReceiptSharedInboxView: View {
     var body: some View {
         NavigationStack {
             inbox
-                .navigationTitle("Waiting photos")
+                .navigationTitle("Waiting receipts")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
                 .navigationDestination(item: $preview) { photo in
-                    ReceiptWaitingPhotoView(id: photo.id, number: photo.number)
+                    ReceiptWaitingSourceView(id: photo.id, number: photo.number)
                 }
         }
         .disabled(workspace.saving)
-        .alert("Discard waiting photo?", isPresented: Binding(
+        .alert("Discard waiting receipt?", isPresented: Binding(
             get: { discardID != nil },
             set: { if !$0 { discardID = nil } }
         ), presenting: discardID) { id in
@@ -40,9 +40,9 @@ struct ReceiptSharedInboxView: View {
             .accessibilityIdentifier("discardFromSharedInboxConfirm")
             Button("Cancel", role: .cancel) { discardID = nil }
         } message: { _ in
-            Text("You can add this photo again from Photos or Files.")
+            Text("You can add this receipt again from Photos or Files.")
         }
-        .alert("Waiting photos", isPresented: Binding(
+        .alert("Waiting receipts", isPresented: Binding(
             get: { workspace.sharedReceiptError != nil },
             set: { if !$0 { workspace.sharedReceiptError = nil } }
         )) {
@@ -58,7 +58,7 @@ struct ReceiptSharedInboxView: View {
                 Section {
                     Label {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(addition.ids.isEmpty ? "No photos added" : "\(addition.ids.count) added for review")
+                            Text(addition.ids.isEmpty ? "No receipts added" : "\(addition.ids.count) added for review")
                                 .font(.headline)
                             Text(addition.duplicatesSkipped == 1 ? "1 duplicate skipped" : "\(addition.duplicatesSkipped) duplicates skipped")
                                 .font(.subheadline)
@@ -97,7 +97,7 @@ struct ReceiptSharedInboxView: View {
             }
 
             if workspace.sharedReceiptIDs.isEmpty {
-                ContentUnavailableView("No photos to review", systemImage: "tray")
+                ContentUnavailableView("No receipts to review", systemImage: "tray")
                     .listRowBackground(Color.clear)
             } else {
                 Section {
@@ -105,7 +105,7 @@ struct ReceiptSharedInboxView: View {
                         row(id, number: index + 1)
                     }
                 } header: {
-                    Text(workspace.sharedReceiptIDs.count == 1 ? "1 photo waiting" : "\(workspace.sharedReceiptIDs.count) photos waiting")
+                    Text(workspace.sharedReceiptIDs.count == 1 ? "1 receipt waiting" : "\(workspace.sharedReceiptIDs.count) receipts waiting")
                 }
             }
         }
@@ -126,17 +126,17 @@ struct ReceiptSharedInboxView: View {
         let inProgress = workspace.hasPendingImport
         let next = number == 1 && !inProgress
         return Button {
-            if inProgress { preview = PhotoPreview(id: id, number: number) }
+            if inProgress { preview = ReceiptPreview(id: id, number: number) }
             else { review(id) }
         } label: {
             HStack(spacing: 14) {
                 ReceiptSharedThumbnail(id: id, emphasized: next)
                 VStack(alignment: .leading, spacing: 4) {
                     if next {
-                        Text("Photo \(number)").font(.headline)
+                        Text("Receipt \(number)").font(.headline)
                         Text("Next to review").font(.subheadline).foregroundStyle(.secondary)
                     } else {
-                        Text("Photo \(number)").font(.body)
+                        Text("Receipt \(number)").font(.body)
                     }
                 }
                 Spacer(minLength: 8)
@@ -145,13 +145,13 @@ struct ReceiptSharedInboxView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ReceiptRowPressStyle())
-        .accessibilityHint(inProgress ? "Opens a preview. Your current import stays open." : "Opens the photo for review.")
+        .accessibilityHint(inProgress ? "Opens a preview. Your current import stays open." : "Opens the receipt for review.")
         .accessibilityIdentifier("sharedInboxReceipt-\(number)")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Discard", systemImage: "trash") { discardID = id }.tint(.red)
         }
         .contextMenu {
-            Button("Discard photo", systemImage: "trash", role: .destructive) { discardID = id }
+            Button("Discard receipt", systemImage: "trash", role: .destructive) { discardID = id }
         }
     }
 }
@@ -190,7 +190,7 @@ private struct ReceiptSharedThumbnail: View {
     }
 }
 
-private struct ReceiptWaitingPhotoView: View {
+private struct ReceiptWaitingSourceView: View {
     let id: UUID
     let number: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -200,7 +200,9 @@ private struct ReceiptWaitingPhotoView: View {
 
     var body: some View {
         Group {
-            if let bytes {
+            if let bytes, ReceiptPDFSource.hasHeader(bytes) {
+                ReceiptOriginalPDF(bytes: bytes)
+            } else if let bytes {
                 VStack(spacing: 12) {
                     ZoomReceiptImage(bytes: bytes, boxes: [], reduceMotion: ReceiptAccessibility.reduceMotion(reduceMotion),
                                      zoomTarget: zoomTarget, rasterID: "waitingReceiptPreview", sharePreviewMode: .fit)
@@ -208,12 +210,12 @@ private struct ReceiptWaitingPhotoView: View {
                 }
                 .padding(.bottom, 12)
             } else if unavailable {
-                ContentUnavailableView("Photo unavailable", systemImage: "photo.badge.exclamationmark")
+                ContentUnavailableView("Receipt unavailable", systemImage: "photo.badge.exclamationmark")
             } else {
-                ProgressView("Opening photo")
+                ProgressView("Opening receipt")
             }
         }
-        .navigationTitle("Photo \(number)")
+        .navigationTitle("Receipt \(number)")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: id) {
             let photo = await Task.detached(priority: .userInitiated) { try? SharedReceiptInbox().read(id) }.value

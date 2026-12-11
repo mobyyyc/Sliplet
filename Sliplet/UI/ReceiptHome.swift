@@ -125,10 +125,6 @@ struct ReceiptHome: View {
         case .success(let urls):
             guard let first = urls.first else { return }
             if mode == .queue || (mode == .check && urls.count > 1) {
-                guard !urls.contains(where: { $0.pathExtension.lowercased() == "pdf" }) else {
-                    workspace.sharedReceiptError = "Choose one PDF at a time."
-                    return
-                }
                 workspace.queueFiles(urls, onQueued: showQueuedPhotos)
             } else {
                 workspace.importFile(first, chooseRecognition: true, replacingPendingImport: mode == .replace)
@@ -359,7 +355,7 @@ struct ReceiptHome: View {
         )) {
             Button("OK", role: .cancel) { workspace.savedDraftOpenError = nil }
         } message: { Text(workspace.savedDraftOpenError ?? "") }
-        .alert("Waiting photos", isPresented: Binding(
+        .alert("Waiting receipts", isPresented: Binding(
             get: { workspace.sharedReceiptError != nil && !workspace.privacyCovered && !showingSharedReceipts },
             set: { if !$0 { workspace.sharedReceiptError = nil } }
         )) {
@@ -555,10 +551,10 @@ struct ReceiptHome: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Text(count == 1 ? "1 photo waiting" : "\(count) photos waiting")
+            Text(count == 1 ? "1 receipt waiting" : "\(count) receipts waiting")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Button("Review next photo", systemImage: "arrow.right", action: workspace.reviewNextAfterSaving)
+            Button("Review next receipt", systemImage: "arrow.right", action: workspace.reviewNextAfterSaving)
                 .buttonStyle(ReceiptSecondaryStyle())
                 .disabled(workspace.saving)
                 .accessibilityIdentifier("reviewNextAfterSave")
@@ -750,13 +746,13 @@ struct ReceiptHome: View {
     private var waitingPhotoCount: Int { workspace.sharedReceiptIDs.count }
 
     private var waitingPhotoLabel: String {
-        waitingPhotoCount == 1 ? "1 photo waiting" : "\(waitingPhotoCount) photos waiting"
+        waitingPhotoCount == 1 ? "1 receipt waiting" : "\(waitingPhotoCount) receipts waiting"
     }
 
     @ViewBuilder private var walletImportActions: some View {
         if workspace.hasPendingImport || waitingPhotoCount > 0 {
             let continuing = workspace.hasPendingImport
-            let title = continuing ? "Continue import" : "Review next photo"
+            let title = continuing ? "Continue import" : "Review next receipt"
             VStack(spacing: 8) {
                 if continuing, let message = workspace.importCheckpointError {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
@@ -962,6 +958,7 @@ struct ReceiptHome: View {
 
     private var importRecoveryTitle: String {
         guard workspace.image != nil else { return "Couldn’t open the photo" }
+        if workspace.image?.pdfBytes != nil { return "Continue with your PDF" }
         guard workspace.aiUploadStarted else { return "Continue with your photo" }
         switch workspace.lastAIReadFailure {
         case .timedOut: return "AI reading timed out"
@@ -1011,6 +1008,9 @@ struct ReceiptHome: View {
                                 .accessibilityIdentifier("recoverAISettings")
                             Button("Enter manually", systemImage: "pencil", action: workspace.manualReview)
                                 .accessibilityIdentifier("manual")
+                        } else if workspace.image?.pdfBytes != nil {
+                            Button("Retry on-device reading", systemImage: "arrow.clockwise", action: workspace.readImage)
+                                .accessibilityIdentifier("recoverLocal")
                         } else {
                             Button("Reading options", systemImage: "doc.viewfinder", action: workspace.chooseRecognition)
                                 .accessibilityIdentifier("recoverPreview")
@@ -1050,7 +1050,7 @@ struct ReceiptHome: View {
 
     private var chooseAnotherImage: some View {
         anchoredImportChoices {
-            Button("Choose another image", systemImage: "photo") { selectingReplacement = false; importChoices = true }
+            Button("Choose another file", systemImage: "doc") { selectingReplacement = false; importChoices = true }
         }
     }
 
@@ -1059,7 +1059,7 @@ struct ReceiptHome: View {
             Menu {
                 if waitingPhotoCount > 0 {
                     Section {
-                        Button("View waiting photos", systemImage: "tray") { showingSharedReceipts = true }
+                        Button("View waiting receipts", systemImage: "tray") { showingSharedReceipts = true }
                             .accessibilityIdentifier("openSharedReceiptInbox")
                     }
                 }

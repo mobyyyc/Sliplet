@@ -347,7 +347,7 @@ enum ReceiptSourceGeometry {
     }
 }
 
-private struct ReceiptOriginalPDF: UIViewRepresentable {
+struct ReceiptOriginalPDF: UIViewRepresentable {
     let bytes: Data
 
     func makeUIView(context: Context) -> PDFView {
@@ -355,11 +355,20 @@ private struct ReceiptOriginalPDF: UIViewRepresentable {
         view.backgroundColor = .systemBackground
         view.displayMode = .singlePage
         view.displaysPageBreaks = false
-        view.document = PDFDocument(data: bytes)
-        view.autoScales = true
         view.accessibilityIdentifier = "sourcePDF"
         return view
     }
 
-    func updateUIView(_ view: PDFView, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+        guard context.coordinator.bytes != bytes else { return }
+        context.coordinator.bytes = bytes
+        view.document = PDFDocument(data: bytes)
+        view.autoScales = true
+    }
+
+    final class Coordinator {
+        var bytes: Data?
+    }
 }

@@ -140,7 +140,7 @@ final class SharedReceiptImportTests: XCTestCase {
         let image = fixturePNG(1)
         let selection = [image, fixturePNG(2), image]
         var staged: [Int] = []
-        let added = try await inbox.addPhotoSelection(count: selection.count, didStage: { staged.append($0) }) { selection[$0] }
+        let added = try await inbox.addSelection(count: selection.count, didStage: { staged.append($0) }) { selection[$0] }
         XCTAssertEqual(staged, [1, 2, 3])
         XCTAssertEqual(added.ids.count, 2)
         XCTAssertEqual(added.duplicatesSkipped, 1)
@@ -150,7 +150,7 @@ final class SharedReceiptImportTests: XCTestCase {
         revoked.revoke()
         do {
             let newPhotos = [fixturePNG(3), fixturePNG(4)]
-            _ = try await inbox.addPhotoSelection(count: 2, commit: { try revoked.committing($0) }) { newPhotos[$0] }
+            _ = try await inbox.addSelection(count: 2, commit: { try revoked.committing($0) }) { newPhotos[$0] }
             XCTFail("A revoked session must not publish the prepared photos")
         } catch is CancellationError {
             XCTAssertEqual(try inbox.pendingIDs(), added.ids)

@@ -52,7 +52,7 @@ final class PhotoImageLoader: @unchecked Sendable {
                     progress = provider.loadFileRepresentation(forTypeIdentifier: supported) { url, _ in
                         do {
                             guard let url else { throw ImportFailure.unavailableFile }
-                            continuation.resume(returning: try SharedReceiptInbox.readImage(at: url))
+                            continuation.resume(returning: try SharedReceiptInbox.readFile(at: url))
                         } catch { continuation.resume(throwing: error) }
                     }
                 } else {

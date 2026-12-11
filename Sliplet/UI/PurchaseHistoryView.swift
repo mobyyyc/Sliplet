@@ -310,6 +310,8 @@ struct PurchaseOriginalView: View {
         Group {
             if !workspace.active || workspace.privacyCovered {
                 ContentUnavailableView("Original locked", systemImage: "lock")
+            } else if let pdf = image?.pdfBytes {
+                ReceiptOriginalPDF(bytes: pdf)
             } else if let image {
                 VStack {
                     ZoomReceiptImage(bytes: image.bytes, boxes: [], reduceMotion: reduceMotion,

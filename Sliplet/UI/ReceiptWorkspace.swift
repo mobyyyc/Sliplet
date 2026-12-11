@@ -501,7 +501,7 @@ final class ReceiptWorkspace {
                     knownPhotos.insert(hash)
                 }
                 try Task.checkCancellation()
-                let addition = try await inbox.addPhotoSelection(
+                let addition = try await inbox.addSelection(
                     count: count,
                     excluding: knownPhotos,
                     didStage: { [weak self] prepared in self?.photoQueueProgress?.prepared = prepared },
@@ -520,7 +520,7 @@ final class ReceiptWorkspace {
                 if error is CancellationError { return }
                 self.sharedReceiptError = (error as? ImportFailure)?.message
                     ?? (error as? SharedReceiptInbox.Failure)?.errorDescription
-                    ?? "Couldn’t add these photos. Try again."
+                    ?? "Couldn’t add these receipts. Try again."
             }
         }
     }
@@ -541,7 +541,7 @@ final class ReceiptWorkspace {
         guard !hasPendingImport, sharedReceiptIDs.contains(id),
               flow == .wallet || (postSaveQueueCount > 0 && id == sharedReceiptIDs.first) else { return }
         sharedReceiptRefreshID = UUID()
-        startImport(chooseRecognition: true, sharedReceiptID: id) { [sharedInbox] in
+        startImport(chooseRecognition: true, sharedReceiptID: id, allowPDF: true) { [sharedInbox] in
             try await Task.detached(priority: .userInitiated) { try sharedInbox.read(id) }.value
         }
     }
@@ -557,7 +557,7 @@ final class ReceiptWorkspace {
             sharedReceiptIDs.removeAll { $0 == id }
         } catch {
             guard isCurrent(session) else { return }
-            sharedReceiptError = "Couldn’t discard this waiting photo. Try again."
+            sharedReceiptError = "Couldn’t discard this waiting receipt. Try again."
         }
         if isCurrent(session) { saving = false }
     }
@@ -610,7 +610,7 @@ final class ReceiptWorkspace {
                 if sharedReceiptID != nil {
                     let shareStarted = ReceiptImportTiming.begin()
                     try await store.writePendingImport(self.newImportCheckpoint(id: id, fromCamera: fromCamera),
-                                                       original: image.bytes, sharedHandoff: true, permit: lease)
+                                                       original: image.originalBytes, sharedHandoff: true, permit: lease)
                     if self.isCurrent(session) {
                         self.sharedReceiptIDs.removeAll { $0 == id }
                         self.hasPendingImport = true
@@ -858,7 +858,7 @@ final class ReceiptWorkspace {
         let reading = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             guard url.startAccessingSecurityScopedResource() else {
-                return try SharedReceiptInbox.readImage(at: url)
+                return try SharedReceiptInbox.readFile(at: url)
             }
             defer { url.stopAccessingSecurityScopedResource() }
 
@@ -867,7 +867,7 @@ final class ReceiptWorkspace {
             NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { selected in
                 read = Result {
                     try Task.checkCancellation()
-                    return try SharedReceiptInbox.readImage(at: selected)
+                    return try SharedReceiptInbox.readFile(at: selected)
                 }
             }
             guard coordinationError == nil, let read else { throw ImportFailure.unavailableFile }
@@ -885,7 +885,7 @@ final class ReceiptWorkspace {
     }
 
     func chooseRecognition() {
-        guard active, image != nil, selected == nil, !saving else { return }
+        guard active, let image, image.pdfBytes == nil, selected == nil, !saving else { return }
         task?.cancel(); worker?.cancel(); recognition?.cancel()
         importStep = retryCovers == nil ? .photo : .privacy
         if let retryCovers { importCovers = retryCovers.regions }
@@ -894,7 +894,7 @@ final class ReceiptWorkspace {
     }
     /// Called only by the exact-payload preview's explicit send button.
     func sendToAI(_ upload: ReceiptUploadImage, covers: UploadCovers = UploadCovers()) {
-        guard active, !privacyCovered, flow == .preparingUpload, image != nil, !saving else { return }
+        guard active, !privacyCovered, flow == .preparingUpload, let image, image.pdfBytes == nil, !saving else { return }
         do {
             let credential = try aiConnection.uploadCredential(), model = aiConnection.preferences.model
             let transport = aiTransport
@@ -985,9 +985,8 @@ final class ReceiptWorkspace {
             let prepared = try adjustment.prepare(image)
             ReceiptImportTiming.end(.localImage, since: imageStarted)
             let visionStarted = ReceiptImportTiming.begin()
-            if let text = try ReceiptPDF.text(in: prepared) {
-                try Task.checkCancellation()
-                return try ReceiptParser.extraction(text, recognizer: "PDFKit embedded text")
+            if prepared.pdfBytes != nil {
+                return try ReceiptPDF.read(prepared) { try job.run(prepared, adaptive: adaptive) }
             }
             let result = try job.run(prepared, adaptive: adaptive)
             ReceiptImportTiming.end(.localVision, since: visionStarted)

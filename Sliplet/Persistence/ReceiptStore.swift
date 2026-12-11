@@ -251,7 +251,7 @@ actor ReceiptStore {
                 now: Date = Date(), correction: ReceiptFields? = nil,
                 review: ReceiptRevision.Review = .draft, reviewInput: Data? = nil, permit: ReceiptOperationPermit? = nil, pendingImportID: UUID? = nil) throws -> ReceiptRecord {
         try permit?.check()
-        guard !originalImage.isEmpty, ["image/png", "image/jpeg", "image/heic", "image/heif", ReceiptPDF.mediaType].contains(mediaType) else {
+        guard !originalImage.isEmpty, ["image/png", "image/jpeg", "image/heic", "image/heif", ReceiptPDFSource.mediaType].contains(mediaType) else {
             throw ReceiptStoreError.invalidAsset
         }
         guard originalImage.count <= Self.maximumAssetBytes else { throw ReceiptStoreError.sizeLimit }
@@ -727,7 +727,7 @@ actor ReceiptStore {
         try record.validate()
         guard bytes.count <= maximumAssetBytes, bytes.count == record.asset.byteCount,
               Data(SHA256.hash(data: bytes)) == record.asset.sha256,
-              ["image/png", "image/jpeg", "image/heic", "image/heif", ReceiptPDF.mediaType].contains(record.asset.mediaType) else {
+              ["image/png", "image/jpeg", "image/heic", "image/heif", ReceiptPDFSource.mediaType].contains(record.asset.mediaType) else {
             throw ReceiptBackupError.invalidArchive
         }
         // Validate encoded originals, retaining the exact bytes/metadata; never re-encode or OCR them.
