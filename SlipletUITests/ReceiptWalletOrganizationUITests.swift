@@ -9,6 +9,60 @@ import XCTest
     func testTwoHundredReceipts() throws { try exerciseScale(200, olderDate: "2025-12-19") }
     func testThousandReceipts() throws { try exerciseScale(1000, olderDate: "2025-12-19") }
 
+    func testThousandReceiptsAcrossRuleWalletsKeepScrollPositionAndBoundedPaperViews() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet-months", "--t05-dark", "--p3004-rule-wallets"]
+        app.launchEnvironment["SLIPLET_PREVIEW_COUNT"] = "1000"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["1,000 saved"].waitForExistence(timeout: 150))
+        app.terminate()
+
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-dark"]
+        app.launch()
+        let picker = app.buttons["browseTitle"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 30))
+        picker.tap()
+        let grocery = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                       "walletTile-", "Grocery")).firstMatch
+        XCTAssertTrue(grocery.waitForExistence(timeout: 12))
+        XCTAssertTrue(grocery.label.contains("333 receipts"), grocery.label)
+        grocery.tap()
+        let pocket = app.otherElements["walletPocket"]
+        XCTAssertTrue(app.staticTexts["333 saved"].waitForExistence(timeout: 15))
+
+        app.coordinate(withNormalizedOffset: .init(dx: 0.49, dy: 0.32))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.49, dy: 0.64)))
+        let original = try XCTUnwrap(papers(app).allElementsBoundByIndex.last {
+            $0.isHittable && $0.frame.minY >= 135 && $0.frame.minY + 38 < pocket.frame.minY
+        })
+        let frame = original.frame
+        let label = original.label
+        let groceryPapers = papers(app).count
+        XCTAssertLessThanOrEqual(groceryPapers, 36)
+
+        let left = pocket.coordinate(withNormalizedOffset: .init(dx: 0.19, dy: 0.47))
+        let right = pocket.coordinate(withNormalizedOffset: .init(dx: 0.83, dy: 0.47))
+        right.press(forDuration: 0.05, thenDragTo: left)
+        let travel = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Travel"), object: picker)
+        XCTAssertEqual(XCTWaiter.wait(for: [travel], timeout: 12), .completed)
+        XCTAssertTrue(app.staticTexts["333 saved"].waitForExistence(timeout: 10))
+        let travelPapers = papers(app).count
+        XCTAssertGreaterThan(travelPapers, 0)
+        XCTAssertLessThanOrEqual(travelPapers, 36)
+
+        left.press(forDuration: 0.05, thenDragTo: right)
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Grocery"), object: picker)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 12), .completed)
+        let sameReceipt = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", label), object: original)
+        XCTAssertEqual(XCTWaiter.wait(for: [sameReceipt], timeout: 12), .completed)
+        XCTAssertEqual(original.frame.minY, frame.minY, accuracy: 4)
+        XCTAssertLessThanOrEqual(papers(app).count, 36)
+        let sample = XCTAttachment(string: "1,000 receipts; mounted paper views: Grocery \(groceryPapers), Travel \(travelPapers), Grocery on return \(papers(app).count).")
+        sample.name = "Wallet paging scale"
+        sample.lifetime = .keepAlways
+        add(sample)
+    }
+
     private func exerciseScale(_ count: Int, olderDate: String? = nil) throws {
         let app = XCUIApplication()
         let appearance = count >= 200 ? "--t05-dark" : "--t05-light"

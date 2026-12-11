@@ -36,18 +36,22 @@ import CryptoKit
         try await ReceiptBackupPreparation.prepare(url: url, password: override ?? password, permit: ReceiptOperationPermit())
     }
     private func customArchive(records: [(ReceiptRecord, Data)], count: Int? = nil, schema: Int64 = 2,
-                               version: Int = 1, shoppingCount: Int? = nil, shoppingBytes: Data? = nil) throws -> URL {
+                               version: Int = 1, shoppingCount: Int? = nil, shoppingBytes: Data? = nil,
+                               walletCount: Int? = nil, wallets: [ReceiptWalletCollection]? = nil) throws -> URL {
         let url = try directory().appendingPathComponent("custom.slipletbackup"), lease = ReceiptOperationPermit()
         let writer = try ReceiptBackupArchive.Writer(url: url, password: password)
         try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: version, storeSchema: schema, createdAt: Date(),
             receiptCount: count ?? records.count, walletSettings: ReceiptWalletSettings(),
-            shoppingItemCount: shoppingCount)), maximum: 16_384, permit: lease)
+            shoppingItemCount: shoppingCount, customWalletCount: walletCount)), maximum: 16_384, permit: lease)
         for (record, data) in records {
             try writer.write(JSONEncoder().encode(record), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
             try writer.write(data, maximum: ReceiptStore.maximumAssetBytes, permit: lease)
         }
         if let shoppingBytes {
             try writer.write(shoppingBytes, maximum: ReceiptStore.maximumRecordBytes, permit: lease)
+        }
+        if let wallets {
+            try writer.write(JSONEncoder().encode(wallets), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
         }
         try writer.finish(); return url
     }
@@ -152,10 +156,13 @@ import CryptoKit
         let source = try store(), target = try store(key: 0x78)
         let initial = ShoppingList.Item(name: "FICTIONAL LOCAL MILK")
         _ = try await target.changeShoppingList(.insert(initial, at: 0))
+        let targetWallets = try await target.changeWalletCollections(
+            .create(id: UUID(), title: "Local Wallet", color: .black, receipts: []))
         let legacy = try await prepare(customArchive(records: []))
         XCTAssertEqual(legacy.manifest.version, 1)
         let legacyPreview = try await target.previewBackup(legacy, permit: ReceiptOperationPermit())
         XCTAssertNil(legacyPreview.shopping)
+        XCTAssertNil(legacyPreview.wallets)
         _ = try await target.mergeBackup(legacy, expected: legacyPreview, permit: ReceiptOperationPermit())
         let afterLegacy = try await target.shoppingList()
         XCTAssertEqual(afterLegacy.items, [initial])
@@ -163,6 +170,7 @@ import CryptoKit
         let incoming = ShoppingList.Item(name: initial.name, quantity: 2)
         _ = try await source.changeShoppingList(.insert(incoming, at: 0))
         let shoppingOnly = try await prepare(backup(source))
+        XCTAssertEqual(shoppingOnly.manifest.version, 2)
         let preview = try await target.previewBackup(shoppingOnly, permit: ReceiptOperationPermit())
         XCTAssertEqual(preview.total, 0)
         XCTAssertTrue(preview.hasAdditions)
@@ -170,6 +178,8 @@ import CryptoKit
         _ = try await target.mergeBackup(shoppingOnly, expected: preview, permit: ReceiptOperationPermit())
         let restored = try await target.shoppingList()
         XCTAssertEqual(restored.items, [initial, incoming])
+        let keptWallets = try await target.walletCollections()
+        XCTAssertEqual(keptWallets, targetWallets)
         try await source.close()
         try await target.close()
     }
@@ -208,19 +218,105 @@ import CryptoKit
         let receipt = try await record(source)
         let line = try XCTUnwrap(receipt.current.fields.items.first)
         _ = try await source.addShoppingPurchase(.init(receiptID: receipt.id, lineID: line.id))
+        _ = try await source.changeWalletCollections(
+            .create(id: UUID(), title: "Fictional Wallet", color: .ivory, receipts: [receipt.id]))
         let prepared = try await prepare(backup(source))
         let target = try store(key: 0x79) { if $0 == .beforeCommit { throw ReceiptStoreError.injectedFailure } }
         let preview = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
         XCTAssertEqual(preview.added, 1)
         XCTAssertEqual(preview.shopping?.added, 1)
+        XCTAssertEqual(preview.wallets?.added, 1)
         do {
             _ = try await target.mergeBackup(prepared, expected: preview, permit: ReceiptOperationPermit())
             XCTFail("Injected failure should roll the entire import back")
         } catch { XCTAssertEqual(error as? ReceiptStoreError, .injectedFailure) }
         let receipts = try await target.receipts()
         let list = try await target.shoppingList()
+        let wallets = try await target.walletCollections()
         XCTAssertTrue(receipts.isEmpty)
         XCTAssertTrue(list.items.isEmpty)
+        XCTAssertTrue(wallets.isEmpty)
+        try await source.close()
+        try await target.close()
+    }
+
+    func testCustomWalletRuleAndManualExceptionsRestoreAcrossKeys() async throws {
+        let source = try store(), target = try store(key: 0x73)
+        let included = try await record(source)
+        let excluded = try await record(source)
+        let merchant = try XCTUnwrap(excluded.current.fields.merchant)
+        let importedWalletID = UUID(), existingWalletID = UUID()
+        let legacy = try await prepare(backup(source))
+        let initial = try await target.previewBackup(legacy, permit: ReceiptOperationPermit())
+        _ = try await target.mergeBackup(legacy, expected: initial, permit: ReceiptOperationPermit())
+        // Both receipts exist locally. The special assignments must still use their IDs after an edit.
+        var fields = included.current.fields
+        fields.merchant = "FICTIONAL OTHER STORE"
+        _ = try await target.revise(id: included.id, expectedRevision: included.current.id, fields: fields)
+        let newLocalReceipt = try await record(target)
+
+        let rule = ReceiptWalletRule(merchants: [.value(merchant)])
+        _ = try await source.changeWalletCollections(.create(id: importedWalletID, title: "Grocery", color: .ivory,
+                                                               receipts: [included.id], rule: rule))
+        _ = try await source.changeWalletCollections(.assign(receipts: [excluded.id], changes: [importedWalletID: false]))
+        _ = try await source.changeWalletCollections(.create(id: existingWalletID, title: "Travel", color: .black, receipts: []))
+        let sourceWallets = try await source.changeWalletCollections(.create(id: UUID(), title: "Household", color: .black, receipts: []))
+
+        _ = try await target.changeWalletCollections(.create(id: existingWalletID, title: "Local Travel", color: .brown, receipts: []))
+        let previous = try await target.changeWalletCollections(.create(id: UUID(), title: "Hóusehold", color: .brown, receipts: []))
+        let prepared = try await prepare(backup(source))
+        XCTAssertEqual(prepared.manifest.version, 3)
+        XCTAssertNil(prepared.manifest.shoppingItemCount)
+        let preview = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        XCTAssertEqual(preview.added, 0)
+        XCTAssertTrue(preview.hasAdditions)
+        XCTAssertEqual(preview.wallets?.added, 1)
+        XCTAssertEqual(preview.wallets?.skipped, 2)
+        XCTAssertEqual(preview.wallets?.skippedAssignments, 0)
+        _ = try await target.mergeBackup(prepared, expected: preview, permit: ReceiptOperationPermit())
+
+        let restored = try await target.walletCollections()
+        XCTAssertEqual(restored, previous + Array(sourceWallets.prefix(1)))
+        let wallet = try XCTUnwrap(restored.last)
+        let edited = try await target.receipt(id: included.id)
+        XCTAssertTrue(wallet.membership()(try XCTUnwrap(edited)))
+        XCTAssertFalse(wallet.membership()(excluded))
+        XCTAssertTrue(wallet.membership()(newLocalReceipt))
+        let second = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        XCTAssertFalse(second.hasAdditions)
+        XCTAssertEqual(second.wallets?.skipped, 3)
+        try await source.close()
+        try await target.close()
+    }
+
+    func testWalletRestoreRejectsInvalidCollectionsAndChangedPreview() async throws {
+        let source = try store(), target = try store(key: 0x74)
+        let wallet = ReceiptWalletCollection(id: UUID(), title: "Grocery", color: .ivory, receipts: [])
+        await fails(try customArchive(records: [], version: 3, walletCount: 2, wallets: [wallet]), expected: .invalidArchive)
+        await fails(try customArchive(records: [], version: 2, walletCount: 1, wallets: [wallet]), expected: .invalidArchive)
+        await fails(try customArchive(records: [], version: 3, walletCount: 2, wallets: [wallet, wallet]), expected: .invalidArchive)
+        var invalid = wallet
+        invalid.excludedReceipts = [UUID()]
+        await fails(try customArchive(records: [], version: 3, walletCount: 1, wallets: [invalid]), expected: .invalidArchive)
+        invalid = wallet
+        invalid.rule = .init(merchants: [.all])
+        await fails(try customArchive(records: [], version: 3, walletCount: 1, wallets: [invalid]), expected: .invalidArchive)
+        invalid = wallet
+        invalid.title = "Favorites"
+        await fails(try customArchive(records: [], version: 3, walletCount: 1, wallets: [invalid]), expected: .invalidArchive)
+
+        _ = try await source.changeWalletCollections(.create(id: wallet.id, title: wallet.title, color: wallet.color, receipts: []))
+        let prepared = try await prepare(backup(source))
+        let preview = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        XCTAssertEqual(preview.wallets?.additions, [wallet])
+        XCTAssertTrue(preview.hasAdditions)
+        let local = try await target.changeWalletCollections(.create(id: UUID(), title: wallet.title, color: .brown, receipts: []))
+        do {
+            _ = try await target.mergeBackup(prepared, expected: preview, permit: ReceiptOperationPermit())
+            XCTFail("A new name collision must require a fresh preview")
+        } catch { XCTAssertEqual(error as? ReceiptBackupError, .changedPreview) }
+        let kept = try await target.walletCollections()
+        XCTAssertEqual(kept, local)
         try await source.close()
         try await target.close()
     }

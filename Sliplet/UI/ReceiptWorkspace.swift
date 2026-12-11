@@ -1801,17 +1801,22 @@ final class ReceiptWorkspace {
             var result: ReceiptBackupPreview?
             do {
                 result = try await store.mergeBackup(preparedBackup, expected: expected, permit: lease)
+                let wallets = try await store.walletCollections()
                 let records = try await store.receipts(); try lease.check()
                 guard let self, self.isCurrent(session), self.backupPermit === lease, let result else { return }
+                self.customWallets = wallets
                 self.receipts = records; self.preparedBackup = nil; self.backupPreview = nil
                 self.saving = false; self.backupBusy = false
+                var messages: [String] = []
                 let receipts = "Restored \(result.added) \(result.added == 1 ? "receipt" : "receipts"). Kept \(result.skipped) existing \(result.skipped == 1 ? "receipt" : "receipts") unchanged."
+                if result.total > 0 { messages.append(receipts) }
                 if let shopping = result.shopping {
-                    let items = "Added \(shopping.added) \(shopping.added == 1 ? "shopping item" : "shopping items")."
-                    self.backupMessage = result.total > 0 ? receipts + " " + items : items
-                } else {
-                    self.backupMessage = receipts
+                    messages.append("Added \(shopping.added) \(shopping.added == 1 ? "shopping item" : "shopping items").")
                 }
+                if let wallets = result.wallets {
+                    messages.append("Added \(wallets.added) custom \(wallets.added == 1 ? "wallet" : "wallets").")
+                }
+                self.backupMessage = messages.joined(separator: " ")
             } catch {
                 guard let self, self.isCurrent(session), self.backupPermit === lease else { return }
                 self.saving = false; self.backupBusy = false
@@ -1849,7 +1854,7 @@ final class ReceiptWorkspace {
     }
     #if DEBUG
     /// DEBUG-only selected-file fixture, available solely after a synthetic-preview launch.
-    /// Creates a conflicting fictional version and one new finalized fictional receipt in a temporary store.
+    /// Prepares one new receipt, a conflicting version, and a wallet with a manual exception.
     func prepareFictionalBackupForNativeCheck() {
         guard SyntheticNativePreview.enabled, ProcessInfo.processInfo.arguments.contains("--p205-backup-fixture"),
               active, !saving, !backupBusy, let store, let existing = receipts.first else { return }
@@ -1878,13 +1883,18 @@ final class ReceiptWorkspace {
                 let conflict = ReceiptRecord(id: existing.id, createdAt: existing.createdAt, updatedAt: now, original: existing.original,
                     asset: existing.asset, revisions: existing.revisions + [revision], organization: existing.organization)
                 let url = root.appendingPathComponent("native-fixture.slipletbackup")
+                let merchant = existing.current.fields.merchant.map(ReceiptHistoryChoice.value) ?? .missing
+                let wallet = ReceiptWalletCollection(id: UUID(), title: "Fictional Grocery", color: .ivory,
+                    receipts: [added.id], rule: .init(merchants: [merchant]), excludedReceipts: [conflict.id])
                 let writer = try ReceiptBackupArchive.Writer(url: url, password: "fictional-backup-password")
-                try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: 1, storeSchema: ReceiptStore.schemaVersion,
-                    createdAt: now, receiptCount: 2, walletSettings: ReceiptWalletSettings())), maximum: 16_384, permit: lease)
+                try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: 3, storeSchema: ReceiptStore.schemaVersion,
+                    createdAt: now, receiptCount: 2, walletSettings: ReceiptWalletSettings(), customWalletCount: 1)),
+                    maximum: 16_384, permit: lease)
                 for (record, bytes) in [(conflict, oldImage), (added, image)] {
                     try writer.write(JSONEncoder().encode(record), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
                     try writer.write(bytes, maximum: ReceiptStore.maximumAssetBytes, permit: lease)
                 }
+                try writer.write(JSONEncoder().encode([wallet]), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
                 try writer.finish(); try lease.check()
                 guard let self, self.isCurrent(session), self.backupPermit === lease else { try? FileManager.default.removeItem(at: root); return }
                 self.backupBusy = false
@@ -1950,6 +1960,15 @@ final class ReceiptWorkspace {
                         review: draft.date.isEmpty ? .draft : .sourceReviewed, reviewInput: JSONEncoder().encode(draft), permit: permit)
                     if walletNavigation && index.isMultiple(of: 9) {
                         _ = try await store.organize(id: receipt.id, expectedRevision: receipt.current.id, action: .star, permit: permit)
+                    }
+                }
+                if SyntheticNativePreview.mode == "wallet-months",
+                   ProcessInfo.processInfo.arguments.contains("--p3004-rule-wallets") {
+                    for (name, color, merchant) in [("Grocery", ReceiptWalletColor.ivory, "FICTIONAL GROVE"),
+                                                    ("Travel", .brown, "FICTIONAL HARBOR")] {
+                        let rule = ReceiptWalletRule(merchants: [.value(merchant)])
+                        customWallets = try await store.changeWalletCollections(
+                            .create(id: UUID(), title: name, color: color, receipts: [], rule: rule), permit: permit)
                     }
                 }
                 receipts = try await store.receipts()

@@ -737,6 +737,10 @@ actor ReceiptStore {
     }
 
     func walletCollections() throws -> [ReceiptWalletCollection] {
+        try Self.readWalletCollections(database, cipher: cipher)
+    }
+
+    private static func readWalletCollections(_ database: ReceiptSQLiteDatabase, cipher: ReceiptStoreCipher) throws -> [ReceiptWalletCollection] {
         let rows = try database.run("SELECT value FROM metadata WHERE name = 'wallet-collections'")
         guard let row = rows.first else { return [] }
         guard case .blob(let sealed) = row[0] else { throw ReceiptStoreError.corruptStore }
@@ -816,10 +820,13 @@ actor ReceiptStore {
                 let count = try database.integer("SELECT count(*) FROM receipts")
                 guard count <= ReceiptBackupArchive.maximumReceipts else { throw ReceiptBackupError.limit }
                 let list = try shoppingList()
+                let wallets = try walletCollections()
                 let writer = try ReceiptBackupArchive.Writer(url: url, password: password)
-                let manifest = ReceiptBackupManifest(version: list.items.isEmpty ? 1 : 2,
+                let version = wallets.isEmpty ? (list.items.isEmpty ? 1 : 2) : 3
+                let manifest = ReceiptBackupManifest(version: version,
                     storeSchema: Self.schemaVersion, createdAt: Date(), receiptCount: Int(count),
-                    walletSettings: try walletSettings(), shoppingItemCount: list.items.isEmpty ? nil : list.items.count)
+                    walletSettings: try walletSettings(), shoppingItemCount: list.items.isEmpty ? nil : list.items.count,
+                    customWalletCount: wallets.isEmpty ? nil : wallets.count)
                 try writer.write(JSONEncoder().encode(manifest), maximum: 16_384, permit: permit)
                 // Query identities only. Never load every encrypted image into memory at once.
                 for row in try database.run("SELECT id FROM receipts ORDER BY id") {
@@ -834,6 +841,9 @@ actor ReceiptStore {
                 }
                 if !list.items.isEmpty {
                     try writer.write(JSONEncoder().encode(list), maximum: Self.maximumRecordBytes, permit: permit)
+                }
+                if !wallets.isEmpty {
+                    try writer.write(JSONEncoder().encode(wallets), maximum: Self.maximumRecordBytes, permit: permit)
                 }
                 try writer.finish()
             }
@@ -888,10 +898,13 @@ actor ReceiptStore {
         catch let error as ReceiptBackupError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch { throw ReceiptBackupError.invalidArchive }
-        guard (1...2).contains(manifest.version), manifest.storeSchema == Self.schemaVersion else { throw ReceiptBackupError.unsupported }
-        let shoppingCount = manifest.shoppingItemCount ?? 0
-        guard (manifest.version == 1 && manifest.shoppingItemCount == nil)
-              || (manifest.version == 2 && shoppingCount > 0) else { throw ReceiptBackupError.invalidArchive }
+        guard (1...3).contains(manifest.version), manifest.storeSchema == Self.schemaVersion else { throw ReceiptBackupError.unsupported }
+        let shoppingCount = manifest.shoppingItemCount
+        let walletCount = manifest.customWalletCount
+        guard shoppingCount.map({ $0 > 0 }) ?? true, walletCount.map({ $0 > 0 }) ?? true,
+              (manifest.version >= 2 || shoppingCount == nil),
+              (manifest.version != 2 || shoppingCount != nil),
+              (manifest.version == 3) == (walletCount != nil) else { throw ReceiptBackupError.invalidArchive }
         guard (0...ReceiptBackupArchive.maximumReceipts).contains(manifest.receiptCount),
               manifest.createdAt.timeIntervalSince1970.isFinite else { throw ReceiptBackupError.limit }
         try database.transaction(permit: permit) {
@@ -908,11 +921,28 @@ actor ReceiptStore {
                 try Self.validateBackupEntry(record, bytes: bytes)
                 try insertBackupEntry(record, bytes: bytes)
             }
-            if shoppingCount > 0 {
+            if let shoppingCount {
                 let bytes = try reader.read(maximum: Self.maximumRecordBytes, permit: permit)
                 guard let list = try? JSONDecoder().decode(ShoppingList.self, from: bytes),
                       list.items.count == shoppingCount, list.isValid else { throw ReceiptBackupError.invalidArchive }
                 try writeShoppingList(list)
+            }
+            if let walletCount {
+                let bytes = try reader.read(maximum: Self.maximumRecordBytes, permit: permit)
+                guard let wallets = try? JSONDecoder().decode([ReceiptWalletCollection].self, from: bytes),
+                      wallets.count == walletCount else { throw ReceiptBackupError.invalidArchive }
+                var walletIDs = Set<UUID>()
+                var titleKeys = ReceiptWalletCollection.reservedTitleKeys
+                for wallet in wallets {
+                    try permit.check()
+                    let exclusions = wallet.excludedReceipts ?? []
+                    let title = ReceiptWalletCollection.title(wallet.title)
+                    guard !title.isEmpty, title == wallet.title, wallet.rule?.isValid != false,
+                          walletIDs.insert(wallet.id).inserted, titleKeys.insert(ReceiptWalletCollection.key(title)).inserted,
+                          wallet.receipts.isSubset(of: ids), exclusions.isSubset(of: ids),
+                          wallet.receipts.isDisjoint(with: exclusions) else { throw ReceiptBackupError.invalidArchive }
+                }
+                try writeWalletCollections(wallets)
             }
             try reader.finish()
             let payload = try cipher.seal(JSONEncoder().encode(manifest.walletSettings), context: "RcpLens/wallet-settings/v1")
@@ -940,10 +970,11 @@ actor ReceiptStore {
     }
     private func backupMergePlan(_ prepared: ReceiptPreparedBackup, staged: ReceiptSQLiteDatabase,
                                  stagingCipher: ReceiptStoreCipher, permit: ReceiptOperationPermit)
-        throws -> (preview: ReceiptBackupPreview, shoppingList: ShoppingList?) {
+        throws -> (preview: ReceiptBackupPreview, shoppingList: ShoppingList?, wallets: [ReceiptWalletCollection]?) {
         let rows = try staged.run("SELECT id FROM receipts ORDER BY id")
         guard rows.count == prepared.manifest.receiptCount else { throw ReceiptBackupError.invalidArchive }
         var added = 0, skipped = 0, conflicts = 0
+        var unrelatedReceiptIDs = Set<UUID>()
         for row in rows {
             try permit.check()
             guard case .text(let text) = row[0], let id = UUID(uuidString: text),
@@ -953,6 +984,7 @@ actor ReceiptStore {
             if let existing = try load(id) {
                 skipped += 1
                 if incoming != existing { conflicts += 1 }
+                if incoming.asset != existing.asset { unrelatedReceiptIDs.insert(id) }
             } else {
                 guard try database.run("SELECT id FROM assets WHERE id = ?", [.text(incoming.asset.id.uuidString)]).isEmpty else {
                     throw ReceiptBackupError.assetCollision
@@ -961,15 +993,40 @@ actor ReceiptStore {
             }
         }
         var preview = ReceiptBackupPreview(total: rows.count, added: added, skipped: skipped, conflicts: conflicts)
-        guard let count = prepared.manifest.shoppingItemCount else { return (preview, nil) }
-        let incoming = try Self.readShoppingList(staged, cipher: stagingCipher)
-        guard incoming.items.count == count else { throw ReceiptBackupError.invalidArchive }
-        let existing = try shoppingList()
-        let merged = existing.addingMissingItems(from: incoming)
-        let missingIDs = merged.items.dropFirst(existing.items.count).map(\.id)
-        // Compare the actual additions when confirming, including changes that leave the counts unchanged.
-        preview.shopping = .init(total: count, missingIDs: missingIDs)
-        return (preview, missingIDs.isEmpty ? nil : merged)
+        var shoppingToSave: ShoppingList?
+        if let count = prepared.manifest.shoppingItemCount {
+            let incoming = try Self.readShoppingList(staged, cipher: stagingCipher)
+            guard incoming.items.count == count else { throw ReceiptBackupError.invalidArchive }
+            let existing = try shoppingList()
+            let merged = existing.addingMissingItems(from: incoming)
+            let missingIDs = merged.items.dropFirst(existing.items.count).map(\.id)
+            preview.shopping = .init(total: count, missingIDs: missingIDs)
+            if !missingIDs.isEmpty { shoppingToSave = merged }
+        }
+        var walletsToSave: [ReceiptWalletCollection]?
+        if let count = prepared.manifest.customWalletCount {
+            let incoming = try Self.readWalletCollections(staged, cipher: stagingCipher)
+            guard incoming.count == count else { throw ReceiptBackupError.invalidArchive }
+            let existing = try walletCollections()
+            let existingIDs = Set(existing.map(\.id))
+            let existingTitles = Set(existing.map { ReceiptWalletCollection.key($0.title) })
+            var additions: [ReceiptWalletCollection] = []
+            var skippedAssignments = 0
+            for var wallet in incoming {
+                try permit.check()
+                guard !existingIDs.contains(wallet.id),
+                      !existingTitles.contains(ReceiptWalletCollection.key(wallet.title)) else { continue }
+                let exclusions = wallet.excludedReceipts ?? []
+                let unrelated = unrelatedReceiptIDs.intersection(wallet.receipts.union(exclusions))
+                // The same receipt can have newer local edits, but a different original must not inherit an override.
+                skippedAssignments += unrelated.count
+                for id in unrelated { wallet.forgetReceipt(id) }
+                additions.append(wallet)
+            }
+            preview.wallets = .init(total: count, additions: additions, skippedAssignments: skippedAssignments)
+            if !additions.isEmpty { walletsToSave = existing + additions }
+        }
+        return (preview, shoppingToSave, walletsToSave)
     }
     func previewBackup(_ prepared: ReceiptPreparedBackup, permit: ReceiptOperationPermit) throws -> ReceiptBackupPreview {
         try withPrepared(prepared) { staged, stagingCipher in
@@ -978,14 +1035,13 @@ actor ReceiptStore {
             }
         }
     }
-    /// Restore adds missing receipts and shopping items in one transaction. Existing data stays local.
-    /// New records, images and the merged list are re-encrypted with this device's key.
+    /// Restore re-encrypts additions with this device's key and commits them together.
     func mergeBackup(_ prepared: ReceiptPreparedBackup, expected: ReceiptBackupPreview,
                      permit: ReceiptOperationPermit) throws -> ReceiptBackupPreview {
         try permit.check()
         return try withPrepared(prepared) { staged, stagingCipher in
             try database.transaction(permit: permit) {
-                let (preview, mergedList) = try backupMergePlan(prepared, staged: staged, stagingCipher: stagingCipher, permit: permit)
+                let (preview, mergedList, mergedWallets) = try backupMergePlan(prepared, staged: staged, stagingCipher: stagingCipher, permit: permit)
                 guard preview == expected else { throw ReceiptBackupError.changedPreview }
                 for row in try staged.run("SELECT id FROM receipts ORDER BY id") {
                     try permit.check()
@@ -998,9 +1054,11 @@ actor ReceiptStore {
                     try Self.validateBackupEntry(record, bytes: bytes)
                     try insertBackupEntry(record, bytes: bytes)
                 }
-                if let mergedList {
-                    do { try writeShoppingList(mergedList) }
-                    catch ReceiptStoreError.sizeLimit { throw ReceiptBackupError.limit }
+                do {
+                    if let mergedList { try writeShoppingList(mergedList) }
+                    if let mergedWallets { try writeWalletCollections(mergedWallets) }
+                } catch ReceiptStoreError.sizeLimit {
+                    throw ReceiptBackupError.limit
                 }
                 #if DEBUG
                 try fault?(.beforeCommit)

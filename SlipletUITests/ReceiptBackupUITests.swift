@@ -88,14 +88,22 @@ import XCTest
         XCTAssertTrue(confirm.waitForExistence(timeout: 30)); XCTAssertTrue(confirm.isEnabled)
         XCTAssertTrue(app.staticTexts["Existing receipts skipped"].exists)
         XCTAssertTrue(app.staticTexts["Differing versions skipped"].exists)
-        XCTAssertTrue(confirm.label.contains("1")); capture(app, "fictional-merge-preview")
+        XCTAssertTrue(app.staticTexts["New custom wallets"].exists)
+        XCTAssertEqual(confirm.label, "Restore new data"); capture(app, "fictional-merge-preview")
         confirm.tap()
         let message = app.staticTexts["backupMessage"]
         XCTAssertTrue(message.waitForExistence(timeout: 20))
         XCTAssertTrue(message.label.contains("Restored 1 receipt")); XCTAssertTrue(message.label.contains("Kept 1"))
+        XCTAssertTrue(message.label.contains("Added 1 custom wallet"))
         let close = app.buttons["closeBackup"]; XCTAssertTrue(close.isEnabled); capture(app, "fictional-merge-complete")
         close.tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
+        app.buttons["browseTitle"].tap()
+        let restoredWallet = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                              "walletTile-", "Fictional Grocery")).firstMatch
+        XCTAssertTrue(restoredWallet.waitForExistence(timeout: 10))
+        restoredWallet.tap()
+        XCTAssertTrue(app.staticTexts["1 saved"].waitForExistence(timeout: 10))
         app.terminate()
         app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light", "--t05-reduce-motion"]
         app.launch()

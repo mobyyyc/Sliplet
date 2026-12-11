@@ -48,7 +48,7 @@ struct ReceiptBackupView: View {
                 } else {
                     if let preview = workspace.backupPreview {
                         Section("Restore preview") {
-                            if preview.total > 0 || preview.shopping == nil {
+                            if preview.total > 0 || (preview.shopping == nil && preview.wallets == nil) {
                                 LabeledContent("Receipts in backup", value: "\(preview.total)")
                                 LabeledContent("New receipts", value: "\(preview.added)")
                                 LabeledContent("Existing receipts skipped", value: "\(preview.skipped)")
@@ -60,7 +60,15 @@ struct ReceiptBackupView: View {
                                     .accessibilityIdentifier("newShoppingItems")
                                 LabeledContent("Existing shopping items skipped", value: "\(shopping.skipped)")
                             }
-                            Text("Restore adds only missing records from this file. Your existing receipts, shopping items, and wallet preferences are kept.")
+                            if let wallets = preview.wallets {
+                                LabeledContent("Custom wallets in backup", value: "\(wallets.total)")
+                                LabeledContent("New custom wallets", value: "\(wallets.added)")
+                                LabeledContent("Existing custom wallets skipped", value: "\(wallets.skipped)")
+                                if wallets.skippedAssignments > 0 {
+                                    LabeledContent("Assignments with conflicting receipts skipped", value: "\(wallets.skippedAssignments)")
+                                }
+                            }
+                            Text("Restore adds missing data and keeps your existing records and preferences. A custom wallet is skipped if its name or ID already exists.")
                                 .font(.footnote).foregroundStyle(.secondary)
                             Button(restoreTitle(preview)) { workspace.confirmBackupRestore() }
                                 .buttonStyle(ReceiptProminentStyle())
@@ -102,7 +110,7 @@ struct ReceiptBackupView: View {
                                     .disabled(!passwordValid || workspace.backupBusy).accessibilityIdentifier("chooseBackupFile")
                             }
                         } footer: {
-                            Text(mode == .export ? "Includes saved receipts and original images, revisions, review notes, archive and star choices, split choices, wallet preferences, and your Shopping List. Sliplet encrypts the file before you save it to Files." : "Choose one .slipletbackup file in Files. Sliplet validates it before showing which receipts and shopping items can be added.")
+                            Text(mode == .export ? "Includes receipts and originals, edits, review notes, stars, archive and split choices, custom wallets and their rules and assignments, wallet preferences, and your Shopping List. Sliplet encrypts the file before saving to Files." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
                         }
                     }
                     if workspace.backupBusy { Section { ProgressView(mode == .export ? "Encrypting backup…" : "Checking or restoring backup…") } }
@@ -153,6 +161,10 @@ struct ReceiptBackupView: View {
         }.tint(.primary)
     }
     private func restoreTitle(_ preview: ReceiptBackupPreview) -> String {
+        if let wallets = preview.wallets, wallets.added > 0 {
+            if preview.added > 0 || (preview.shopping?.added ?? 0) > 0 { return "Restore new data" }
+            return "Add \(wallets.added) \(wallets.added == 1 ? "wallet" : "wallets")"
+        }
         if let shopping = preview.shopping, shopping.added > 0 {
             if preview.added > 0 { return "Add receipts and shopping items" }
             return "Add \(shopping.added) \(shopping.added == 1 ? "shopping item" : "shopping items")"

@@ -26,6 +26,8 @@ struct ReceiptWalletSummary: Identifiable, Equatable {
 }
 
 struct ReceiptWalletCollection: Codable, Identifiable, Hashable, Sendable {
+    static let reservedTitleKeys: Set<String> = ["all receipts", "favorites"]
+
     let id: UUID
     var title: String
     var color: ReceiptWalletColor
@@ -100,7 +102,7 @@ enum ReceiptWalletCollectionChange: Sendable {
             let title = ReceiptWalletCollection.title(text)
             guard !title.isEmpty else { throw ReceiptWalletCollectionError.missingTitle }
             let key = ReceiptWalletCollection.key(title)
-            guard !["all receipts", "favorites"].contains(key),
+            guard !ReceiptWalletCollection.reservedTitleKeys.contains(key),
                   !wallets.contains(where: { $0.id != id && ReceiptWalletCollection.key($0.title) == key }) else {
                 throw ReceiptWalletCollectionError.duplicateTitle
             }
