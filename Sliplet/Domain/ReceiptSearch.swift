@@ -215,7 +215,7 @@ enum ReceiptSearchText {
     }
 }
 
-enum ReceiptHistoryChoice: Hashable { case all, missing, value(String)
+enum ReceiptHistoryChoice: Hashable, Codable, Sendable { case all, missing, value(String)
     func accepts(_ value: String?) -> Bool {
         switch self { case .all: true; case .missing: value == nil; case .value(let expected): value == expected }
     }

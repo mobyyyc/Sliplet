@@ -58,6 +58,7 @@ final class ReceiptWorkspace {
     private(set) var purchaseOverviewRevision = 0
     private(set) var walletScope: ReceiptWalletScope = .all
     private(set) var customWallets: [ReceiptWalletCollection] = []
+    private var walletMemberIDs: [UUID: Set<UUID>] = [:]
     private(set) var walletSummaries: [ReceiptWalletSummary] = []
     @ObservationIgnored private var walletPositions: [ReceiptWalletScope: CGFloat] = [:]
     private(set) var walletReceipts: [ReceiptRecord] = []
@@ -396,7 +397,7 @@ final class ReceiptWorkspace {
             let homeResults = searchQuery.isEmpty && showArchivedInWallet == includeArchived ? results
                 : searchIndex.results(query: "", collection: collection, includeArchived: showArchivedInWallet,
                                       merchant: merchantFilter, month: monthFilter, accepting: acceptsPurchase)
-            let membership = activeWallet?.receipts ?? []
+            let membership = activeWallet.map { members(of: $0) } ?? []
             let newestFirst = homeResults.map(\.record).filter { record in
                 switch walletScope {
                 case .all: true
@@ -445,15 +446,22 @@ final class ReceiptWorkspace {
 
     private func refreshWalletSummaries() {
         let live = Set(orderedReceipts.lazy.filter { !$0.isArchived }.map(\.id))
+        walletMemberIDs = Dictionary(uniqueKeysWithValues: customWallets.map { wallet in
+            guard wallet.rule != nil else { return (wallet.id, wallet.receipts.subtracting(wallet.excludedReceipts ?? [])) }
+            let includes = wallet.membership()
+            return (wallet.id, Set(orderedReceipts.lazy.filter(includes).map(\.id)))
+        })
         walletSummaries = [
             ReceiptWalletSummary(scope: .all, title: "All Receipts", color: walletSettings.walletColor, receiptCount: live.count),
             ReceiptWalletSummary(scope: .favorites, title: "Favorites", color: .black,
                                  receiptCount: orderedReceipts.count(where: { $0.isStarred }))
         ] + customWallets.map { wallet in
             ReceiptWalletSummary(scope: .collection(wallet.id), title: wallet.title, color: wallet.color,
-                                 receiptCount: wallet.receipts.intersection(live).count)
+                                 receiptCount: members(of: wallet).intersection(live).count)
         }
     }
+
+    func members(of wallet: ReceiptWalletCollection) -> Set<UUID> { walletMemberIDs[wallet.id] ?? [] }
 
     func saveWalletOffset(_ offset: CGFloat, for scope: ReceiptWalletScope) {
         guard walletScope == scope else { return }
@@ -478,13 +486,13 @@ final class ReceiptWorkspace {
         let wallets = try await store.changeWalletCollections(change, permit: lease)
         try lease.check()
         guard isCurrent(session) else { throw CancellationError() }
-        let previousMembership = activeWallet?.receipts
+        let previousMembership = activeWallet.map { members(of: $0) }
         customWallets = wallets
         refreshWalletSummaries()
         if case .collection(let id) = walletScope, activeWallet == nil {
             walletPositions.removeValue(forKey: .collection(id))
             selectWallet(.all)
-        } else if activeWallet?.receipts != previousMembership {
+        } else if activeWallet.map({ members(of: $0) }) != previousMembership {
             refreshBrowsing(resetAnchor: true)
         }
     }
@@ -1425,7 +1433,7 @@ final class ReceiptWorkspace {
                 }
                 if old == nil, let walletID = importWallet {
                     if let index = self.customWallets.firstIndex(where: { $0.id == walletID }) {
-                        self.customWallets[index].receipts.insert(saved.id)
+                        self.customWallets[index].assign([saved.id], include: true)
                     }
                 }
                 self.selected = saved; self.readerInput = savedInput; self.readerRevisionID = saved.current.id
@@ -1543,7 +1551,7 @@ final class ReceiptWorkspace {
                 self.selected = nil; self.image = nil; self.extraction = nil; self.draft = ReceiptReviewDraft()
                 self.readerInput = nil; self.readerRevisionID = nil
                 self.sourceVisible = false; self.sourceLineIDs = []; self.searchMatch = nil; self.flow = .wallet
-                for index in self.customWallets.indices { self.customWallets[index].receipts.remove(selected.id) }
+                for index in self.customWallets.indices { self.customWallets[index].forgetReceipt(selected.id) }
                 self.receipts.removeAll { $0.id == selected.id }
                 if self.returnReminders?.removeValue(forKey: selected.id) != nil {
                     self.reconcileReturnNotifications()

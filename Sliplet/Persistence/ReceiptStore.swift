@@ -783,8 +783,10 @@ actor ReceiptStore {
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.returnReminderPrefix + id.uuidString)])
             var wallets = try walletCollections()
-            let affected = wallets.indices.filter { wallets[$0].receipts.contains(id) }
-            for index in affected { wallets[index].receipts.remove(id) }
+            let affected = wallets.indices.filter {
+                wallets[$0].receipts.contains(id) || wallets[$0].excludedReceipts?.contains(id) == true
+            }
+            for index in affected { wallets[index].forgetReceipt(id) }
             if !affected.isEmpty { try writeWalletCollections(wallets) }
             #if DEBUG
             try fault?(.afterDelete)

@@ -116,7 +116,7 @@ struct ReceiptWalletAssignment: View {
                         ForEach(workspace.customWallets) { wallet in
                             Button {
                                 if changes.removeValue(forKey: wallet.id) == nil {
-                                    changes[wallet.id] = !receipts.isSubset(of: wallet.receipts)
+                                    changes[wallet.id] = !receipts.isSubset(of: workspace.members(of: wallet))
                                 }
                             } label: {
                                 HStack {
@@ -133,6 +133,10 @@ struct ReceiptWalletAssignment: View {
                         }
                     } header: {
                         Text(receipts.count == 1 ? "1 receipt" : "\(receipts.count) receipts")
+                    } footer: {
+                        if workspace.customWallets.contains(where: { $0.rule != nil }) {
+                            Text("Your selections override automatic rules.")
+                        }
                     }
                 }
                 Section {
@@ -161,8 +165,9 @@ struct ReceiptWalletAssignment: View {
 
     private func selectionIcon(_ wallet: ReceiptWalletCollection) -> String {
         if let include = changes[wallet.id] { return include ? "checkmark.circle.fill" : "circle" }
-        if receipts.isSubset(of: wallet.receipts) { return "checkmark.circle.fill" }
-        return receipts.isDisjoint(with: wallet.receipts) ? "circle" : "minus.circle"
+        let members = workspace.members(of: wallet)
+        if receipts.isSubset(of: members) { return "checkmark.circle.fill" }
+        return receipts.isDisjoint(with: members) ? "circle" : "minus.circle"
     }
 
     private func selectionLabel(_ wallet: ReceiptWalletCollection) -> String {
@@ -187,22 +192,37 @@ struct ReceiptWalletAssignment: View {
     }
 }
 
-private struct ReceiptWalletEditor: View {
+struct ReceiptWalletEditor: View {
     let workspace: ReceiptWorkspace
-    var editing: ReceiptWalletCollection?
-    var receipts: Set<UUID> = []
-    var onSave: ((UUID) -> Void)?
+    let editing: ReceiptWalletCollection?
+    let receipts: Set<UUID>
+    let onSave: ((UUID) -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var color: ReceiptWalletColor = .brown
+    @State private var title: String
+    @State private var color: ReceiptWalletColor
+    @State private var rules: ReceiptWalletRuleDraft
+    @State private var walletID: UUID
     @State private var saving = false
     @State private var error: String?
 
+    init(workspace: ReceiptWorkspace, editing: ReceiptWalletCollection? = nil, receipts: Set<UUID> = [],
+         initialRule: ReceiptWalletRule? = nil, onSave: ((UUID) -> Void)? = nil) {
+        self.workspace = workspace
+        self.editing = editing
+        self.receipts = receipts
+        self.onSave = onSave
+        _title = State(initialValue: editing?.title ?? "")
+        _color = State(initialValue: editing?.color ?? .brown)
+        _rules = State(initialValue: ReceiptWalletRuleDraft(editing?.rule ?? initialRule))
+        _walletID = State(initialValue: editing?.id ?? UUID())
+    }
+
     var body: some View {
+        let preview = rulePreview
         Form {
             Section {
                 ReceiptWalletThumbnail(wallet: ReceiptWalletSummary(scope: .all, title: title, color: color,
-                                                                  receiptCount: editing?.receipts.count ?? receipts.count))
+                                                                  receiptCount: preview?.total ?? editing?.receipts.count ?? receipts.count))
                     .frame(maxWidth: 200)
                     .frame(maxWidth: .infinity)
                     .frame(height: 112)
@@ -215,6 +235,26 @@ private struct ReceiptWalletEditor: View {
                 }
                 .accessibilityIdentifier("walletPresetColor")
             }
+            Section {
+                NavigationLink {
+                    ReceiptWalletRuleForm(workspace: workspace, draft: $rules)
+                } label: {
+                    LabeledContent("Automatically include", value: rules.summary)
+                }
+                .accessibilityIdentifier("editWalletRules")
+                if let error = rules.validation { Text(error).foregroundStyle(.red) }
+            }
+            if let preview {
+                Section {
+                    LabeledContent("Will be added", value: "\(preview.added.count)")
+                        .accessibilityIdentifier("walletRuleAdded")
+                    LabeledContent("Will be removed", value: "\(preview.removed.count)")
+                        .accessibilityIdentifier("walletRuleRemoved")
+                    NavigationLink("Preview receipts") { ReceiptWalletRulePreviewView(preview: preview) }
+                        .accessibilityIdentifier("previewWalletRules")
+                } header: { Text("Changes") }
+                  footer: { Text("Manual additions and removals are kept.") }
+            }
             if let error { Text(error).foregroundStyle(.secondary) }
         }
         .navigationTitle(editing == nil ? "New wallet" : "Edit wallet")
@@ -222,28 +262,31 @@ private struct ReceiptWalletEditor: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save", action: save)
-                    .disabled(ReceiptWalletCollection.title(title).isEmpty || saving)
+                    .disabled(ReceiptWalletCollection.title(title).isEmpty || saving || rules.validation != nil)
                     .accessibilityIdentifier("saveWallet")
             }
-        }
-        .onAppear {
-            if let editing { title = editing.title; color = editing.color }
         }
         .interactiveDismissDisabled(saving)
     }
 
+    private var rulePreview: ReceiptWalletRulePreview? {
+        guard rules.validation == nil, rules.rule != nil || editing?.rule != nil else { return nil }
+        var proposed = editing ?? ReceiptWalletCollection(id: walletID, title: title, color: color, receipts: receipts)
+        proposed.rule = rules.rule
+        return ReceiptWalletRulePreview(records: workspace.orderedReceipts, current: editing, proposed: proposed)
+    }
+
     private func save() {
-        let id = editing?.id ?? UUID()
         let change: ReceiptWalletCollectionChange = editing == nil
-            ? .create(id: id, title: title, color: color, receipts: receipts)
-            : .edit(id: id, title: title, color: color)
+            ? .create(id: walletID, title: title, color: color, receipts: receipts, rule: rules.rule)
+            : .edit(id: walletID, title: title, color: color, rule: rules.rule)
         saving = true
         error = nil
         Task {
             defer { saving = false }
             do {
                 try await workspace.changeCustomWallets(change)
-                if let onSave { onSave(id) } else { dismiss() }
+                if let onSave { onSave(walletID) } else { dismiss() }
             } catch is CancellationError {}
             catch let failure { error = failure.localizedDescription }
         }

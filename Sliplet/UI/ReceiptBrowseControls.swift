@@ -182,6 +182,11 @@ struct ReceiptBrowseFiltersView: View {
         return ReceiptReimbursement(tag: tag, records: results.map(\.record))
     }
 
+    private var walletRule: ReceiptWalletRule? {
+        ReceiptWalletRule.fromFilters(merchant: merchant, month: month, filter: extra,
+                                      collection: scope, includeArchived: archived)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -235,6 +240,25 @@ struct ReceiptBrowseFiltersView: View {
                     if extra.hasAmount { Text("Only \(extra.currency.code) receipts with a recorded total are included.") }
                 }
                 if let error = extra.validation { Section { Text(error).foregroundStyle(.red) } }
+                if let walletRule {
+                    Section {
+                        NavigationLink {
+                            ReceiptWalletEditor(workspace: workspace, initialRule: walletRule) { id in
+                                if !workspace.searching {
+                                    workspace.resetBrowseFilters()
+                                    workspace.selectWallet(.collection(id))
+                                }
+                                dismiss()
+                            }
+                        } label: {
+                            Label("Save as Wallet", systemImage: "wallet.bifold")
+                        }.accessibilityIdentifier("saveFiltersAsWallet")
+                    } footer: {
+                        if workspace.searching && !workspace.searchQuery.isEmpty {
+                            Text("The wallet uses these filters. Search text stays in Search.")
+                        }
+                    }
+                }
                 if let tag = extra.tag, extra.validation == nil {
                     Section {
                         NavigationLink {

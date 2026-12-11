@@ -30,6 +30,35 @@ struct ReceiptWalletCollection: Codable, Identifiable, Hashable, Sendable {
     var title: String
     var color: ReceiptWalletColor
     var receipts: Set<UUID>
+    var rule: ReceiptWalletRule?
+    var excludedReceipts: Set<UUID>?
+
+    func membership() -> (ReceiptRecord) -> Bool {
+        let matches = rule?.predicate()
+        let excluded = excludedReceipts ?? []
+        return { record in
+            if excluded.contains(record.id) { return false }
+            return receipts.contains(record.id) || matches?(record) == true
+        }
+    }
+
+    mutating func assign(_ ids: Set<UUID>, include: Bool) {
+        var excluded = excludedReceipts ?? []
+        if include {
+            receipts.formUnion(ids)
+            excluded.subtract(ids)
+        } else {
+            receipts.subtract(ids)
+            excluded.formUnion(ids)
+        }
+        excludedReceipts = excluded.isEmpty ? nil : excluded
+    }
+
+    mutating func forgetReceipt(_ id: UUID) {
+        receipts.remove(id)
+        excludedReceipts?.remove(id)
+        if excludedReceipts?.isEmpty == true { excludedReceipts = nil }
+    }
 
     static func title(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -41,26 +70,27 @@ struct ReceiptWalletCollection: Codable, Identifiable, Hashable, Sendable {
 }
 
 enum ReceiptWalletCollectionError: LocalizedError {
-    case missingTitle, duplicateTitle, walletUnavailable
+    case missingTitle, duplicateTitle, walletUnavailable, invalidRule
 
     var errorDescription: String? {
         switch self {
         case .missingTitle: "Enter a wallet name."
         case .duplicateTitle: "A wallet already uses that name."
         case .walletUnavailable: "This wallet is no longer available."
+        case .invalidRule: "Check the wallet’s automatic rules before saving."
         }
     }
 }
 
 enum ReceiptWalletCollectionChange: Sendable {
-    case create(id: UUID, title: String, color: ReceiptWalletColor, receipts: Set<UUID>)
-    case edit(id: UUID, title: String, color: ReceiptWalletColor)
+    case create(id: UUID, title: String, color: ReceiptWalletColor, receipts: Set<UUID>, rule: ReceiptWalletRule? = nil)
+    case edit(id: UUID, title: String, color: ReceiptWalletColor, rule: ReceiptWalletRule? = nil)
     case delete(id: UUID)
     case assign(receipts: Set<UUID>, changes: [UUID: Bool])
 
     var referencedReceipts: Set<UUID> {
         switch self {
-        case .create(_, _, _, let ids), .assign(let ids, _): ids
+        case .create(_, _, _, let ids, _), .assign(let ids, _): ids
         default: []
         }
     }
@@ -78,23 +108,25 @@ enum ReceiptWalletCollectionChange: Sendable {
         }
 
         switch self {
-        case .create(let id, let text, let color, let receipts):
+        case .create(let id, let text, let color, let receipts, let rule):
             guard !wallets.contains(where: { $0.id == id }) else { throw ReceiptStoreError.editConflict }
+            guard rule?.isValid != false else { throw ReceiptWalletCollectionError.invalidRule }
             let title = try validTitle(text, excluding: id)
-            wallets.append(ReceiptWalletCollection(id: id, title: title, color: color, receipts: receipts))
-        case .edit(let id, let text, let color):
+            wallets.append(ReceiptWalletCollection(id: id, title: title, color: color, receipts: receipts, rule: rule))
+        case .edit(let id, let text, let color, let rule):
             guard let index = wallets.firstIndex(where: { $0.id == id }) else { throw ReceiptWalletCollectionError.walletUnavailable }
+            guard rule?.isValid != false else { throw ReceiptWalletCollectionError.invalidRule }
             let title = try validTitle(text, excluding: id)
             wallets[index].title = title
             wallets[index].color = color
+            wallets[index].rule = rule
         case .delete(let id):
             wallets.removeAll { $0.id == id }
         case .assign(let ids, let changes):
             guard Set(changes.keys).isSubset(of: Set(wallets.map(\.id))) else { throw ReceiptWalletCollectionError.walletUnavailable }
             for index in wallets.indices {
                 guard let include = changes[wallets[index].id] else { continue }
-                if include { wallets[index].receipts.formUnion(ids) }
-                else { wallets[index].receipts.subtract(ids) }
+                wallets[index].assign(ids, include: include)
             }
         }
     }
