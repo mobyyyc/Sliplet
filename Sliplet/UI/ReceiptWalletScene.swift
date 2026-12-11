@@ -153,6 +153,7 @@ struct ReceiptWalletScene: View {
     var openOverview: (String?) -> Void
     var openShoppingList: () -> Void
     var openSavedDrafts: () -> Void
+    var editNote: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
     @State private var presented: ReceiptRecord?
     @State private var expanded = false
@@ -776,7 +777,7 @@ struct ReceiptWalletScene: View {
                            error: workspace.errorMessage,
                            loading: selectedID != nil && workspace.image == nil && workspace.errorMessage == nil,
                            showingReader: selectedID != nil && workspace.flow == .detail,
-                           editLine: { workspace.openDetailLine($0) }) {
+                           editLine: { workspace.openDetailLine($0) }, editNote: editNote) {
             guard selectedID == record.id, presented?.id == record.id, !expanded else { return }
             withAnimation(motion, completionCriteria: .removed) { expanded = true } completion: {
                 if expanded && selectedID == record.id { readerSettled = true }
@@ -803,6 +804,7 @@ private struct WalletReadingScene: View {
     let loading: Bool
     let showingReader: Bool
     let editLine: ((UUID) -> Void)?
+    let editNote: () -> Void
     var onReady: () -> Void
     private let reviewInput: ReceiptReviewDraft?
     private let contentReady: Bool
@@ -813,12 +815,12 @@ private struct WalletReadingScene: View {
     let settled: Bool
     init(record: ReceiptRecord, preview: ReceiptWalletPreview, emphasized: Bool, input: ReceiptReviewDraft?, contentReady: Bool, expanded: Bool, settled: Bool, origin: ReceiptWalletPaperPose,
          reduceMotion: Bool, error: String?, loading: Bool, showingReader: Bool,
-         editLine: ((UUID) -> Void)?, onReady: @escaping () -> Void) {
+         editLine: ((UUID) -> Void)?, editNote: @escaping () -> Void, onReady: @escaping () -> Void) {
         self.record = record; self.preview = preview; self.emphasized = emphasized; self.expanded = expanded; self.settled = settled; self.origin = origin
         self.reduceMotion = reduceMotion; self.error = error; self.loading = loading
         self.showingReader = showingReader
         self.onReady = onReady
-        self.editLine = editLine
+        self.editLine = editLine; self.editNote = editNote
         reviewInput = input; self.contentReady = contentReady
         taxedMarkers = record.original.paperTaxedMarkers
     }
@@ -853,6 +855,7 @@ private struct WalletReadingScene: View {
                             .opacity(settled ? 1 : 0)
                             .accessibilityHidden(!settled || !showingReader)
                         VStack(alignment: .leading, spacing: 18) {
+                            if let note = record.note { ReceiptNoteSummary(text: note, edit: editNote) }
                             if loading { ProgressView("Loading original").font(.footnote) }
                             if let error { Text(error).font(.subheadline) }
                             if record.current.fields.currency == nil { Text("Currency needs confirmation. Edit to check the saved amounts.").font(.footnote) }

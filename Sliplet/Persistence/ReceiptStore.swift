@@ -499,6 +499,28 @@ actor ReceiptStore {
         }
     }
 
+    /// Notes change only receipt metadata and never produce a purchase revision.
+    func setNote(id: UUID, expectedNote: String?, note: String?,
+                 permit: ReceiptOperationPermit? = nil) throws -> ReceiptRecord {
+        try permit?.check()
+        let nextNote = note.flatMap(ReceiptOrganization.normalizedNote)
+        if let nextNote, !ReceiptOrganization.isValidNote(nextNote) { throw ReceiptStoreError.sizeLimit }
+        return try database.transaction(permit: permit) {
+            guard var record = try load(id) else { throw ReceiptStoreError.notFound }
+            guard record.note == expectedNote else { throw ReceiptStoreError.editConflict }
+            guard record.note != nextNote else { return record }
+            var organization = record.organization ?? ReceiptOrganization()
+            organization.note = nextNote
+            record.organization = organization == ReceiptOrganization() ? nil : organization
+            try database.run("UPDATE receipts SET payload = ? WHERE id = ?", [.blob(try encode(record)), .text(id.uuidString)])
+            #if DEBUG
+            try fault?(.beforeCommit)
+            #endif
+            try permit?.check()
+            return record
+        }
+    }
+
     /// Split choices live in the same authenticated payload as the receipt; no plaintext participant table.
     /// Compare both purchase revision and split token so two editors cannot silently overwrite each other.
     @discardableResult

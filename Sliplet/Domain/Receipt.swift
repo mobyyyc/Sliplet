@@ -373,12 +373,16 @@ struct ReceiptRecord: Codable, Equatable, Sendable, Identifiable {
     var purchaseLinks: PurchaseLinks? = nil
     var isArchived: Bool { organization?.archived ?? false }
     var isStarred: Bool { organization?.starred ?? false }
+    var note: String? { organization?.note }
     var current: ReceiptRevision { revisions.last! }
 
     func validate() throws {
         try original.validate()
         try splitPlan?.validateStructure()
         try purchaseLinks?.validate(owner: self)
+        if let note, !ReceiptOrganization.isValidNote(note) || ReceiptOrganization.normalizedNote(note) != note {
+            throw ReceiptValidationError.invalidEvidence
+        }
         guard !revisions.isEmpty, Set(revisions.map(\.id)).count == revisions.count else {
             throw ReceiptValidationError.duplicateIdentifier
         }
@@ -416,6 +420,18 @@ struct ReceiptRecord: Codable, Equatable, Sendable, Identifiable {
 struct ReceiptOrganization: Codable, Equatable, Sendable {
     var archived = false
     var starred = false
+    var note: String? = nil
+
+    static let noteCharacterLimit = 500
+
+    static func normalizedNote(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func isValidNote(_ text: String) -> Bool {
+        text.utf8.count <= 4_000 && text.count <= noteCharacterLimit
+    }
 }
 
 enum ReceiptWalletAction: String, Codable, CaseIterable, Sendable, Identifiable {

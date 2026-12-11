@@ -8,6 +8,7 @@ struct ReceiptHome: View {
     let returnReminderRoute: ReceiptReturnReminderRoute
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingReturnReminder = false
+    @State private var showingReceiptNote = false
     @State private var importChoices = false
     private enum ImportPickerMode: String, Identifiable {
         case check, replace, queue
@@ -181,7 +182,7 @@ struct ReceiptHome: View {
         guard scenePhase == .active, workspace.active, !workspace.privacyCovered,
               workspace.availability == .ready, !workspace.saving,
               workspace.flow == .wallet || workspace.flow == .detail,
-              !showingReturnReminder, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
+              !showingReturnReminder, !showingReceiptNote, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
               !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
               presentedPurchaseOverview == nil,
@@ -270,6 +271,16 @@ struct ReceiptHome: View {
         }
         .sheet(isPresented: $sharingReceipt) {
             if let id = workspace.selected?.id { ReceiptShareView(workspace: workspace, receiptID: id) }
+        }
+        .sheet(isPresented: $showingReceiptNote) {
+            if workspace.active, !workspace.privacyCovered, let record = workspace.selected {
+                ReceiptNoteEditor(note: record.note) { expected, value in
+                    try await workspace.saveNote(for: record.id, expected: expected, note: value)
+                }.id(record.id)
+            }
+        }
+        .onChange(of: workspace.privacyCovered) { _, covered in
+            if covered { showingReceiptNote = false }
         }
         .sheet(isPresented: $showingReturnReminder) {
             if let receiptID = workspace.selected?.id {
@@ -588,6 +599,11 @@ struct ReceiptHome: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let record = workspace.selected {
+                        Button(record.note == nil ? "Add note" : "Edit note", systemImage: "note.text") {
+                            showingReceiptNote = true
+                        }
+                        .disabled(workspace.saving)
+                        .accessibilityIdentifier("openReceiptNote")
                         if let reminders = workspace.returnReminders {
                             Button(reminders[record.id] == nil ? "Set return reminder" : "Edit return reminder",
                                    systemImage: "bell") { showingReturnReminder = true }
@@ -882,7 +898,7 @@ struct ReceiptHome: View {
                     .allowsHitTesting(showingResults)
                     .accessibilityHidden(true, isEnabled: !showingResults)
                     if screenFlow == .review { ReceiptReviewView(workspace: workspace, editing: $editing) }
-                    else if screenFlow == .detail { ReceiptSearchDetailView(workspace: workspace) }
+                    else if screenFlow == .detail { ReceiptSearchDetailView(workspace: workspace, editNote: { showingReceiptNote = true }) }
                 }
             } else {
                 ZStack {
@@ -891,7 +907,7 @@ struct ReceiptHome: View {
                         .allowsHitTesting(!hideHome)
                         .accessibilityHidden(true, isEnabled: hideHome)
                     if screenFlow == .review { ReceiptReviewView(workspace: workspace, editing: $editing) }
-                    else if shortcutDetail { ReceiptSearchDetailView(workspace: workspace) }
+                    else if shortcutDetail { ReceiptSearchDetailView(workspace: workspace, editNote: { showingReceiptNote = true }) }
                     else if workspace.openedFromSavedDraftShortcut && workspace.saving {
                         ProgressView("Opening draft")
                             .padding(16).background(.regularMaterial, in: .rect(cornerRadius: 16))
@@ -1097,11 +1113,11 @@ struct ReceiptHome: View {
 
     @ViewBuilder private var wallet: some View {
         if overviewReceiptID != nil && workspace.flow != .wallet {
-            ReceiptSearchDetailView(workspace: workspace)
+            ReceiptSearchDetailView(workspace: workspace, editNote: { showingReceiptNote = true })
         } else {
             ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
                                openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
-                               openSavedDrafts: openSavedDrafts, requestDelete: requestBrowseDeletion)
+                               openSavedDrafts: openSavedDrafts, editNote: { showingReceiptNote = true }, requestDelete: requestBrowseDeletion)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if workspace.flow == .wallet || workspace.searching {
                         bottomActions(for: .wallet).modifier(ReceiptActionBarLayout())

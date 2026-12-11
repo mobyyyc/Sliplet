@@ -2,7 +2,7 @@ import Foundation
 
 /// Memory-only index of decrypted records. Never serialized, logged or sent off device.
 struct ReceiptSearchIndex: Sendable {
-    enum Basis: String, Sendable { case merchant, corrected, sku, originalSKU, original, rawText }
+    enum Basis: String, Sendable { case merchant, corrected, sku, originalSKU, original, rawText, note }
     struct Match: Identifiable, Equatable, Sendable {
         let id: String
         let itemID: UUID?
@@ -45,6 +45,7 @@ struct ReceiptSearchIndex: Sendable {
     private struct Document: Sendable {
         let record: ReceiptRecord
         let merchants: [Field]
+        let note: Field?
         let items: [Item]
     }
     private struct Query {
@@ -62,6 +63,13 @@ struct ReceiptSearchIndex: Sendable {
 
         func matches(_ fields: [Field], with more: [Field] = []) -> Bool {
             terms.allSatisfy { term in fields.contains { $0.contains(term) } || more.contains { $0.contains(term) } }
+        }
+
+        func matches(note: Field, merchants: [Field]) -> Bool {
+            literalTerms.contains { note.contains($0, literal: true) } &&
+                literalTerms.allSatisfy { term in
+                    note.contains(term, literal: true) || merchants.contains { $0.contains(term, literal: true) }
+                }
         }
     }
     private var documents: [Document] = []
@@ -81,7 +89,8 @@ struct ReceiptSearchIndex: Sendable {
         documents = records.sorted(by: ReceiptHistory.newestFirst).map { record in
             if let cached = previous[record.id], cached.record.current.fields == record.current.fields,
                cached.record.original == record.original {
-                return Document(record: record, merchants: cached.merchants, items: cached.items)
+                let note = cached.record.note == record.note ? cached.note : record.note.map { Field($0, .note) }
+                return Document(record: record, merchants: cached.merchants, note: note, items: cached.items)
             }
             #if DEBUG
             lastRebuiltDocumentCount += 1
@@ -115,7 +124,9 @@ struct ReceiptSearchIndex: Sendable {
         items += record.original.rawOCR.filter { !linkedRows.contains($0.id) }.map { row in
             Item(id: row.id, currentID: nil, title: row.text, fields: [Field(row.text, .rawText)], sourceIDs: [row.id], unparsed: true)
         }
-        return Document(record: record, merchants: [Field(record.current.fields.merchant, .merchant), Field(record.original.fields.merchant, .merchant)], items: items)
+        return Document(record: record,
+                        merchants: [Field(record.current.fields.merchant, .merchant), Field(record.original.fields.merchant, .merchant)],
+                        note: record.note.map { Field($0, .note) }, items: items)
     }
 
     func results(query: String, collection: String = "All receipts", includeArchived: Bool = false,
@@ -145,7 +156,10 @@ struct ReceiptSearchIndex: Sendable {
                 return Match(id: record.id.uuidString + item.id.uuidString, itemID: item.currentID, title: item.title,
                              basis: field.basis, matchedText: field.text, sourceLineIDs: item.sourceIDs, originalOnly: item.currentID == nil, unparsed: item.unparsed)
             }
-            return hits.isEmpty ? nil : Result(record: record, matches: hits)
+            if !hits.isEmpty { return Result(record: record, matches: hits) }
+            guard let note = document.note, query.matches(note: note, merchants: document.merchants) else { return nil }
+            return Result(record: record, matches: [.init(id: record.id.uuidString + "-note", itemID: nil,
+                title: "Receipt note", basis: .note, matchedText: note.text, sourceLineIDs: [], originalOnly: false)])
         }
     }
 
@@ -168,7 +182,9 @@ struct ReceiptSearchIndex: Sendable {
         guard let query = Query(query), query.searching else { return false }
         return documents.contains { document in
             guard accepting(document.record) else { return false }
-            return query.matches(document.merchants) || document.items.contains { query.matches(document.merchants, with: $0.fields) }
+            return query.matches(document.merchants)
+                || document.items.contains { query.matches(document.merchants, with: $0.fields) }
+                || document.note.map { query.matches(note: $0, merchants: document.merchants) } == true
         }
     }
 

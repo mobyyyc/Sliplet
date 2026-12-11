@@ -1497,6 +1497,19 @@ final class ReceiptWorkspace {
             }
         }
     }
+    func saveNote(for id: UUID, expected: String?, note: String?) async throws {
+        guard let store, active, !privacyCovered, !saving, selected?.id == id else { throw CancellationError() }
+        let session = sessionID, lease = permit
+        saving = true
+        defer { if sessionID == session { saving = false } }
+        let updated = try await store.setNote(id: id, expectedNote: expected, note: note, permit: lease)
+        try lease.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        if let index = receipts.firstIndex(where: { $0.id == id }) { receipts[index] = updated }
+        if selected?.id == id { selected = updated }
+        if searchMatch?.basis == .note { searchMatch = nil }
+    }
+
     func savePurchaseDecision(first: ReceiptRecord, line firstLine: UUID,
                               second: ReceiptRecord, line secondLine: UUID,
                               verdict: PurchaseLinkDecision.Verdict?, pack: PurchaseLinkDecision.Pack,

@@ -23,6 +23,7 @@ struct SearchScreenAppearance: UIViewControllerRepresentable {
 /// History opens a reading surface directly; only the home wallet lifts a paper from its stack.
 struct ReceiptSearchDetailView: View {
     @Bindable var workspace: ReceiptWorkspace
+    let editNote: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var revealed = false
     @State private var placedMatch: PurchaseEndpoint?
@@ -62,7 +63,10 @@ struct ReceiptSearchDetailView: View {
         let match = workspace.searchMatch
         let endpoint = match.flatMap { currentItem($0, in: record) }.map { PurchaseEndpoint(receiptID: record.id, lineID: $0) }
         return VStack(alignment: .leading, spacing: 20) {
-            if let match, endpoint == nil, match.basis != .merchant || match.matchedText != record.current.fields.merchant {
+            if match?.basis == .note, let note = record.note {
+                ReceiptNoteSummary(text: note, edit: editNote).padding(.horizontal, 30)
+            } else if let match, match.basis != .note, endpoint == nil,
+                      match.basis != .merchant || match.matchedText != record.current.fields.merchant {
                 ReceiptSearchContext(workspace: workspace, match: match)
             }
             VStack(alignment: .leading, spacing: 20) {
@@ -82,6 +86,7 @@ struct ReceiptSearchDetailView: View {
                                  { visible in positionMatch(purchase, alreadyVisible: visible, proxy: proxy) }
                              })
                 VStack(alignment: .leading, spacing: 18) {
+                    if match?.basis != .note, let note = record.note { ReceiptNoteSummary(text: note, edit: editNote) }
                     if workspace.image == nil && workspace.errorMessage == nil {
                         ProgressView("Loading original").font(.footnote)
                     }
@@ -328,7 +333,7 @@ private struct SearchResultLabel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var itemMatch: ReceiptSearchIndex.Match? {
-        guard let match, match.basis != .merchant else { return nil }
+        guard let match, match.basis != .merchant, match.basis != .note else { return nil }
         return match
     }
 
@@ -379,7 +384,11 @@ private struct SearchResultLabel: View {
             } else {
                 date(fields.purchaseDate)
                 if amount == nil { Text("Total missing").font(.caption).foregroundStyle(.secondary) }
-                if let match, match.matchedText != fields.merchant {
+                if let match, match.basis == .note {
+                    Label(noteExcerpt(match.matchedText), systemImage: "note.text")
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        .accessibilityIdentifier("searchNoteExcerpt")
+                } else if let match, match.matchedText != fields.merchant {
                     Text("Original name: " + match.matchedText).font(.caption).foregroundStyle(.secondary)
                 }
                 if record.isStarred { Label("Starred", systemImage: "star.fill").font(.caption) }
@@ -407,6 +416,16 @@ private struct SearchResultLabel: View {
             .foregroundStyle(.secondary)
     }
 
+    private func noteExcerpt(_ note: String) -> String {
+        let paragraph = note.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        let ranges = ReceiptSearchText.tokens(query, expand: false).compactMap { paragraph.range(of: $0, options: options) }
+        let matchStart = ranges.map(\.lowerBound).min() ?? paragraph.startIndex
+        let start = paragraph.index(matchStart, offsetBy: -28, limitedBy: paragraph.startIndex) ?? paragraph.startIndex
+        let text = paragraph[start...]
+        return (start == paragraph.startIndex ? "" : "…") + text.prefix(140) + (text.count > 140 ? "…" : "")
+    }
+
     private func itemName(_ name: String) -> some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var title = AttributedString(name)
@@ -431,6 +450,7 @@ struct ReceiptSearchMatchLabel: View {
         case .original, .rawText: "Original text"
         case .merchant: "Merchant name"
         case .corrected: "Matched text"
+        case .note: "Receipt note"
         }
     }
     var body: some View {
