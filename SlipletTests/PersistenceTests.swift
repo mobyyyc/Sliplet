@@ -47,6 +47,54 @@ final class PersistenceTests: XCTestCase {
         try ReceiptSQLiteDatabase(url: url.appendingPathComponent("receipts.sqlite"), create: false)
     }
 
+    func testCustomWalletsPersistAndShareReceiptIdentities() async throws {
+        let url = try directory(); defer { clean(url) }
+        let store = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        var wallets = try await store.walletCollections()
+        XCTAssertTrue(wallets.isEmpty)
+
+        let first = UUID(), second = UUID()
+        let bytes = try image()
+        let receipt = try await store.create(extraction: extraction(), originalImage: bytes, mediaType: "image/png")
+        _ = try await store.changeWalletCollections(.create(id: first, title: "  Trip   receipts ", color: .brown, receipts: [receipt.id]))
+        _ = try await store.changeWalletCollections(.create(id: second, title: "Receipts for work", color: .black, receipts: []))
+        wallets = try await store.changeWalletCollections(.assign(receipts: [receipt.id], changes: [second: true]))
+        XCTAssertEqual(wallets.map(\.title), ["Trip receipts", "Receipts for work"])
+        XCTAssertEqual(wallets.map(\.receipts), [[receipt.id], [receipt.id]])
+
+        do {
+            _ = try await store.changeWalletCollections(.assign(receipts: [receipt.id, UUID()], changes: [first: false]))
+            XCTFail("An unavailable receipt must not partially change a selection.")
+        } catch {
+            XCTAssertEqual(error as? ReceiptStoreError, .notFound)
+        }
+        do {
+            _ = try await store.changeWalletCollections(.edit(id: second, title: "trip receipts", color: .ivory))
+            XCTFail("Wallet names must stay distinguishable.")
+        } catch {
+            XCTAssertEqual(error as? ReceiptWalletCollectionError, .duplicateTitle)
+        }
+
+        let added = try await store.create(extraction: extraction(), originalImage: bytes, mediaType: "image/png", walletID: first)
+        _ = try await store.changeWalletCollections(.edit(id: second, title: "Work", color: .ivory))
+        try await store.close()
+
+        let reopened = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        wallets = try await reopened.walletCollections()
+        XCTAssertEqual(wallets.map(\.receipts), [[receipt.id, added.id], [receipt.id]])
+        XCTAssertEqual(wallets.last?.title, "Work")
+        XCTAssertEqual(wallets.last?.color, .ivory)
+        _ = try await reopened.changeWalletCollections(.delete(id: first))
+        let records = try await reopened.receipts()
+        XCTAssertEqual(Set(records.map(\.id)), [receipt.id, added.id])
+
+        try await reopened.delete(id: receipt.id)
+        wallets = try await reopened.walletCollections()
+        XCTAssertEqual(wallets.map(\.receipts), [[]])
+        let remaining = try await reopened.receipts()
+        XCTAssertEqual(remaining.map(\.id), [added.id])
+    }
+
     func testWalletOrganizationAndSettingsSurviveEditsAndReopen() async throws {
         let url = try directory(); defer { clean(url) }
         let store = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))

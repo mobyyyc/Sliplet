@@ -156,6 +156,8 @@ struct ReceiptWalletScene: View {
     var editNote: () -> Void
     var editTags: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
+    var page: ReceiptWalletSummary?
+    var paging: ReceiptWalletPaging?
     #if DEBUG
     @Environment(\.syntheticWalletPocket) private var syntheticWalletPocket
     #endif
@@ -204,6 +206,7 @@ struct ReceiptWalletScene: View {
         !workspace.searching && !workspace.openedFromSavedDraftShortcut && [.detail, .review].contains(workspace.flow) ? workspace.selected?.id : nil
     }
     private var records: [ReceiptRecord] { retainedRecords ?? workspace.walletReceipts }
+    private var showsPocket: Bool { !records.isEmpty || page.map { $0.scope != .all } == true }
     private var layout: ReceiptWalletLayout { retainedLayout ?? workspace.walletLayout }
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.38) }
     // A bounded follow-through in both directions. Overscroll moves the leather at
@@ -233,7 +236,7 @@ struct ReceiptWalletScene: View {
             let walletShift = CGSize(width: walletSceneOrigin.x - sceneOrigin.x,
                                      height: walletSceneOrigin.y - sceneOrigin.y)
             ZStack(alignment: .topLeading) {
-                if !records.isEmpty {
+                if showsPocket {
                     walletBack(in: geometry)
                         .offset(x: 20, y: geometry.size.height - walletHeight - 32 + pocketMotion)
                         .opacity(presented == nil ? 1 : 0)
@@ -247,8 +250,12 @@ struct ReceiptWalletScene: View {
                                 VStack(spacing: 24) {
                                     EmptyWalletArtwork().frame(width: 240, height: 190)
                                     VStack(spacing: 10) {
-                                        Text(workspace.hasBrowseFilters ? "No matching receipts" : workspace.receipts.isEmpty ? "A place for your receipts" : "Your wallet is clear").font(.title2.weight(.semibold))
-                                        if workspace.hasBrowseFilters {
+                                        Text(emptyWalletTitle).font(.title2.weight(.semibold))
+                                        if page?.scope == .favorites && !workspace.hasBrowseFilters {
+                                            Text("Star a receipt to see it here.")
+                                        } else if let page, case .collection = page.scope, !workspace.hasBrowseFilters {
+                                            Text("Add receipts from search or a receipt’s options.")
+                                        } else if workspace.hasBrowseFilters {
                                             Text("Try changing or clearing your filters.")
                                         } else if workspace.hasPendingImport {
                                             Text("Tap Continue import to pick up where you left off.")
@@ -360,6 +367,9 @@ struct ReceiptWalletScene: View {
                     }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                         scrollOffset = offset
+                        if let page, positioned, presented == nil, !workspace.searching, walletScrollPhase != .idle {
+                            workspace.saveWalletOffset(offset, for: page.scope)
+                        }
                         #if DEBUG
                         if positioned && presented == nil && walletScrollPhase != .idle {
                             syntheticWalletPocket?.trackOffset(max(0, offset))
@@ -368,7 +378,7 @@ struct ReceiptWalletScene: View {
                     }
                     .walletScreenEdges(in: geometry)
                 }
-                if !records.isEmpty {
+                if showsPocket {
                     pocketBacking(in: geometry)
                         .offset(y: geometry.size.height - 32 + pocketMotion)
                         .opacity(presented == nil ? 1 : 0)
@@ -488,12 +498,29 @@ struct ReceiptWalletScene: View {
         #if DEBUG
         if let syntheticWalletPocket { return syntheticWalletPocket.initialOffset }
         #endif
+        if let page { return workspace.walletOffset(for: page.scope) }
         return workspace.walletScrollOffset
+    }
+
+    private var emptyWalletTitle: String {
+        if workspace.hasBrowseFilters { return "No matching receipts" }
+        if let page {
+            switch page.scope {
+            case .favorites: return "No favorites yet"
+            case .collection: return "This wallet is empty"
+            case .all: break
+            }
+        }
+        return workspace.receipts.isEmpty ? "A place for your receipts" : "Your wallet is clear"
     }
 
     private func saveWalletPosition(in geometry: GeometryProxy, at finalOffset: CGFloat? = nil) {
         guard positioned, presented == nil, workspace.active, !workspace.openedFromSavedDraftShortcut, !records.isEmpty else { return }
         let position = finalOffset ?? scrollOffset
+        if let page {
+            guard page.scope == workspace.walletScope else { return }
+            workspace.saveWalletOffset(position, for: page.scope)
+        }
         #if DEBUG
         syntheticWalletPocket?.trackOffset(max(0, position))
         #endif
@@ -770,8 +797,10 @@ struct ReceiptWalletScene: View {
         #endif
     }
 
+    @ViewBuilder
     private func standardWalletPocket(in geometry: GeometryProxy, _ jump: @escaping () -> Void) -> some View {
-        WalletCrown(count: records.count, filtered: workspace.hasBrowseFilters,
+        let crown = WalletCrown(count: records.count, title: page?.scope == .all ? "Sliplet" : page?.title ?? "Sliplet",
+                               filtered: workspace.hasBrowseFilters,
                     draftCount: workspace.savedDraftShortcutCount, showDrafts: {
                         saveWalletPosition(in: geometry)
                         openSavedDrafts()
@@ -781,6 +810,13 @@ struct ReceiptWalletScene: View {
                     }, openShoppingList: openShoppingList, jumpToLatest: jump)
             .fixedSize(horizontal: false, vertical: true)
             .allowsHitTesting(presented == nil)
+        if let paging {
+            crown
+                .contentShape(.rect)
+                .gesture(paging.gesture(workspace: workspace, reduceMotion: reduceMotion))
+        } else {
+            crown
+        }
     }
     private func pocketBacking(in geometry: GeometryProxy) -> some View {
         // The top follows the pocket, but coverage must always reach the screen bottom.
@@ -1011,6 +1047,7 @@ private struct WalletReadingContent: View, Equatable {
 
 private struct WalletCrown: View {
     let count: Int
+    var title = "Sliplet"
     var filtered = false
     let draftCount: Int
     var showDrafts: () -> Void
@@ -1027,7 +1064,7 @@ private struct WalletCrown: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Sliplet").font(.system(.title2, design: .serif, weight: .semibold))
+                    Text(title).font(.system(.title2, design: .serif, weight: .semibold)).lineLimit(1)
                         .shadow(color: palette.stampShadow, radius: 0, y: 1)
                         .accessibilityIdentifier("walletHeading")
                     if draftCount > 0 && !typeSize.isAccessibilitySize {
@@ -1087,7 +1124,7 @@ private struct WalletCrown: View {
         .background { LeatherWalletSurface() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("walletPocket")
-        .accessibilityLabel(filtered ? "Wallet, \(count) matching receipts" : "Wallet, \(count) saved receipts")
+        .accessibilityLabel(filtered ? "\(title), \(count) matching receipts" : "\(title), \(count) saved receipts")
     }
 
     private var savedCount: some View {

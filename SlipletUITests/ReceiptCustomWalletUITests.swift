@@ -1,0 +1,142 @@
+import XCTest
+
+@MainActor
+final class ReceiptCustomWalletUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testCreateAssignRenameAndReopenWalletFromHome() throws {
+        let app = launch()
+        let picker = app.buttons["browseTitle"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 15))
+        picker.tap()
+        XCTAssertTrue(app.buttons["walletTile-favorites"].waitForExistence(timeout: 10))
+        app.buttons["createWallet"].tap()
+        let name = app.textFields["walletName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Weekend")
+        app.buttons["saveWallet"].tap()
+        waitForTitle("Weekend", picker)
+        XCTAssertTrue(app.staticTexts["This wallet is empty"].waitForExistence(timeout: 10))
+
+        app.buttons["receiptSearch"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("0\n")
+        let select = app.buttons["selectSearchReceipts"]
+        XCTAssertTrue(select.waitForExistence(timeout: 10))
+        select.tap()
+        app.buttons["selectAllSearchReceipts"].tap()
+        XCTAssertTrue(app.navigationBars["3 selected"].exists, "Search should still span every wallet.")
+        let corner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "searchMatch-", "FICTIONAL CORNER MART")).firstMatch
+        XCTAssertTrue(corner.waitForExistence(timeout: 8))
+        corner.tap()
+        app.buttons["organizeSearchSelection"].tap()
+        app.buttons["addSelectionToWallet"].tap()
+        let destination = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "assignWallet-")).firstMatch
+        XCTAssertTrue(destination.waitForExistence(timeout: 10))
+        destination.tap()
+        app.buttons["saveWalletAssignment"].tap()
+        XCTAssertTrue(app.navigationBars["2 selected"].waitForExistence(timeout: 10))
+        app.buttons["cancelSearchReceiptSelection"].tap()
+        app.navigationBars["Search"].buttons.firstMatch.tap()
+        waitForTitle("Weekend", picker)
+
+        picker.tap()
+        let wallets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "walletTile-"))
+        let tile = wallets.matching(NSPredicate(format: "label CONTAINS %@", "Weekend")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        XCTAssertTrue(tile.label.contains("2 receipts"))
+        let optionsID = tile.identifier.replacingOccurrences(of: "walletTile-", with: "walletOptions-")
+        app.buttons[optionsID].tap()
+        app.buttons["Edit wallet"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText(" Trip")
+        let colors = app.descendants(matching: .any)["walletPresetColor"].firstMatch
+        XCTAssertTrue(colors.waitForExistence(timeout: 8))
+        colors.tap()
+        app.buttons["Ivory"].tap()
+        app.buttons["saveWallet"].tap()
+        let renamed = wallets.matching(NSPredicate(format: "label CONTAINS %@", "Weekend Trip")).firstMatch
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10))
+        XCTAssertTrue(renamed.label.contains("2 receipts"))
+
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light"]
+        app.launch()
+        waitForTitle("All Receipts", picker)
+        picker.tap()
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10))
+        XCTAssertTrue(renamed.label.contains("2 receipts"))
+        capture("Wallets after relaunch", app: app)
+        renamed.tap()
+        waitForTitle("Weekend Trip", picker)
+        let pocket = app.otherElements["walletPocket"]
+        XCTAssertTrue(pocket.waitForExistence(timeout: 8))
+        let start = pocket.coordinate(withNormalizedOffset: .init(dx: 0.19, dy: 0.47))
+        let end = pocket.coordinate(withNormalizedOffset: .init(dx: 0.83, dy: 0.47))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        waitForTitle("Favorites", picker)
+        let titleStart = picker.coordinate(withNormalizedOffset: .init(dx: 0.45, dy: 0.50))
+        titleStart.press(forDuration: 0.05, thenDragTo: titleStart.withOffset(.init(dx: 175, dy: 0)))
+        waitForTitle("All Receipts", picker)
+    }
+
+    func testStarAndCreateACollectionFromReceiptOptions() {
+        let app = launch()
+        let picker = app.buttons["browseTitle"]
+        let search = app.buttons["receiptSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        search.tap()
+        let receipt = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "searchReceipt-")).firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 15))
+        receipt.tap()
+        let options = app.buttons["receiptOptions"]
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        options.tap()
+        app.buttons["Star receipt"].tap()
+        options.tap()
+        app.buttons["addReceiptToWallet"].tap()
+        app.buttons["createWalletForReceipts"].tap()
+        let name = app.textFields["walletName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Keep")
+        app.buttons["saveWallet"].tap()
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        app.buttons["back"].tap()
+        let searchNavigation = app.navigationBars["Search"]
+        XCTAssertTrue(searchNavigation.waitForExistence(timeout: 8))
+        searchNavigation.buttons.firstMatch.tap()
+        waitForTitle("All Receipts", picker)
+        picker.tap()
+        let favorites = app.buttons["walletTile-favorites"]
+        XCTAssertTrue(favorites.waitForExistence(timeout: 10))
+        XCTAssertTrue(favorites.label.contains("1 receipt"))
+        let keep = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "walletTile-", "Keep")).firstMatch
+        XCTAssertTrue(keep.label.contains("1 receipt"))
+        keep.tap()
+        waitForTitle("Keep", picker)
+    }
+
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "search", "--t05-light", "--t05-reduce-motion"]
+        app.launch()
+        return app
+    }
+
+    private func waitForTitle(_ title: String, _ picker: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let state = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", title), object: picker)
+        XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 12), .completed, file: file, line: line)
+    }
+
+    private func capture(_ title: String, app: XCUIApplication) {
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = title
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+}

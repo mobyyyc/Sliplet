@@ -250,7 +250,8 @@ actor ReceiptStore {
     @discardableResult
     func create(extraction: ReceiptExtraction, originalImage: Data, mediaType: String,
                 now: Date = Date(), correction: ReceiptFields? = nil,
-                review: ReceiptRevision.Review = .draft, reviewInput: Data? = nil, permit: ReceiptOperationPermit? = nil, pendingImportID: UUID? = nil) throws -> ReceiptRecord {
+                review: ReceiptRevision.Review = .draft, reviewInput: Data? = nil, permit: ReceiptOperationPermit? = nil, pendingImportID: UUID? = nil,
+                walletID: UUID? = nil) throws -> ReceiptRecord {
         try permit?.check()
         guard !originalImage.isEmpty, ["image/png", "image/jpeg", "image/heic", "image/heif", ReceiptPDFSource.mediaType].contains(mediaType) else {
             throw ReceiptStoreError.invalidAsset
@@ -276,6 +277,11 @@ actor ReceiptStore {
                              [.text(assetID.uuidString), .text(id.uuidString), .blob(image)])
             if let pendingImportID, try pendingImportCheckpoint()?.id == pendingImportID {
                 try removePendingImport()
+            }
+            if let walletID {
+                var wallets = try walletCollections()
+                try ReceiptWalletCollectionChange.assign(receipts: [id], changes: [walletID: true]).apply(to: &wallets)
+                try writeWalletCollections(wallets)
             }
             #if DEBUG
             try fault?(.beforeCommit)
@@ -730,6 +736,43 @@ actor ReceiptStore {
         }
     }
 
+    func walletCollections() throws -> [ReceiptWalletCollection] {
+        let rows = try database.run("SELECT value FROM metadata WHERE name = 'wallet-collections'")
+        guard let row = rows.first else { return [] }
+        guard case .blob(let sealed) = row[0] else { throw ReceiptStoreError.corruptStore }
+        let bytes = try cipher.open(sealed, context: "RcpLens/wallet-collections/v1")
+        guard let wallets = try? JSONDecoder().decode([ReceiptWalletCollection].self, from: bytes),
+              Set(wallets.map(\.id)).count == wallets.count else { throw ReceiptStoreError.corruptStore }
+        return wallets
+    }
+
+    func changeWalletCollections(_ change: ReceiptWalletCollectionChange, permit: ReceiptOperationPermit? = nil) throws -> [ReceiptWalletCollection] {
+        try database.transaction(permit: permit) {
+            for id in change.referencedReceipts {
+                try permit?.check()
+                let rows = try database.run("SELECT 1 FROM receipts WHERE id = ?", [.text(id.uuidString)])
+                guard !rows.isEmpty else { throw ReceiptStoreError.notFound }
+            }
+            var wallets = try walletCollections()
+            let previous = wallets
+            try change.apply(to: &wallets)
+            if wallets != previous { try writeWalletCollections(wallets) }
+            #if DEBUG
+            try fault?(.beforeCommit)
+            #endif
+            try permit?.check()
+            return wallets
+        }
+    }
+
+    private func writeWalletCollections(_ wallets: [ReceiptWalletCollection]) throws {
+        let bytes = try JSONEncoder().encode(wallets)
+        guard bytes.count <= Self.maximumRecordBytes else { throw ReceiptStoreError.sizeLimit }
+        let sealed = try cipher.seal(bytes, context: "RcpLens/wallet-collections/v1")
+        try database.run("INSERT INTO metadata(name, value) VALUES ('wallet-collections', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                         [.blob(sealed)])
+    }
+
     /// Hard local user deletion, never a sync tombstone. Cascade removes the owned original asset.
     /// Idempotent so retrying after interrupted UI feedback is safe.
     func delete(id: UUID, permit: ReceiptOperationPermit? = nil) throws {
@@ -739,6 +782,10 @@ actor ReceiptStore {
             _ = try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.returnReminderPrefix + id.uuidString)])
+            var wallets = try walletCollections()
+            let affected = wallets.indices.filter { wallets[$0].receipts.contains(id) }
+            for index in affected { wallets[index].receipts.remove(id) }
+            if !affected.isEmpty { try writeWalletCollections(wallets) }
             #if DEBUG
             try fault?(.afterDelete)
             try fault?(.beforeCommit)
@@ -753,6 +800,7 @@ actor ReceiptStore {
             try database.run("DELETE FROM receipts")
             try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.savedEditPrefix + "*")])
             try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.returnReminderPrefix + "*")])
+            try database.run("DELETE FROM metadata WHERE name = 'wallet-collections'")
         }
     }
 

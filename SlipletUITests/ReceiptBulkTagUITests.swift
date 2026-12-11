@@ -48,6 +48,7 @@ import XCTest
         XCTAssertTrue(app.navigationBars["2 selected"].exists)
         capture(app, name: "Two selected receipts")
 
+        app.buttons["organizeSearchSelection"].tap()
         app.buttons["addTagsToSearchSelection"].tap()
         XCTAssertTrue(app.staticTexts["2 receipts selected"].waitForExistence(timeout: 8))
         let name = app.textFields["receiptNewTag"]
@@ -58,7 +59,7 @@ import XCTest
         apply.tap()
         XCTAssertTrue(apply.waitForNonExistence(timeout: 10))
         XCTAssertTrue(select.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["addTagsToSearchSelection"].exists)
+        XCTAssertFalse(app.buttons["organizeSearchSelection"].exists)
 
         app.buttons["searchFilters"].tap()
         app.buttons["searchTagFilter"].tap()

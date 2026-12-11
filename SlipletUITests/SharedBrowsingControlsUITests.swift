@@ -15,7 +15,7 @@ import XCTest
         XCTAssertTrue(app.buttons["receiptSearch"].isHittable)
         XCTAssertLessThan(app.buttons["receiptSearch"].frame.midX, app.buttons["searchFilters"].frame.midX)
         XCTAssertLessThan(app.buttons["searchFilters"].frame.midX, app.buttons["walletSettings"].frame.midX)
-        XCTAssertLessThan(app.staticTexts["browseTitle"].frame.midX, app.buttons["receiptSearch"].frame.minX)
+        XCTAssertLessThan(app.buttons["browseTitle"].frame.midX, app.buttons["receiptSearch"].frame.minX)
         XCTAssertFalse(app.buttons["walletMonths"].exists); XCTAssertFalse(app.buttons["allReceipts"].exists)
         app.buttons["searchFilters"].tap()
         let maximum = app.textFields["filterMaximum"]
@@ -283,7 +283,7 @@ import XCTest
         edge.press(forDuration: 0.01, thenDragTo: finish, withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(field.waitForNonExistence(timeout: 10))
         XCTAssertTrue(wallet.isHittable)
-        XCTAssertEqual(app.staticTexts["browseTitle"].label, "Wallet")
+        XCTAssertEqual(app.buttons["browseTitle"].label, "All Receipts")
     }
 
     func testTodayIsVisibleInitiallyAndAfterSearchCancel() {
@@ -329,7 +329,7 @@ import XCTest
         XCTAssertTrue(recent.waitForExistence(timeout: 10))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         XCTAssertGreaterThan(recent.frame.minY, 110); XCTAssertLessThan(recent.frame.maxY, app.frame.height - 120)
-        XCTAssertEqual(app.staticTexts["browseTitle"].label, "Wallet")
+        XCTAssertEqual(app.buttons["browseTitle"].label, "All Receipts")
         let pocket = app.otherElements["walletPocket"]
         XCTAssertTrue(pocket.exists)
         XCTAssertTrue(newest.isHittable)

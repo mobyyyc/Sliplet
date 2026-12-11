@@ -1,0 +1,377 @@
+import SwiftUI
+import UIKit
+
+struct ReceiptWalletOverview: View {
+    let workspace: ReceiptWorkspace
+    let open: (ReceiptWalletScope) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var editor: ReceiptWalletCollection?
+    @State private var deletion: ReceiptWalletCollection?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14),
+                                         count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 18) {
+                    ForEach(workspace.walletSummaries) { wallet in
+                        tile(wallet)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .accessibilityIdentifier("walletsOverview")
+            .navigationTitle("Wallets")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink {
+                        ReceiptWalletEditor(workspace: workspace, onSave: { open(.collection($0)) })
+                    } label: {
+                        Label("New wallet", systemImage: "plus").labelStyle(.iconOnly)
+                    }
+                    .accessibilityIdentifier("createWallet")
+                }
+            }
+            .navigationDestination(item: $editor) { wallet in
+                ReceiptWalletEditor(workspace: workspace, editing: wallet)
+            }
+            .alert("Delete wallet?", isPresented: presence($deletion), presenting: deletion) { wallet in
+                Button("Delete wallet", role: .destructive) { remove(wallet.id) }
+                Button("Cancel", role: .cancel) { deletion = nil }
+            } message: { _ in
+                Text("Its receipts stay in All Receipts and any other wallets.")
+            }
+            .alert("Couldn’t delete wallet", isPresented: presence($error)) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(error ?? "") }
+        }
+    }
+
+    private func tile(_ wallet: ReceiptWalletSummary) -> some View {
+        Button { open(wallet.scope) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                ReceiptWalletThumbnail(wallet: wallet)
+                    .frame(height: 94)
+                Text(wallet.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(wallet.countLabel).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(11)
+            .background(workspace.walletScope == wallet.scope ? Color.primary.opacity(0.07) : .clear,
+                        in: .rect(cornerRadius: 22))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(workspace.walletScope == wallet.scope ? [.isSelected] : [])
+        .accessibilityIdentifier("walletTile-\(wallet.id)")
+        .overlay(alignment: .topTrailing) {
+            if case .collection(let id) = wallet.scope,
+               let collection = workspace.customWallets.first(where: { $0.id == id }) {
+                Menu {
+                    Button("Edit wallet", systemImage: "pencil") { editor = collection }
+                    Button("Delete wallet", systemImage: "trash", role: .destructive) { deletion = collection }
+                } label: {
+                    Label("Options for \(wallet.title)", systemImage: "ellipsis")
+                        .labelStyle(.iconOnly).font(.subheadline.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .background(.regularMaterial, in: .circle)
+                }
+                .accessibilityIdentifier("walletOptions-\(wallet.id)")
+            }
+        }
+    }
+
+    private func remove(_ id: UUID) {
+        deletion = nil
+        Task {
+            do { try await workspace.changeCustomWallets(.delete(id: id)) }
+            catch is CancellationError {}
+            catch let failure { error = failure.localizedDescription }
+        }
+    }
+
+    private func presence<T>(_ value: Binding<T?>) -> Binding<Bool> {
+        Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
+    }
+}
+
+struct ReceiptWalletAssignment: View {
+    let workspace: ReceiptWorkspace
+    let receipts: Set<UUID>
+    let finish: () -> Void
+    @State private var changes: [UUID: Bool] = [:]
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !workspace.customWallets.isEmpty {
+                    Section {
+                        ForEach(workspace.customWallets) { wallet in
+                            Button {
+                                if changes.removeValue(forKey: wallet.id) == nil {
+                                    changes[wallet.id] = !receipts.isSubset(of: wallet.receipts)
+                                }
+                            } label: {
+                                HStack {
+                                    Text(wallet.title).foregroundStyle(.primary)
+                                    Spacer()
+                                    Image(systemName: selectionIcon(wallet)).foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityValue(selectionLabel(wallet))
+                            .accessibilityIdentifier("assignWallet-\(wallet.id.uuidString)")
+                        }
+                    } header: {
+                        Text(receipts.count == 1 ? "1 receipt" : "\(receipts.count) receipts")
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        ReceiptWalletEditor(workspace: workspace, receipts: receipts, onSave: { _ in finish() })
+                    } label: {
+                        Label("New wallet", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("createWalletForReceipts")
+                }
+                if let error { Text(error).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("Add to Wallet")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: finish).disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: commit)
+                        .disabled(changes.isEmpty || saving)
+                        .accessibilityIdentifier("saveWalletAssignment")
+                }
+            }
+            .interactiveDismissDisabled(saving)
+        }
+    }
+
+    private func selectionIcon(_ wallet: ReceiptWalletCollection) -> String {
+        if let include = changes[wallet.id] { return include ? "checkmark.circle.fill" : "circle" }
+        if receipts.isSubset(of: wallet.receipts) { return "checkmark.circle.fill" }
+        return receipts.isDisjoint(with: wallet.receipts) ? "circle" : "minus.circle"
+    }
+
+    private func selectionLabel(_ wallet: ReceiptWalletCollection) -> String {
+        switch selectionIcon(wallet) {
+        case "checkmark.circle.fill": "Included"
+        case "minus.circle": "Some receipts included"
+        default: "Not included"
+        }
+    }
+
+    private func commit() {
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await workspace.changeCustomWallets(.assign(receipts: receipts, changes: changes))
+                finish()
+            } catch is CancellationError {}
+            catch let failure { error = failure.localizedDescription }
+        }
+    }
+}
+
+private struct ReceiptWalletEditor: View {
+    let workspace: ReceiptWorkspace
+    var editing: ReceiptWalletCollection?
+    var receipts: Set<UUID> = []
+    var onSave: ((UUID) -> Void)?
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var color: ReceiptWalletColor = .brown
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                ReceiptWalletThumbnail(wallet: ReceiptWalletSummary(scope: .all, title: title, color: color,
+                                                                  receiptCount: editing?.receipts.count ?? receipts.count))
+                    .frame(maxWidth: 200)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 112)
+                    .padding(.vertical, 8)
+                TextField("Wallet name", text: $title)
+                    .textInputAutocapitalization(.words)
+                    .accessibilityIdentifier("walletName")
+                Picker("Wallet color", selection: $color) {
+                    ForEach(ReceiptWalletColor.allCases) { preset in Text(preset.title).tag(preset) }
+                }
+                .accessibilityIdentifier("walletPresetColor")
+            }
+            if let error { Text(error).foregroundStyle(.secondary) }
+        }
+        .navigationTitle(editing == nil ? "New wallet" : "Edit wallet")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save", action: save)
+                    .disabled(ReceiptWalletCollection.title(title).isEmpty || saving)
+                    .accessibilityIdentifier("saveWallet")
+            }
+        }
+        .onAppear {
+            if let editing { title = editing.title; color = editing.color }
+        }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func save() {
+        let id = editing?.id ?? UUID()
+        let change: ReceiptWalletCollectionChange = editing == nil
+            ? .create(id: id, title: title, color: color, receipts: receipts)
+            : .edit(id: id, title: title, color: color)
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await workspace.changeCustomWallets(change)
+                if let onSave { onSave(id) } else { dismiss() }
+            } catch is CancellationError {}
+            catch let failure { error = failure.localizedDescription }
+        }
+    }
+}
+
+struct ReceiptWalletThumbnail: View {
+    let wallet: ReceiptWalletSummary
+
+    var body: some View {
+        GeometryReader { geometry in
+            let height = geometry.size.height
+            ZStack(alignment: .bottom) {
+                WalletBackPanel().frame(height: height * 0.59)
+                if wallet.receiptCount > 0 {
+                    paper(width: geometry.size.width * 0.72, height: height * 0.61)
+                        .rotationEffect(.degrees(-5))
+                        .offset(x: -geometry.size.width * 0.045, y: -height * 0.29)
+                }
+                if wallet.receiptCount > 1 {
+                    paper(width: geometry.size.width * 0.72, height: height * 0.61)
+                        .rotationEffect(.degrees(3))
+                        .offset(x: geometry.size.width * 0.04, y: -height * 0.25)
+                }
+                LeatherWalletSurface().frame(height: height * 0.52)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let symbol = wallet.symbol {
+                            Image(systemName: symbol).font(.caption)
+                                .foregroundStyle(.white).padding(12)
+                        }
+                    }
+            }
+        }
+        .environment(\.receiptWalletColor, wallet.color)
+        .accessibilityHidden(true)
+    }
+
+    private func paper(width: CGFloat, height: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.98, green: 0.95, blue: 0.90))
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach([0.59, 0.75, 0.66], id: \.self) { fraction in
+                    Capsule().fill(.black.opacity(0.15)).frame(width: width * fraction, height: 1)
+                }
+            }
+            .padding(7)
+        }
+        .frame(width: width, height: height)
+        .shadow(color: .black.opacity(0.16), radius: 3, y: 2)
+    }
+}
+
+@MainActor @Observable
+final class ReceiptWalletPaging {
+    private(set) var dragX: CGFloat = 0
+    var width: CGFloat = 1
+
+    func neighbor(_ workspace: ReceiptWorkspace, direction: Int) -> ReceiptWalletSummary? {
+        guard let index = workspace.walletSummaries.firstIndex(where: { $0.scope == workspace.walletScope }),
+              workspace.walletSummaries.indices.contains(index + direction) else { return nil }
+        return workspace.walletSummaries[index + direction]
+    }
+
+    func gesture(workspace: ReceiptWorkspace, reduceMotion: Bool) -> WalletHorizontalPan {
+        WalletHorizontalPan { [weak self] phase, translation, velocity in
+            guard let self, workspace.active, !workspace.privacyCovered, !workspace.searching, workspace.flow == .wallet else {
+                self?.dragX = 0
+                return
+            }
+            let direction = translation < 0 ? 1 : -1
+            let next = self.neighbor(workspace, direction: direction)
+            switch phase {
+            case .began, .changed:
+                let x = min(self.width, max(-self.width, translation))
+                self.dragX = reduceMotion ? 0 : (next == nil ? x * 0.15 : x)
+            case .ended:
+                let projected = translation + velocity * 0.14
+                let commit = abs(translation) >= self.width * 0.23 ||
+                    (abs(translation) > 21 && translation * projected > 0 && abs(projected) >= self.width * 0.40)
+                if let next, commit, !workspace.saving {
+                    self.move(to: next.scope, workspace: workspace, direction: direction, reduceMotion: reduceMotion)
+                } else { self.settle() }
+            case .cancelled, .failed: self.settle()
+            default: break
+            }
+        }
+    }
+
+    private func move(to scope: ReceiptWalletScope, workspace: ReceiptWorkspace, direction: Int, reduceMotion: Bool) {
+        let slideIn = reduceMotion ? 0 : dragX + CGFloat(direction) * width
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            workspace.selectWallet(scope)
+            dragX = slideIn
+        }
+        guard !reduceMotion else { return }
+        Task { @MainActor in
+            await Task.yield()
+            if workspace.walletScope == scope && dragX == slideIn { settle() }
+        }
+    }
+
+    private func settle() { withAnimation(.smooth(duration: 0.24)) { dragX = 0 } }
+}
+
+struct WalletHorizontalPan: UIGestureRecognizerRepresentable {
+    var handle: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view?.window)
+            return abs(velocity.x) > abs(velocity.y) * 1.35
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let window = recognizer.view?.window
+        handle(recognizer.state, recognizer.translation(in: window).x, recognizer.velocity(in: window).x)
+    }
+}

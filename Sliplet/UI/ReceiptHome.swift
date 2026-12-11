@@ -10,6 +10,12 @@ struct ReceiptHome: View {
     @State private var showingReturnReminder = false
     @State private var showingReceiptNote = false
     @State private var showingReceiptTags = false
+    private enum WalletPresentation: Identifiable {
+        case overview, assign(Set<UUID>)
+        var id: Bool { if case .overview = self { true } else { false } }
+    }
+    @State private var walletPresentation: WalletPresentation?
+    @State private var walletPaging = ReceiptWalletPaging()
     @State private var selectedSearchReceipts: Set<UUID>?
     @State private var showingBulkTags = false
     @State private var selectionReimbursement: ReceiptReimbursement?
@@ -318,6 +324,7 @@ struct ReceiptHome: View {
             if covered {
                 showingReceiptNote = false
                 showingReceiptTags = false
+                walletPresentation = nil
                 // The Files picker can briefly make the scene inactive.
                 if selectionReimbursement == nil { endReceiptSelection() }
             }
@@ -372,8 +379,26 @@ struct ReceiptHome: View {
         }
     }
 
+    @ViewBuilder
+    private func walletSheet(_ presentation: WalletPresentation) -> some View {
+        if workspace.privacyCovered {
+            ReceiptLockScreen()
+        } else {
+            switch presentation {
+            case .overview:
+                ReceiptWalletOverview(workspace: workspace) { scope in
+                    workspace.selectWallet(scope)
+                    walletPresentation = nil
+                }
+            case .assign(let receipts):
+                ReceiptWalletAssignment(workspace: workspace, receipts: receipts) { walletPresentation = nil }
+            }
+        }
+    }
+
     var body: some View {
-        presentedContent
+        AnyView(presentedContent)
+        .sheet(item: $walletPresentation, content: walletSheet)
         .sheet(isPresented: $showingSharedReceipts, onDismiss: finishSharedReceiptSelection) {
             if workspace.privacyCovered {
                 ReceiptLockScreen()
@@ -609,10 +634,19 @@ struct ReceiptHome: View {
                 .disabled(workspace.saving || workspace.browsing.receiptCount == 0)
                 .accessibilityIdentifier("selectAllSearchReceipts")
 
-                Button("Add tags", systemImage: "tag") { showingBulkTags = true }
-                    .buttonStyle(ReceiptSecondaryStyle())
-                    .disabled(selectionUnavailable)
-                    .accessibilityIdentifier("addTagsToSearchSelection")
+                Menu {
+                    Button("Add to Wallet", systemImage: "wallet.bifold") {
+                        if let selectedSearchReceipts { walletPresentation = .assign(selectedSearchReceipts) }
+                    }
+                    .accessibilityIdentifier("addSelectionToWallet")
+                    Button("Add tags", systemImage: "tag") { showingBulkTags = true }
+                        .accessibilityIdentifier("addTagsToSearchSelection")
+                } label: {
+                    Label("Organize", systemImage: "tray")
+                }
+                .buttonStyle(ReceiptSecondaryStyle())
+                .disabled(selectionUnavailable)
+                .accessibilityIdentifier("organizeSearchSelection")
             }
         } primary: {
             Button("Export", systemImage: "square.and.arrow.up", action: previewSelectedReimbursement)
@@ -640,11 +674,20 @@ struct ReceiptHome: View {
         } else if screenFlow == .wallet {
             if !isSearchRoute {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text("Wallet")
-                        .font(.headline).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Button { walletPresentation = .overview } label: {
+                        HStack(spacing: 5) {
+                            Text(workspace.walletSummary.title).font(.headline).lineLimit(1)
+                            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                        }
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("browseTitle")
-                }.sharedBackgroundVisibility(.hidden)
+                        .contentShape(.rect)
+                    }
+                    .gesture(walletPaging.gesture(workspace: workspace,
+                                                  reduceMotion: ReceiptAccessibility.reduceMotion(reduceMotion)))
+                    .accessibilityLabel(workspace.walletSummary.title)
+                    .accessibilityHint("Shows all wallets")
+                    .accessibilityIdentifier("browseTitle")
+                }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !isSearchRoute {
@@ -712,6 +755,10 @@ struct ReceiptHome: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let record = workspace.selected {
+                        Button("Add to Wallet", systemImage: "wallet.bifold") {
+                            walletPresentation = .assign([record.id])
+                        }
+                        .accessibilityIdentifier("addReceiptToWallet")
                         Button(record.note == nil ? "Add note" : "Edit note", systemImage: "note.text") {
                             showingReceiptNote = true
                         }
@@ -990,7 +1037,9 @@ struct ReceiptHome: View {
     @ViewBuilder private func flow(_ screenFlow: ReceiptWorkspace.Flow, isSearchRoute: Bool) -> some View {
         switch screenFlow {
         case .wallet, .detail, .review:
-            let shortcutDetail = workspace.openedFromSavedDraftShortcut && screenFlow == .detail
+            let opensOutsideCurrentWallet = workspace.walletScope != .all &&
+                (workspace.selected.map { workspace.walletLayout.indexByID[$0.id] == nil } ?? false)
+            let shortcutDetail = (workspace.openedFromSavedDraftShortcut || opensOutsideCurrentWallet) && screenFlow == .detail
             let hideHome = screenFlow == .review || shortcutDetail
             if isSearchRoute {
                 let showingResults = screenFlow == .wallet
@@ -1245,16 +1294,45 @@ struct ReceiptHome: View {
         if overviewReceiptID != nil && workspace.flow != .wallet {
             receiptSearchDetail
         } else {
-            ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
-                               openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
-                               openSavedDrafts: openSavedDrafts, editNote: { showingReceiptNote = true },
-                               editTags: { showingReceiptTags = true }, requestDelete: requestBrowseDeletion)
+            walletPage
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if workspace.flow == .wallet || workspace.searching {
                         bottomActions(for: .wallet).modifier(ReceiptActionBarLayout())
                     }
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+    }
+
+    private var walletPage: some View {
+        GeometryReader { geometry in
+            let width = max(1, geometry.size.width)
+            let x = walletPaging.dragX
+            ZStack(alignment: .bottom) {
+                if x != 0, let neighbor = walletPaging.neighbor(workspace, direction: x < 0 ? 1 : -1) {
+                    ReceiptWalletThumbnail(wallet: neighbor)
+                        .frame(height: 182)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 20)
+                        .offset(x: x + (x < 0 ? width : -width))
+                        .allowsHitTesting(false)
+                }
+                ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
+                                   openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
+                                   openSavedDrafts: openSavedDrafts, editNote: { showingReceiptNote = true },
+                                   editTags: { showingReceiptTags = true }, requestDelete: requestBrowseDeletion,
+                                   page: workspace.walletSummary, paging: walletPaging)
+                    .id(workspace.walletScope)
+                    .environment(\.receiptWalletColor, workspace.walletSummary.color)
+                    .offset(x: x)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                walletPaging.width = max(1, $0)
+            }
+        }
+        .sensoryFeedback(trigger: workspace.walletScope) { _, _ in
+            hapticFeedbackEnabled && scenePhase == .active && !workspace.privacyCovered ? .selection : nil
         }
     }
 

@@ -307,32 +307,6 @@ struct SyntheticWalletNavigationPreview: View {
     }
 }
 
-private struct WalletHorizontalPan: UIGestureRecognizerRepresentable {
-    var handle: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view?.window)
-            return abs(velocity.x) > abs(velocity.y) * 1.35
-        }
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.delegate = context.coordinator
-        pan.maximumNumberOfTouches = 1
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let window = recognizer.view?.window
-        handle(recognizer.state, recognizer.translation(in: window).x, recognizer.velocity(in: window).x)
-    }
-}
-
 private struct PreviewWalletArtwork: View {
     let wallet: PreviewWallet
     let count: Int

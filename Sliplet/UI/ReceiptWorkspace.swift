@@ -15,6 +15,7 @@ final class ReceiptWorkspace {
         if let preparedSearchIndex { searchIndex = preparedSearchIndex; self.preparedSearchIndex = nil }
         else { searchIndex.update(receipts) }
         orderedReceipts = receipts.sorted(by: ReceiptHistory.newestFirst)
+        refreshWalletSummaries()
         refreshWalletPreviews()
         activeSavedDrafts = orderedReceipts.filter { !$0.isArchived && walletPreviews[$0.id]?.isComplete == false }
         let previousWallet = walletLayout
@@ -55,6 +56,10 @@ final class ReceiptWorkspace {
         !record.isArchived && !ReceiptCompletion.isComplete(record)
     }
     private(set) var purchaseOverviewRevision = 0
+    private(set) var walletScope: ReceiptWalletScope = .all
+    private(set) var customWallets: [ReceiptWalletCollection] = []
+    private(set) var walletSummaries: [ReceiptWalletSummary] = []
+    @ObservationIgnored private var walletPositions: [ReceiptWalletScope: CGFloat] = [:]
     private(set) var walletReceipts: [ReceiptRecord] = []
     private(set) var walletLayout = ReceiptWalletLayout()
     private(set) var walletPreviews: [UUID: ReceiptWalletPreview] = [:]
@@ -298,6 +303,7 @@ final class ReceiptWorkspace {
                 self.store = opened
                 let records = try await opened.receipts()
                 let settings = try await opened.walletSettings()
+                let wallets = try await opened.walletCollections()
                 #if DEBUG
                 if self.resetFictionalImportOnNextOpen {
                     try await opened.discardPendingImport(permit: lease)
@@ -322,7 +328,8 @@ final class ReceiptWorkspace {
                 self.preparedWalletPreviews = (locale, previews)
                 self.hasPendingImport = pending
                 self.returnReminders = reminders
-                self.receipts = records; self.walletSettings = settings; self.availability = .ready
+                self.customWallets = wallets; self.walletSettings = settings
+                self.receipts = records; self.availability = .ready
                 self.reconcileReturnNotifications()
             } catch is CancellationError { }
             catch { if self.isCurrent(session) { self.availability = .failed(Self.storageMessage(error)) } }
@@ -353,6 +360,7 @@ final class ReceiptWorkspace {
             await lastSavedEdit?.value
             try? await closing?.close()
         }
+        walletScope = .all; customWallets = []; walletPositions = [:]
         preparedSearchIndex = nil; preparedWalletPreviews = nil; receipts = []; selected = nil; image = nil; extraction = nil
         returnReminders = nil; scheduledReturnReminders = []
         readerInput = nil; readerRevisionID = nil
@@ -384,9 +392,18 @@ final class ReceiptWorkspace {
         browsing = ReceiptBrowsingSnapshot(results: results, monthTitles: browseMonthTitles, today: today)
         // Search results stay independent of the wallet or list beneath them.
         if searchQuery.isEmpty || !queryChanged {
-            let homeResults = searchQuery.isEmpty ? results : searchIndex.results(query: "", collection: collection,
-                includeArchived: includeArchived, merchant: merchantFilter, month: monthFilter, accepting: acceptsPurchase)
-            let newestFirst = homeResults.map(\.record)
+            let showArchivedInWallet = includeArchived || walletScope == .favorites
+            let homeResults = searchQuery.isEmpty && showArchivedInWallet == includeArchived ? results
+                : searchIndex.results(query: "", collection: collection, includeArchived: showArchivedInWallet,
+                                      merchant: merchantFilter, month: monthFilter, accepting: acceptsPurchase)
+            let membership = activeWallet?.receipts ?? []
+            let newestFirst = homeResults.map(\.record).filter { record in
+                switch walletScope {
+                case .all: true
+                case .favorites: record.isStarred
+                case .collection: membership.contains(record.id)
+                }
+            }
             let recent = ReceiptBrowsingPeriod.Recent(newestFirst: newestFirst, today: today)
             // Keep the recent period at the pocket, including when newer-looking dates are in the future.
             let chronological = newestFirst.reversed()
@@ -416,6 +433,62 @@ final class ReceiptWorkspace {
         updatingBrowseFilters = false
         refreshBrowsing(resetAnchor: true)
     }
+    var activeWallet: ReceiptWalletCollection? {
+        guard case .collection(let id) = walletScope else { return nil }
+        return customWallets.first { $0.id == id }
+    }
+
+    var walletSummary: ReceiptWalletSummary {
+        walletSummaries.first { $0.scope == walletScope } ??
+            ReceiptWalletSummary(scope: .all, title: "All Receipts", color: walletSettings.walletColor, receiptCount: 0)
+    }
+
+    private func refreshWalletSummaries() {
+        let live = Set(orderedReceipts.lazy.filter { !$0.isArchived }.map(\.id))
+        walletSummaries = [
+            ReceiptWalletSummary(scope: .all, title: "All Receipts", color: walletSettings.walletColor, receiptCount: live.count),
+            ReceiptWalletSummary(scope: .favorites, title: "Favorites", color: .black,
+                                 receiptCount: orderedReceipts.count(where: { $0.isStarred }))
+        ] + customWallets.map { wallet in
+            ReceiptWalletSummary(scope: .collection(wallet.id), title: wallet.title, color: wallet.color,
+                                 receiptCount: wallet.receipts.intersection(live).count)
+        }
+    }
+
+    func saveWalletOffset(_ offset: CGFloat, for scope: ReceiptWalletScope) {
+        guard walletScope == scope else { return }
+        walletPositions[scope] = max(0, offset)
+    }
+
+    func walletOffset(for scope: ReceiptWalletScope) -> CGFloat? { walletPositions[scope] }
+
+    func selectWallet(_ scope: ReceiptWalletScope) {
+        guard active, !privacyCovered, scope != walletScope, walletSummaries.contains(where: { $0.scope == scope }) else { return }
+        walletScope = scope
+        walletAnchorID = nil; walletAnchorY = nil; walletFocus = nil; walletJumpID = nil
+        refreshBrowsing()
+        walletScrollOffset = walletPositions[scope]
+    }
+
+    func changeCustomWallets(_ change: ReceiptWalletCollectionChange) async throws {
+        guard active, !privacyCovered, !saving, let store else { throw CancellationError() }
+        let session = sessionID, lease = permit
+        saving = true
+        defer { if sessionID == session { saving = false } }
+        let wallets = try await store.changeWalletCollections(change, permit: lease)
+        try lease.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        let previousMembership = activeWallet?.receipts
+        customWallets = wallets
+        refreshWalletSummaries()
+        if case .collection(let id) = walletScope, activeWallet == nil {
+            walletPositions.removeValue(forKey: .collection(id))
+            selectWallet(.all)
+        } else if activeWallet?.receipts != previousMembership {
+            refreshBrowsing(resetAnchor: true)
+        }
+    }
+
     func resetBrowseFilters() { applyBrowseFilters(merchant: .all, month: .all, archived: false, scope: "All receipts", extra: ReceiptBrowsingFilter()) }
     func clearPurchaseFiltersForSearch() {
         guard active, !privacyCovered, !saving, flow == .wallet, searching, hasMatchOutsidePurchaseFilters else { return }
@@ -1318,6 +1391,7 @@ final class ReceiptWorkspace {
         do { encodedInput = try JSONEncoder().encode(draft); try fields.validate() }
         catch { errorMessage = "Check the entered values before saving."; return }
         let importID = pendingImportID
+        let importWallet = old == nil && !searching ? activeWallet?.id : nil
         if old == nil { checkpointImport() }
         let resolvingEdit = inputFromDetail ? nil : savedEditID
         if resolvingEdit != nil { flushSavedEditCheckpoint() }
@@ -1336,7 +1410,7 @@ final class ReceiptWorkspace {
                     saved = try await store.revise(id: old.id, expectedRevision: old.current.id, fields: fields, review: review, reviewInput: encodedInput, permit: lease, resolvingEdit: resolvingEdit)
                 } else {
                     saved = try await store.create(extraction: extraction, originalImage: image.originalBytes, mediaType: image.mediaType,
-                        correction: fields, review: review, reviewInput: encodedInput, permit: lease, pendingImportID: importID)
+                        correction: fields, review: review, reviewInput: encodedInput, permit: lease, pendingImportID: importID, walletID: importWallet)
                 }
                 try lease.check()
                 guard let self, self.isCurrent(session) else { return }
@@ -1347,6 +1421,11 @@ final class ReceiptWorkspace {
                     self.newlyImportedReceiptID = saved.id
                     if importID != nil {
                         self.pendingImportID = nil; self.hasPendingImport = false; self.importCheckpointError = nil
+                    }
+                }
+                if old == nil, let walletID = importWallet {
+                    if let index = self.customWallets.firstIndex(where: { $0.id == walletID }) {
+                        self.customWallets[index].receipts.insert(saved.id)
                     }
                 }
                 self.selected = saved; self.readerInput = savedInput; self.readerRevisionID = saved.current.id
@@ -1464,6 +1543,7 @@ final class ReceiptWorkspace {
                 self.selected = nil; self.image = nil; self.extraction = nil; self.draft = ReceiptReviewDraft()
                 self.readerInput = nil; self.readerRevisionID = nil
                 self.sourceVisible = false; self.sourceLineIDs = []; self.searchMatch = nil; self.flow = .wallet
+                for index in self.customWallets.indices { self.customWallets[index].receipts.remove(selected.id) }
                 self.receipts.removeAll { $0.id == selected.id }
                 if self.returnReminders?.removeValue(forKey: selected.id) != nil {
                     self.reconcileReturnNotifications()
@@ -1583,7 +1663,7 @@ final class ReceiptWorkspace {
                 try await store.saveWalletSettings(settings, permit: lease)
                 try lease.check()
                 guard let self, self.isCurrent(session) else { return }
-                self.walletSettings = settings; self.saving = false
+                self.walletSettings = settings; self.refreshWalletSummaries(); self.saving = false
             } catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false; self.notice = Self.storageMessage(error)
@@ -1844,6 +1924,7 @@ final class ReceiptWorkspace {
             let settings = ReceiptWalletSettings(paperAppearance: ProcessInfo.processInfo.arguments.contains("--t05-white-paper") ? .alwaysWhite : .matchAppearance)
             try await store.saveWalletSettings(settings)
             walletSettings = settings
+            customWallets = []
             if SyntheticNativePreview.mode.hasPrefix("correction-") {
                 let (bytes, extraction, draft) = try SyntheticCorrectionPreview.fixture(SyntheticNativePreview.mode)
                 _ = try await store.create(extraction: extraction, originalImage: bytes, mediaType: "image/png", correction: draft.fields,
