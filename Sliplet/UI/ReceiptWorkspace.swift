@@ -1674,15 +1674,15 @@ final class ReceiptWorkspace {
         orderedReceipts.filter { $0.refundLink?.matches(purchase) == true }
     }
 
-    func saveRefundLink(_ refund: ReceiptRecord, purchase: ReceiptRecord?) async throws {
+    func saveRefundLink(_ refund: ReceiptRecord, change: ReceiptRefundChange) async throws {
         guard let store, active, !privacyCovered, !saving, flow == .detail, let selected,
-              selected.id == refund.id || selected.id == purchase?.id || refund.refundLink?.matches(selected) == true else {
+              selected.id == refund.id || selected.id == change.purchaseID || refund.refundLink?.matches(selected) == true else {
             throw CancellationError()
         }
         let session = sessionID, lease = permit
         saving = true
         defer { if isCurrent(session) { saving = false } }
-        let updated = try await store.saveRefundLink(refund: refund, purchase: purchase, permit: lease)
+        let updated = try await store.saveRefundLink(refund: refund, change: change, permit: lease)
         try lease.check()
         guard isCurrent(session) else { throw CancellationError() }
         receipts = receipts.map { $0.id == updated.id ? updated : $0 }

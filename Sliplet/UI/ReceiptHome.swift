@@ -781,8 +781,11 @@ struct ReceiptHome: View {
                                    systemImage: "bell") { showingReturnReminder = true }
                                 .accessibilityIdentifier("openReturnReminder")
                         }
-                        if record.refundLink != nil || ReceiptRefundLink.isPurchase(record) || !workspace.linkedRefunds(for: record).isEmpty {
-                            Button(record.refundLink == nil ? "Refunds" : "Linked purchase", systemImage: "arrow.uturn.backward") {
+                        if record.refundLink != nil || record.positiveRefundConfirmed == true ||
+                            ReceiptRefundLink.isPurchase(record) || !workspace.linkedRefunds(for: record).isEmpty {
+                            Button(record.refundLink != nil ? "Linked purchase" :
+                                    record.positiveRefundConfirmed == true ? "Refund details" : "Refunds",
+                                   systemImage: "arrow.uturn.backward") {
                                 showingRefunds = true
                             }
                             .disabled(workspace.saving)
@@ -1454,9 +1457,11 @@ struct WalletInformationView: View {
 struct ReceiptSummary: View {
     let record: ReceiptRecord
     var showsReviewStatus = true
+    var displayedTotal: ReceiptMoney? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     private var total: String {
-        record.current.fields.total.map { "\($0.currency.code) \(ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale))" } ?? "Total missing"
+        (displayedTotal ?? record.current.fields.total)
+            .map { "\($0.currency.code) \(ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale))" } ?? "Total missing"
     }
     private var merchant: some View {
         VStack(alignment: .leading, spacing: 6) {

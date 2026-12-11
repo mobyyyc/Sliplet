@@ -55,6 +55,14 @@ struct ReceiptPurchaseOverview: Sendable {
         let date: ReceiptDateKey
         let currency: String
         let amount: Decimal
+
+        init(_ record: ReceiptRecord, merchant: String, date: ReceiptDate, printed: ReceiptMoney) {
+            image = record.asset.sha256
+            self.merchant = merchant
+            self.date = ReceiptDateKey(date)
+            currency = printed.currency.code
+            amount = Decimal(printed.minorUnits) / pow(Decimal(10), Int(printed.currency.minorUnitScale))
+        }
     }
 
     private struct ReceiptDateKey: Hashable {
@@ -77,6 +85,14 @@ struct ReceiptPurchaseOverview: Sendable {
         var months: [String: Month] = [:]
         var undated: [Entry] = []
         var seen: Set<CopyKey> = []
+        // An exact duplicate of a confirmed refund must not win over its confirmed copy.
+        let confirmedRefunds = Set(records.compactMap { record -> CopyKey? in
+            let fields = record.current.fields
+            guard record.positiveRefundConfirmed == true, let printed = fields.total, printed.minorUnits > 0,
+                  let merchant = fields.merchant, let date = fields.purchaseDate,
+                  fields.currency == printed.currency, ReceiptCompletion.isComplete(record) else { return nil }
+            return CopyKey(record, merchant: merchant, date: date, printed: printed)
+        })
         for record in records.sorted(by: ReceiptHistory.newestFirst) {
             guard !Task.isCancelled else { break }
             guard let key = ReceiptHistory.monthKey(record), let date = record.current.fields.purchaseDate else {
@@ -84,15 +100,16 @@ struct ReceiptPurchaseOverview: Sendable {
                 continue
             }
             let fields = record.current.fields
-            guard record.current.review.isFinished, let merchant = fields.merchant, let total = fields.total,
-                  fields.currency == total.currency, ReceiptCompletion.isComplete(record) else {
+            guard record.current.review.isFinished, let merchant = fields.merchant, let printed = fields.total,
+                  let total = record.purchaseOverviewTotal, fields.currency == total.currency,
+                  ReceiptCompletion.isComplete(record) else {
                 months[key, default: Month()].needsReview.append(Entry(record: record, isDuplicate: false))
                 continue
             }
             let signedAmount = Decimal(total.minorUnits) / pow(Decimal(10), Int(total.currency.minorUnitScale))
-            let copy = CopyKey(image: record.asset.sha256, merchant: merchant, date: ReceiptDateKey(date),
-                               currency: total.currency.code, amount: signedAmount)
-            let entry = Entry(record: record, isDuplicate: !seen.insert(copy).inserted)
+            let copy = CopyKey(record, merchant: merchant, date: date, printed: printed)
+            let supersededByRefund = total.minorUnits > 0 && confirmedRefunds.contains(copy)
+            let entry = Entry(record: record, isDuplicate: supersededByRefund || !seen.insert(copy).inserted)
             let currency = total.currency.code
             months[key, default: Month()].currencies[currency, default: Currency()].all.add(
                 entry, amount: signedAmount, minorUnitScale: total.currency.minorUnitScale)

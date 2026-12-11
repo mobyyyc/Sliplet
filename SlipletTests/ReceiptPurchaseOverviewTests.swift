@@ -66,4 +66,23 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
         XCTAssertEqual(Set(month.needsReview.map(\.id)), Set([draft.id, mismatched.id]))
         XCTAssertEqual(overview.undated.map(\.id), [undated.id])
     }
+
+    func testPositiveRefundTakesPrecedenceOverItsExactUnconfirmedCopy() throws {
+        let purchase = record(1299, image: 1)
+        let copy = record(199, image: 2)
+        var refund = record(199, image: 2)
+        refund.refundLink = .init(purchase: purchase)
+        let unresolved = ReceiptPurchaseOverview(records: [purchase, refund])
+        XCTAssertEqual(unresolved.months["2026-10"]?.needsReview.map(\.id), [refund.id])
+
+        refund.positiveRefundConfirmed = true
+        for records in [[purchase, copy, refund], [purchase, refund, copy]] {
+            let overview = ReceiptPurchaseOverview(records: records)
+            let summary = try XCTUnwrap(overview.months["2026-10"]?.currencies["CAD"]?.all)
+            XCTAssertEqual(summary.net, Decimal(11))
+            XCTAssertEqual(summary.count, 2)
+            XCTAssertEqual(summary.copies.map(\.id), [copy.id])
+            XCTAssertTrue(summary.entries.contains { $0.id == refund.id })
+        }
+    }
 }

@@ -127,21 +127,21 @@ import CryptoKit
         let duplicatePurchase = try await receipt(amount: 2_000, image: SyntheticFixture.imageData())
         let pending = try await receipt(amount: -175, image: Data(contentsOf: imageURL), review: .draft)
         do {
-            _ = try await source.saveRefundLink(refund: pending, purchase: purchase, permit: permit)
+            _ = try await source.saveRefundLink(refund: pending, change: .link(to: purchase), permit: permit)
             XCTFail("A draft must not become refund evidence")
         } catch ReceiptRefundLinkError.incompatible {}
 
-        let linked = try await source.saveRefundLink(refund: refund, purchase: purchase, permit: permit)
+        let linked = try await source.saveRefundLink(refund: refund, change: .link(to: purchase), permit: permit)
         XCTAssertEqual(linked.refundLink, .init(purchase: purchase))
         XCTAssertEqual(linked.revisions, refund.revisions)
         XCTAssertEqual(ReceiptRefundLink.totalRefunded([linked], for: purchase)?.minorUnits, 450)
         do {
-            _ = try await source.saveRefundLink(refund: linked, purchase: duplicatePurchase, permit: permit)
+            _ = try await source.saveRefundLink(refund: linked, change: .link(to: duplicatePurchase), permit: permit)
             XCTFail("A refund can have only one original purchase")
         } catch ReceiptRefundLinkError.alreadyLinked {}
-        let duplicate = try await source.saveRefundLink(refund: reusedImage, purchase: purchase, permit: permit)
+        let duplicate = try await source.saveRefundLink(refund: reusedImage, change: .link(to: purchase), permit: permit)
         XCTAssertNil(ReceiptRefundLink.totalRefunded([linked, duplicate], for: purchase), "A duplicate image must not inflate the sum.")
-        _ = try await source.saveRefundLink(refund: duplicate, purchase: nil, permit: permit)
+        _ = try await source.saveRefundLink(refund: duplicate, change: .unlink, permit: permit)
 
         var fields = linked.current.fields
         fields.items[0].description = "FICTIONAL EDITED REFUND"
@@ -158,9 +158,43 @@ import CryptoKit
         XCTAssertEqual(ReceiptRefundLink.totalRefunded([restored], for: try XCTUnwrap(restoredPurchase))?.minorUnits, 450)
         try await target.delete(id: purchase.id, permit: permit)
         let orphaned = try await target.receipt(id: refund.id)
-        let unlinked = try await target.saveRefundLink(refund: try XCTUnwrap(orphaned), purchase: nil, permit: permit)
+        let unlinked = try await target.saveRefundLink(refund: try XCTUnwrap(orphaned), change: .unlink, permit: permit)
         XCTAssertNil(unlinked.refundLink)
         XCTAssertEqual(unlinked.asset, restored.asset)
+        try await source.close(); try await target.close()
+    }
+
+    func testConfirmedPositiveRefundKeepsPrintedTotalThroughRestoreAndUnlink() async throws {
+        let source = try store(), target = try store(key: 0x7B)
+        let permit = ReceiptOperationPermit()
+        let purchase = try await record(source, finalized: true)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "sample-receipt", withExtension: "png"))
+        let fixture = SplitFixture.record(amounts: [125])
+        let candidate = try await source.create(extraction: fixture.original, originalImage: Data(contentsOf: sample),
+            mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
+        do {
+            _ = try await source.saveRefundLink(refund: candidate, change: .link(to: purchase), permit: permit)
+            XCTFail("A positive total requires express confirmation")
+        } catch ReceiptRefundLinkError.incompatible {}
+
+        let linked = try await source.saveRefundLink(refund: candidate,
+            change: .link(to: purchase, confirmPositive: true), permit: permit)
+        XCTAssertEqual(linked.current.fields.total?.minorUnits, 125)
+        XCTAssertEqual(linked.revisions, candidate.revisions)
+        XCTAssertEqual(linked.purchaseOverviewTotal?.minorUnits, -125)
+        XCTAssertEqual(ReceiptRefundLink.totalRefunded([linked], for: purchase)?.minorUnits, 125)
+
+        let prepared = try await prepare(backup(source))
+        let preview = try await target.previewBackup(prepared, permit: permit)
+        _ = try await target.mergeBackup(prepared, expected: preview, permit: permit)
+        let restored = try await target.receipt(id: candidate.id)
+        XCTAssertEqual(restored, linked)
+        let unlinked = try await target.saveRefundLink(refund: try XCTUnwrap(restored), change: .unlink, permit: permit)
+        XCTAssertNil(unlinked.refundLink)
+        XCTAssertEqual(unlinked.purchaseOverviewTotal?.minorUnits, -125)
+        let reverted = try await target.saveRefundLink(refund: unlinked, change: .treatAsPurchase, permit: permit)
+        XCTAssertEqual(reverted.purchaseOverviewTotal?.minorUnits, 125)
+        XCTAssertEqual(reverted.revisions, linked.revisions)
         try await source.close(); try await target.close()
     }
 

@@ -98,7 +98,8 @@ import CryptoKit
         } else {
             names = [historyItem]
         }
-        let lineAmount = refund ? -450 : 1234
+        let positiveRefund = refund && index == 1 && ProcessInfo.processInfo.arguments.contains("--p3103-positive-refund")
+        let lineAmount = refund ? (positiveRefund ? 450 : -450) : 1234
         let amount = ExactInput.format(Int64(names.count * lineAmount))
         let linePrice = ExactInput.format(Int64(lineAmount))
         let priceFixture = mode == "purchase-history" && ProcessInfo.processInfo.arguments.contains("--p1004-price-fixture")
@@ -183,7 +184,7 @@ import CryptoKit
         guard !Task.isCancelled else { return }
         let initialReceipt = switch mode {
         case "long": workspace.orderedReceipts.dropFirst().first
-        case "refunds": workspace.orderedReceipts.first(where: ReceiptRefundLink.isPurchase)
+        case "refunds": workspace.orderedReceipts.last(where: ReceiptRefundLink.isPurchase)
         default: workspace.orderedReceipts.first
         }
         if let receipt = initialReceipt,

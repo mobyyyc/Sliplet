@@ -372,6 +372,8 @@ struct ReceiptRecord: Codable, Equatable, Sendable, Identifiable {
     var splitPlan: ReceiptSplitPlan? = nil
     var purchaseLinks: PurchaseLinks? = nil
     var refundLink: ReceiptRefundLink? = nil
+    /// The user verified a refund whose printed total uses a positive sign.
+    var positiveRefundConfirmed: Bool? = nil
     var isArchived: Bool { organization?.archived ?? false }
     var isStarred: Bool { organization?.starred ?? false }
     var note: String? { organization?.note }

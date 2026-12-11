@@ -279,10 +279,10 @@ struct ReceiptPurchaseOverviewView: View {
     private func receiptRow(_ entry: ReceiptPurchaseOverview.Entry) -> some View {
         Button { openReceipt(entry.id) } label: {
             VStack(alignment: .leading, spacing: 6) {
-                ReceiptSummary(record: entry.record)
+                ReceiptSummary(record: entry.record, displayedTotal: entry.record.purchaseOverviewTotal)
                 if entry.isDuplicate {
                     Text("Duplicate copy").font(.caption).foregroundStyle(.secondary)
-                } else if let total = entry.record.current.fields.total, total.minorUnits < 0, ReceiptCompletion.isComplete(entry.record) {
+                } else if let total = entry.record.purchaseOverviewTotal, total.minorUnits < 0, ReceiptCompletion.isComplete(entry.record) {
                     Text("Refund").font(.caption).foregroundStyle(.secondary)
                 }
             }

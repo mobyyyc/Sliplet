@@ -474,7 +474,8 @@ actor ReceiptStore {
                 original: old.original, asset: old.asset,
                 revisions: old.revisions + [ReceiptRevision(id: UUID(), createdAt: now, fields: fields, review: review, reviewInput: reviewInput)],
                 organization: old.organization, splitPlan: old.splitPlan?.rebased(to: fields),
-                purchaseLinks: old.purchaseLinks, refundLink: old.refundLink)
+                purchaseLinks: old.purchaseLinks, refundLink: old.refundLink,
+                positiveRefundConfirmed: old.positiveRefundConfirmed)
             try database.run("UPDATE receipts SET payload = ?, updated_at = ? WHERE id = ?",
                              [.blob(try encode(next)), .integer(try Self.milliseconds(now)), .text(id.uuidString)])
             if let resolvingEdit { try removeSavedEdit(for: id, matching: resolvingEdit) }
@@ -600,26 +601,39 @@ actor ReceiptStore {
         }
     }
 
-    /// Pair decisions commit together. nil removes the decision; empty states retain fresh
-    /// concurrency tokens and prevent an old peer backup from reactivating an undone link.
-    func saveRefundLink(refund expected: ReceiptRecord, purchase: ReceiptRecord?,
+    func saveRefundLink(refund expected: ReceiptRecord, change: ReceiptRefundChange,
                         permit: ReceiptOperationPermit) throws -> ReceiptRecord {
         try database.transaction(permit: permit) {
             try permit.check()
             guard var refund = try load(expected.id) else { throw ReceiptStoreError.notFound }
-            guard refund.current.id == expected.current.id, refund.refundLink == expected.refundLink else {
+            guard refund.current.id == expected.current.id, refund.refundLink == expected.refundLink,
+                  refund.positiveRefundConfirmed == expected.positiveRefundConfirmed else {
                 throw ReceiptStoreError.editConflict
             }
-            if let purchase {
+            switch change {
+            case .link(let purchase, let confirmPositive):
                 guard let current = try load(purchase.id) else { throw ReceiptStoreError.notFound }
                 guard current.current.id == purchase.current.id, current.asset.id == purchase.asset.id else {
                     throw ReceiptStoreError.editConflict
                 }
-                guard refund.refundLink == nil else { throw ReceiptRefundLinkError.alreadyLinked }
-                guard ReceiptRefundLink.canLink(refund, to: current) else { throw ReceiptRefundLinkError.incompatible }
+                guard refund.refundLink == nil || (confirmPositive && refund.refundLink?.matches(current) == true) else {
+                    throw ReceiptRefundLinkError.alreadyLinked
+                }
+                guard ReceiptRefundLink.canLink(refund, to: current, confirmPositive: confirmPositive) else {
+                    throw ReceiptRefundLinkError.incompatible
+                }
+                if confirmPositive {
+                    try checkIsNotOriginalPurchase(refund, permit: permit)
+                    refund.positiveRefundConfirmed = true
+                }
                 refund.refundLink = ReceiptRefundLink(purchase: current)
-            } else {
+            case .unlink:
                 refund.refundLink = nil
+            case .treatAsPurchase:
+                guard refund.refundLink == nil, refund.positiveRefundConfirmed == true else {
+                    throw ReceiptRefundLinkError.alreadyLinked
+                }
+                refund.positiveRefundConfirmed = nil
             }
             try database.run("UPDATE receipts SET payload = ? WHERE id = ?", [.blob(try encode(refund)), .text(refund.id.uuidString)])
             #if DEBUG
@@ -630,6 +644,18 @@ actor ReceiptStore {
         }
     }
 
+    private func checkIsNotOriginalPurchase(_ record: ReceiptRecord, permit: ReceiptOperationPermit) throws {
+        for row in try database.run("SELECT id FROM receipts WHERE id <> ?", [.text(record.id.uuidString)]) {
+            try permit.check()
+            guard case .text(let text) = row[0], let id = UUID(uuidString: text) else { throw ReceiptStoreError.corruptStore }
+            if try load(id)?.refundLink?.matches(record) == true {
+                throw ReceiptRefundLinkError.isOriginalPurchase
+            }
+        }
+    }
+
+    /// Pair decisions commit together. nil removes the decision; empty states retain fresh
+    /// concurrency tokens and prevent an old peer backup from reactivating an undone link.
     @discardableResult
     func savePurchaseLink(first: PurchaseEvidence, second: PurchaseEvidence,
                           expectedFirstLinks: UUID?, expectedSecondLinks: UUID?,
