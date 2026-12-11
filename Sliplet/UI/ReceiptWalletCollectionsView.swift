@@ -13,11 +13,32 @@ struct ReceiptWalletOverview: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14),
-                                         count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 18) {
-                    ForEach(workspace.walletSummaries) { wallet in
-                        tile(wallet)
+                VStack(spacing: 20) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14),
+                                             count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 18) {
+                        ForEach(workspace.walletSummaries) { wallet in
+                            tile(wallet)
+                        }
                     }
+                    NavigationLink {
+                        ReceiptReturnDeadlinesView(workspace: workspace)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Label("Return deadlines", systemImage: "calendar.badge.clock")
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: 44)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("openReturnDeadlines")
                 }
                 .padding(16)
             }

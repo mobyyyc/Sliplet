@@ -94,6 +94,54 @@ import XCTest
         XCTAssertTrue(app.buttons["original"].isHittable)
     }
 
+    func testReturnDeadlinesOpensOriginalAndRemovesReminderWithoutDeletingReceipt() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "detail", "--t05-light", "--t05-reduce-motion"]
+        app.launch()
+        let options = app.buttons["receiptOptions"]
+        XCTAssertTrue(options.waitForExistence(timeout: 30))
+        options.tap()
+        app.buttons["openReturnReminder"].tap()
+        let notify = app.switches["returnNotifyToggle"]
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        notify.coordinate(withNormalizedOffset: .init(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(notify.value as? String, "0")
+        app.buttons["saveReturnReminder"].tap()
+        XCTAssertTrue(app.buttons["returnReminderBanner"].waitForExistence(timeout: 10))
+        app.buttons["back"].tap()
+
+        let wallet = app.buttons["browseTitle"]
+        XCTAssertTrue(wallet.waitForExistence(timeout: 10))
+        wallet.tap()
+        let deadlines = app.buttons["openReturnDeadlines"]
+        XCTAssertTrue(deadlines.waitForExistence(timeout: 10))
+        deadlines.tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "returnDeadlineReceipt-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Upcoming"].exists)
+        capture(app, "Return deadlines overview")
+        row.tap()
+
+        let original = app.buttons["historyReceiptOriginal"]
+        XCTAssertTrue(original.waitForExistence(timeout: 10))
+        original.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["purchaseOriginalRaster"].firstMatch.waitForExistence(timeout: 10))
+        app.navigationBars["Original"].buttons.firstMatch.tap()
+        let edit = app.buttons["editReturnDeadline"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let remove = app.buttons["removeReturnReminder"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        remove.tap()
+        app.buttons["confirmRemoveReturnReminder"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 10))
+        if original.isHittable { app.navigationBars["Receipt"].buttons.firstMatch.tap() }
+        XCTAssertTrue(app.staticTexts["No return deadlines yet"].waitForExistence(timeout: 10))
+        app.navigationBars["Return deadlines"].buttons.firstMatch.tap()
+        app.navigationBars["Wallets"].buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 10))
+    }
+
     func testSearchKeepsToolbarAndReturnsToMatchingReceipt() {
         let app = launch(true)
         app.buttons["receiptSearch"].tap()

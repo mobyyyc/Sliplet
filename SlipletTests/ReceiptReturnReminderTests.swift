@@ -33,6 +33,28 @@ import UserNotifications
         XCTAssertNil(ReceiptReturnReminder.notificationDate(for: day, now: try date(2, hour: 10), calendar: calendar))
     }
 
+    func testDeadlinesIncludeTodayAndSortAcrossMonths() throws {
+        let soon = SplitFixture.record(amounts: [100])
+        let today = SplitFixture.record(amounts: [100])
+        let lastMonth = SplitFixture.record(amounts: [100])
+        let yesterday = SplitFixture.record(amounts: [100])
+        let undated = SplitFixture.record(amounts: [100])
+        let tomorrow = SplitFixture.record(amounts: [100])
+        func reminder(_ month: Int, _ day: Int) throws -> ReceiptReturnReminder {
+            try .init(token: UUID(), returnBy: .init(year: 2026, month: month, day: day), notifyAt: nil)
+        }
+        let deadlines = try ReceiptReturnDeadlines(
+            receipts: [soon, today, lastMonth, undated, yesterday, tomorrow],
+            reminders: [
+                soon.id: reminder(12, 15), today.id: reminder(12, 9), lastMonth.id: reminder(11, 30),
+                yesterday.id: reminder(12, 8), tomorrow.id: reminder(12, 10), UUID(): reminder(12, 9)
+            ],
+            today: .init(year: 2026, month: 12, day: 9)
+        )
+        XCTAssertEqual(deadlines.upcoming.map(\.id), [today.id, tomorrow.id, soon.id])
+        XCTAssertEqual(deadlines.past.map(\.id), [yesterday.id, lastMonth.id])
+    }
+
     func testSystemNotificationUsesAnOpaqueTokenAndGenericCopy() throws {
         let token = UUID()
         let date = Date(timeIntervalSince1970: 1_900_123_456)
@@ -85,9 +107,11 @@ import UserNotifications
         try await wait { workspace.image != nil }
         XCTAssertEqual(workspace.selected, saved)
 
-        let edited = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: nil)
-        _ = try await workspace.saveReturnReminder(edited, receiptID: saved.id)
         workspace.backToWallet()
+        let revisedDeadline = try ReceiptDate(year: 2030, month: 3, day: 7)
+        let edited = ReceiptReturnReminder(token: UUID(), returnBy: revisedDeadline, notifyAt: nil)
+        _ = try await workspace.saveReturnReminder(edited, receiptID: saved.id)
+        XCTAssertEqual(workspace.returnReminders?[saved.id], edited)
         workspace.openReturnReminder(original.token)
         XCTAssertNil(workspace.selected)
         workspace.openReturnReminder(edited.token)

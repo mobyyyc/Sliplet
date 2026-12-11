@@ -5,6 +5,7 @@ Sliplet is a native iOS receipt wallet. Import receipts, check each line against
 - Import from the camera, Photos, Files, or the iOS share sheet. Files also supports single-page PDF receipts.
 - Read on device with Apple Vision or choose Gemini with your own API key and confirm the image before uploading.
 - Organize receipts into wallets, add tags and notes, star favorites, split purchases, and export reimbursement packages.
+- Set return reminders from receipt options, then find all deadlines in the wallet overview.
 - Protect the app with Face ID and export password-encrypted backups from Settings.
 
 ## Run on iOS

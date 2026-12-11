@@ -247,23 +247,34 @@ enum PurchasePresentation {
 
 struct PurchaseReceiptView: View {
     @Bindable var workspace: ReceiptWorkspace
-    let purchase: PurchaseEndpoint
+    let receiptID: UUID
+    let lineID: UUID?
     @State private var positioned = false
     @State private var sharingReceipt = false
+
+    init(workspace: ReceiptWorkspace, purchase: PurchaseEndpoint) {
+        self.init(workspace: workspace, receiptID: purchase.receiptID, lineID: purchase.lineID)
+    }
+
+    init(workspace: ReceiptWorkspace, receiptID: UUID, lineID: UUID? = nil) {
+        self.workspace = workspace
+        self.receiptID = receiptID
+        self.lineID = lineID
+    }
 
     var body: some View {
         Group {
             if !workspace.active || workspace.privacyCovered {
                 ContentUnavailableView("Wallet locked", systemImage: "lock")
-            } else if let record = workspace.receipts.first(where: { $0.id == purchase.receiptID }),
-                      record.current.fields.items.contains(where: { $0.id == purchase.lineID }) {
+            } else if let record = workspace.receipts.first(where: { $0.id == receiptID }),
+                      lineID.map({ id in record.current.fields.items.contains { $0.id == id } }) ?? true {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             if record.isArchived { Label("Archived", systemImage: "archivebox") }
                             if !ReceiptCompletion.isComplete(record) { Label("Needs review", systemImage: "exclamationmark.circle") }
                             ReceiptPaper(fields: record.current.fields, reviewed: ReceiptCompletion.isComplete(record),
-                                         taxedMarkers: record.original.paperTaxedMarkers, highlightedLineID: purchase.lineID)
+                                         taxedMarkers: record.original.paperTaxedMarkers, highlightedLineID: lineID)
                         }
                         .padding(.horizontal, 30)
                         .padding(.vertical, 24)
@@ -272,9 +283,9 @@ struct PurchaseReceiptView: View {
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
                     .accessibilityIdentifier("purchaseReceipt")
                     .onAppear {
-                        guard !positioned else { return }
+                        guard let lineID, !positioned else { return }
                         positioned = true
-                        proxy.scrollTo(purchase.lineID, anchor: .center)
+                        proxy.scrollTo(lineID, anchor: .center)
                     }
                 }
                 .background { AtmosphericBackground().ignoresSafeArea() }
@@ -288,7 +299,7 @@ struct PurchaseReceiptView: View {
                     }
                 }
                 .sheet(isPresented: $sharingReceipt) {
-                    ReceiptShareView(workspace: workspace, receiptID: purchase.receiptID)
+                    ReceiptShareView(workspace: workspace, receiptID: receiptID)
                 }
             } else {
                 ContentUnavailableView("Receipt unavailable", systemImage: "doc.questionmark")

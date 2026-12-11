@@ -1508,8 +1508,12 @@ final class ReceiptWorkspace {
 
     @discardableResult
     func saveReturnReminder(_ reminder: ReceiptReturnReminder?, receiptID: UUID) async throws -> Bool {
-        guard active, !privacyCovered, flow == .detail, selected?.id == receiptID,
-              !saving, let store, returnReminders != nil else { throw ReceiptStoreError.closed }
+        guard active, !privacyCovered, !saving, let store, let reminders = returnReminders else {
+            throw ReceiptStoreError.closed
+        }
+        guard (flow == .detail && selected?.id == receiptID) || (flow == .wallet && reminders[receiptID] != nil) else {
+            throw ReceiptStoreError.notFound
+        }
         let session = sessionID, lease = permit
         saving = true
         defer { if isCurrent(session) { saving = false } }

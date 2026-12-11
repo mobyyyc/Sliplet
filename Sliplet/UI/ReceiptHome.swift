@@ -195,7 +195,7 @@ struct ReceiptHome: View {
               !showingReturnReminder, !showingReceiptNote, !showingReceiptTags, !showingBulkTags, selectedSearchReceipts == nil, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
               !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
-              presentedPurchaseOverview == nil,
+              presentedPurchaseOverview == nil, walletPresentation == nil,
               cameraSession == nil, !workspace.importReplacementReady,
               photoPickerMode == nil, !files, !delete, !importChoices else { return nil }
         return returnReminderRoute.pending
