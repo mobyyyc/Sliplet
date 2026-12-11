@@ -31,6 +31,7 @@ struct ReceiptTagSummary: View {
 
 struct ReceiptTagEditor: View {
     let available: [String]
+    let receiptCount: Int?
     let save: ([String], [String]) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var editingName: Bool
@@ -41,8 +42,10 @@ struct ReceiptTagEditor: View {
     @State private var saving = false
     @State private var errorMessage: String?
 
-    init(tags: [String], available: [String], save: @escaping ([String], [String]) async throws -> Void) {
+    init(tags: [String], available: [String], receiptCount: Int? = nil,
+         save: @escaping ([String], [String]) async throws -> Void) {
         self.available = available
+        self.receiptCount = receiptCount
         self.save = save
         _original = State(initialValue: tags)
         _selected = State(initialValue: tags)
@@ -81,6 +84,10 @@ struct ReceiptTagEditor: View {
                             .disabled(!canAdd)
                             .accessibilityIdentifier("addReceiptTag")
                     }
+                } header: {
+                    if let receiptCount {
+                        Text(receiptCount == 1 ? "1 receipt selected" : "\(receiptCount) receipts selected")
+                    }
                 } footer: {
                     if atLimit {
                         Text("A receipt can have up to \(ReceiptTags.maximumPerReceipt) tags.")
@@ -113,13 +120,13 @@ struct ReceiptTagEditor: View {
                 }
             }
             .disabled(saving)
-            .navigationTitle("Receipt tags").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(receiptCount == nil ? "Receipt tags" : "Add tags").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: saveTags)
+                    Button(receiptCount == nil ? "Save" : "Apply", action: saveTags)
                         .disabled(saving || !canSave)
                         .accessibilityIdentifier("saveReceiptTags")
                 }
@@ -162,7 +169,7 @@ struct ReceiptTagEditor: View {
                 dismiss()
             } catch is CancellationError {
             } catch {
-                errorMessage = ReceiptWorkspace.storageMessage(error)
+                errorMessage = (error as? ReceiptBulkTagError)?.errorDescription ?? ReceiptWorkspace.storageMessage(error)
             }
         }
     }

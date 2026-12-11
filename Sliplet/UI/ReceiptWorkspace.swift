@@ -1526,6 +1526,21 @@ final class ReceiptWorkspace {
         if selected?.id == id { selected = updated }
     }
 
+    func addTags(_ tags: [String], to ids: Set<UUID>) async throws {
+        guard let store, active, !privacyCovered, !saving, flow == .wallet, searching else { throw CancellationError() }
+        guard ids.allSatisfy({ browsing.firstRowByReceipt[$0] != nil }) else { throw ReceiptStoreError.editConflict }
+        let session = sessionID, lease = permit
+        saving = true
+        defer { if sessionID == session { saving = false } }
+        let updated = try await store.addTags(tags, to: ids, permit: lease)
+        try lease.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        guard !updated.isEmpty else { return }
+        let replacements = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+        receipts = receipts.map { replacements[$0.id] ?? $0 }
+        completionFeedback &+= 1
+    }
+
     func savePurchaseDecision(first: ReceiptRecord, line firstLine: UUID,
                               second: ReceiptRecord, line secondLine: UUID,
                               verdict: PurchaseLinkDecision.Verdict?, pack: PurchaseLinkDecision.Pack,

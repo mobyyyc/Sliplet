@@ -10,6 +10,8 @@ struct ReceiptHome: View {
     @State private var showingReturnReminder = false
     @State private var showingReceiptNote = false
     @State private var showingReceiptTags = false
+    @State private var selectedSearchReceipts: Set<UUID>?
+    @State private var showingBulkTags = false
     @State private var importChoices = false
     private enum ImportPickerMode: String, Identifiable {
         case check, replace, queue
@@ -183,7 +185,7 @@ struct ReceiptHome: View {
         guard scenePhase == .active, workspace.active, !workspace.privacyCovered,
               workspace.availability == .ready, !workspace.saving,
               workspace.flow == .wallet || workspace.flow == .detail,
-              !showingReturnReminder, !showingReceiptNote, !showingReceiptTags, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
+              !showingReturnReminder, !showingReceiptNote, !showingReceiptTags, !showingBulkTags, selectedSearchReceipts == nil, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
               !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
               presentedPurchaseOverview == nil,
@@ -287,10 +289,19 @@ struct ReceiptHome: View {
                 }.id(record.id)
             }
         }
+        .sheet(isPresented: $showingBulkTags) {
+            if workspace.active, !workspace.privacyCovered, let ids = selectedSearchReceipts, !ids.isEmpty {
+                ReceiptTagEditor(tags: [], available: workspace.browseTags, receiptCount: ids.count) { _, tags in
+                    try await workspace.addTags(tags, to: ids)
+                    endReceiptSelection()
+                }
+            }
+        }
         .onChange(of: workspace.privacyCovered) { _, covered in
             if covered {
                 showingReceiptNote = false
                 showingReceiptTags = false
+                endReceiptSelection()
             }
         }
         .sheet(isPresented: $showingReturnReminder) {
@@ -401,7 +412,10 @@ struct ReceiptHome: View {
             workspace.openReturnReminder(token)
         }
         .onChange(of: workspace.flow) { _, flow in
-            if flow != .wallet { searchFocused = false }
+            if flow != .wallet {
+                searchFocused = false
+                endReceiptSelection()
+            }
             if flow == .wallet && overviewReceiptID != nil {
                 overviewReceiptID = nil
                 presentedPurchaseOverview = workspace.active && !workspace.privacyCovered ? purchaseOverview : nil
@@ -411,8 +425,14 @@ struct ReceiptHome: View {
             if !searching {
                 searchFocused = false
                 focusSearchOnEntry = false
+                endReceiptSelection()
                 workspace.endSearch()
             }
+        }
+        .onChange(of: workspace.browseVersion) { _, _ in
+            guard let selectedSearchReceipts else { return }
+            let visible = selectedSearchReceipts.filter { workspace.browsing.firstRowByReceipt[$0] != nil }
+            if visible != selectedSearchReceipts { self.selectedSearchReceipts = visible }
         }
         .onChange(of: workspace.importReplacementReady) { _, ready in
             if cameraSession == nil { confirmReplacement = ready }
@@ -431,7 +451,7 @@ struct ReceiptHome: View {
         let content = AnyView(screenContent(screenFlow, isSearchRoute: isSearchRoute))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { screenBackground(screenFlow, isSearchRoute: isSearchRoute) }
-            .navigationTitle(isSearchRoute && screenFlow == .wallet ? "Search" : title(for: screenFlow))
+            .navigationTitle(isSearchRoute && screenFlow == .wallet ? searchTitle : title(for: screenFlow))
             .navigationBarBackButtonHidden(isSearchRoute && screenFlow != .wallet)
             .navigationBarTitleDisplayMode(.inline)
         // Bound the generic view type across the navigation, toolbar and safe-area layers.
@@ -539,8 +559,49 @@ struct ReceiptHome: View {
         }
     }
 
+    private var searchTitle: String {
+        guard let selection = selectedSearchReceipts else { return "Search" }
+        return selection.isEmpty ? "Select receipts" : "\(selection.count) selected"
+    }
+
+    private func endReceiptSelection() {
+        showingBulkTags = false
+        selectedSearchReceipts = nil
+    }
+
+    private func beginReceiptSelection() {
+        searchFocused = false
+        selectedSearchReceipts = []
+    }
+
+    private var allMatchingReceiptsSelected: Bool {
+        workspace.browsing.receiptCount > 0 && selectedSearchReceipts?.count == workspace.browsing.receiptCount
+    }
+
+    private var receiptSelectionActions: some View {
+        ReceiptPairedActions {
+            Button(allMatchingReceiptsSelected ? "Deselect all" : "Select all") {
+                selectedSearchReceipts = allMatchingReceiptsSelected ? [] : Set(workspace.browsing.firstRowByReceipt.keys)
+            }
+            .buttonStyle(ReceiptSecondaryStyle())
+            .disabled(workspace.saving || workspace.browsing.receiptCount == 0)
+            .accessibilityIdentifier("selectAllSearchReceipts")
+        } primary: {
+            Button("Add tags", systemImage: "tag") { showingBulkTags = true }
+                .buttonStyle(ReceiptProminentStyle())
+                .disabled(workspace.saving || selectedSearchReceipts?.isEmpty != false)
+                .accessibilityIdentifier("addTagsToSearchSelection")
+        }
+    }
+
     @ToolbarContentBuilder private func browseToolbar(_ screenFlow: ReceiptWorkspace.Flow, isSearchRoute: Bool) -> some ToolbarContent {
-        if screenFlow == .wallet {
+        if screenFlow == .wallet && isSearchRoute && selectedSearchReceipts != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Cancel", action: endReceiptSelection)
+                    .disabled(workspace.saving)
+                    .accessibilityIdentifier("cancelSearchReceiptSelection")
+            }
+        } else if screenFlow == .wallet {
             if !isSearchRoute {
                 ToolbarItem(placement: .topBarLeading) {
                     Text("Wallet")
@@ -558,6 +619,11 @@ struct ReceiptHome: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     workspace.searchFiltersExpanded = true
                 }.accessibilityIdentifier("searchFilters")
+                if isSearchRoute && workspace.browsing.receiptCount > 0 {
+                    Button("Select", action: beginReceiptSelection)
+                        .disabled(workspace.saving)
+                        .accessibilityIdentifier("selectSearchReceipts")
+                }
             }
             if !isSearchRoute {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -894,13 +960,21 @@ struct ReceiptHome: View {
                 let showingResults = screenFlow == .wallet
                 ZStack {
                     VStack(spacing: 0) {
-                        if workspace.hasBrowseFilters { ReceiptActiveFiltersBar(workspace: workspace) }
-                        ReceiptSearchResultsView(workspace: workspace, requestDelete: requestBrowseDeletion) {
+                        if workspace.hasBrowseFilters {
+                            ReceiptActiveFiltersBar(workspace: workspace)
+                                .disabled(selectedSearchReceipts != nil)
+                        }
+                        ReceiptSearchResultsView(workspace: workspace, selectedReceipts: $selectedSearchReceipts,
+                                                 requestDelete: requestBrowseDeletion) {
                             searchFocused = false
                         }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        searchBar.modifier(ReceiptActionBarLayout())
+                        if selectedSearchReceipts != nil {
+                            receiptSelectionActions.modifier(ReceiptActionBarLayout())
+                        } else {
+                            searchBar.modifier(ReceiptActionBarLayout())
+                        }
                     }
                     .background {
                         SearchScreenAppearance(action: focusSearchAfterPush)

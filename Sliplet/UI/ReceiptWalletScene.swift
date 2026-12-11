@@ -1639,18 +1639,22 @@ private struct AppearancePresetPicker<Preset: Identifiable & Hashable>: View {
 }
 
 extension View {
-    func receiptSwipeActions(_ record: ReceiptRecord, identifier: String,
+    func receiptSwipeActions(_ record: ReceiptRecord, identifier: String, enabled: Bool = true,
                              perform: @escaping (ReceiptWalletAction) -> Void,
                              onPresentationChanged: @escaping (Bool) -> Void = { _ in }) -> some View {
         self
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button("Delete", systemImage: "trash") { perform(.delete) }
-                    .tint(.red).accessibilityLabel("Delete").accessibilityIdentifier("swipeAction-\(identifier)")
+                if enabled {
+                    Button("Delete", systemImage: "trash") { perform(.delete) }
+                        .tint(.red).accessibilityLabel("Delete").accessibilityIdentifier("swipeAction-\(identifier)")
+                }
             } onPresentationChanged: { onPresentationChanged($0) }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button(record.isArchived ? "Unarchive" : "Archive", systemImage: "archivebox") { perform(.archive) }
-                    .tint(.blue).accessibilityLabel(record.isArchived ? "Unarchive" : "Archive")
-                    .accessibilityIdentifier("swipeAction-\(identifier)")
+                if enabled {
+                    Button(record.isArchived ? "Unarchive" : "Archive", systemImage: "archivebox") { perform(.archive) }
+                        .tint(.blue).accessibilityLabel(record.isArchived ? "Unarchive" : "Archive")
+                        .accessibilityIdentifier("swipeAction-\(identifier)")
+                }
             } onPresentationChanged: { onPresentationChanged($0) }
     }
 }

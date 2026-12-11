@@ -127,6 +127,7 @@ struct ReceiptSearchDetailView: View {
 
 struct ReceiptSearchResultsView: View {
     @Bindable var workspace: ReceiptWorkspace
+    @Binding var selectedReceipts: Set<UUID>?
     var requestDelete: (ReceiptRecord) -> Void
     var dismissKeyboard: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -134,9 +135,10 @@ struct ReceiptSearchResultsView: View {
     @State private var userScrolled = false
     @State private var scrollAccess = ReceiptListScrollAccess()
     @State private var shoppingPurchase: PurchaseEndpoint?
-    init(workspace: ReceiptWorkspace, requestDelete: @escaping (ReceiptRecord) -> Void,
-         dismissKeyboard: @escaping () -> Void) {
+    init(workspace: ReceiptWorkspace, selectedReceipts: Binding<Set<UUID>?>,
+         requestDelete: @escaping (ReceiptRecord) -> Void, dismissKeyboard: @escaping () -> Void) {
         self.workspace = workspace
+        _selectedReceipts = selectedReceipts
         self.requestDelete = requestDelete
         self.dismissKeyboard = dismissKeyboard
         _pendingRestore = State(initialValue: workspace.browseAnchor)
@@ -155,7 +157,7 @@ struct ReceiptSearchResultsView: View {
                     }
                     ForEach(workspace.browsing.sections) { section in
                         Section {
-                            ForEach(section.rows) { row in
+                            ForEach(rowsForDisplay(in: section)) { row in
                                 resultRow(row, viewportBottom: viewportBottom)
                             }
                         } header: {
@@ -290,21 +292,42 @@ struct ReceiptSearchResultsView: View {
         workspace.browseAnchor = ReceiptBrowsingAnchor(rowID: row.id, receiptID: row.record.id, y: frame.minY)
         workspace.searchReturnID = row.id
     }
+    private func rowsForDisplay(in section: ReceiptBrowsingSnapshot.Section) -> [ReceiptBrowsingSnapshot.Row] {
+        guard selectedReceipts != nil else { return section.rows }
+        return section.rows.filter { workspace.browsing.firstRowByReceipt[$0.record.id] == $0.id }
+    }
+
     private func resultRow(_ row: ReceiptBrowsingSnapshot.Row, viewportBottom: CGFloat) -> some View {
-        Button {
-            remember(row)
-            dismissKeyboard()
-            workspace.open(row.record, match: row.match)
+        let selecting = selectedReceipts != nil
+        let selected = selectedReceipts?.contains(row.record.id) == true
+        return Button {
+            if var ids = selectedReceipts {
+                if !ids.insert(row.record.id).inserted { ids.remove(row.record.id) }
+                selectedReceipts = ids
+            } else {
+                remember(row)
+                dismissKeyboard()
+                workspace.open(row.record, match: row.match)
+            }
         } label: {
-            SearchResultLabel(record: row.record, match: row.match, query: workspace.searchQuery)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                .accessibilityElement(children: .combine)
+            HStack(spacing: 12) {
+                if selecting {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        .accessibilityHidden(true)
+                }
+                SearchResultLabel(record: row.record, match: selecting ? nil : row.match, query: workspace.searchQuery)
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain).accessibilityIdentifier(row.identifier).id(row.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
-            if let match = row.match, !match.originalOnly, let id = match.itemID {
+            if !selecting, let match = row.match, !match.originalOnly, let id = match.itemID {
                 Button("Add to Shopping List", systemImage: "checklist") {
                     remember(row)
                     dismissKeyboard()
@@ -320,7 +343,7 @@ struct ReceiptSearchResultsView: View {
             if pendingRestore?.rowID == row.id { completeRestore() }
         }
         .onDisappear { scrollAccess.rowFrames.removeValue(forKey: row.id) }
-        .receiptSwipeActions(row.record, identifier: row.identifier) { action in
+        .receiptSwipeActions(row.record, identifier: row.identifier, enabled: !selecting) { action in
             remember(row)
             if action == .delete { requestDelete(row.record) }
             else { workspace.organize(row.record, action: action) }

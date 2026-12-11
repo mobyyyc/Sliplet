@@ -28,3 +28,11 @@ enum ReceiptTags {
         names.count <= maximumPerReceipt && names.allSatisfy(validName) && uniqueNames(names).count == names.count
     }
 }
+
+enum ReceiptBulkTagError: LocalizedError, Equatable {
+    case receiptAtLimit
+
+    var errorDescription: String? {
+        "These tags would put a selected receipt over the \(ReceiptTags.maximumPerReceipt)-tag limit. Choose fewer tags or receipts."
+    }
+}

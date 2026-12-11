@@ -522,22 +522,48 @@ actor ReceiptStore {
         }
     }
 
+    /// Add to the latest tags in one transaction so a failed batch cannot leave a partial update.
+    func addTags(_ tags: [String], to ids: Set<UUID>,
+                 permit: ReceiptOperationPermit? = nil) throws -> [ReceiptRecord] {
+        try permit?.check()
+        guard ReceiptTags.validate(tags) else { throw ReceiptStoreError.sizeLimit }
+        guard !tags.isEmpty, !ids.isEmpty else { return [] }
+        return try database.transaction(permit: permit) {
+            var updated: [ReceiptRecord] = []
+            for id in ids.sorted(by: { $0.uuidString < $1.uuidString }) {
+                try permit?.check()
+                guard let record = try load(id) else { throw ReceiptStoreError.notFound }
+                let merged = ReceiptTags.uniqueNames(record.tags + tags)
+                guard merged.count <= ReceiptTags.maximumPerReceipt else { throw ReceiptBulkTagError.receiptAtLimit }
+                guard merged != record.tags else { continue }
+                var organization = record.organization ?? ReceiptOrganization()
+                organization.tags = merged
+                updated.append(try writeReceiptOrganization(organization, for: record))
+            }
+            return updated
+        }
+    }
+
     private func updateReceiptMetadata(id: UUID, permit: ReceiptOperationPermit?,
                                        edit: (inout ReceiptOrganization) throws -> Void) throws -> ReceiptRecord {
         try database.transaction(permit: permit) {
-            guard var record = try load(id) else { throw ReceiptStoreError.notFound }
+            guard let record = try load(id) else { throw ReceiptStoreError.notFound }
             let previous = record.organization ?? ReceiptOrganization()
             var organization = previous
             try edit(&organization)
             guard organization != previous else { return record }
-            record.organization = organization == ReceiptOrganization() ? nil : organization
-            try database.run("UPDATE receipts SET payload = ? WHERE id = ?", [.blob(try encode(record)), .text(id.uuidString)])
-            #if DEBUG
-            try fault?(.beforeCommit)
-            #endif
-            try permit?.check()
-            return record
+            return try writeReceiptOrganization(organization, for: record)
         }
+    }
+
+    private func writeReceiptOrganization(_ organization: ReceiptOrganization, for record: ReceiptRecord) throws -> ReceiptRecord {
+        var updated = record
+        updated.organization = organization == ReceiptOrganization() ? nil : organization
+        try database.run("UPDATE receipts SET payload = ? WHERE id = ?", [.blob(try encode(updated)), .text(record.id.uuidString)])
+        #if DEBUG
+        try fault?(.beforeCommit)
+        #endif
+        return updated
     }
 
     /// Split choices live in the same authenticated payload as the receipt; no plaintext participant table.
