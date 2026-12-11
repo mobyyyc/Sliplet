@@ -12,6 +12,7 @@ struct ReceiptHome: View {
     @State private var showingReceiptTags = false
     @State private var selectedSearchReceipts: Set<UUID>?
     @State private var showingBulkTags = false
+    @State private var selectionReimbursement: ReceiptReimbursement?
     @State private var importChoices = false
     private enum ImportPickerMode: String, Identifiable {
         case check, replace, queue
@@ -297,11 +298,28 @@ struct ReceiptHome: View {
                 }
             }
         }
+        .sheet(isPresented: Binding(
+            get: { selectionReimbursement != nil },
+            set: { if !$0 { selectionReimbursement = nil } }
+        )) {
+            if let report = selectionReimbursement {
+                NavigationStack {
+                    ReceiptReimbursementView(workspace: workspace, report: report)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { selectionReimbursement = nil }
+                                    .accessibilityIdentifier("closeSelectedReimbursement")
+                            }
+                        }
+                }
+            }
+        }
         .onChange(of: workspace.privacyCovered) { _, covered in
             if covered {
                 showingReceiptNote = false
                 showingReceiptTags = false
-                endReceiptSelection()
+                // The Files picker can briefly make the scene inactive.
+                if selectionReimbursement == nil { endReceiptSelection() }
             }
         }
         .sheet(isPresented: $showingReturnReminder) {
@@ -566,6 +584,7 @@ struct ReceiptHome: View {
 
     private func endReceiptSelection() {
         showingBulkTags = false
+        selectionReimbursement = nil
         selectedSearchReceipts = nil
     }
 
@@ -579,19 +598,36 @@ struct ReceiptHome: View {
     }
 
     private var receiptSelectionActions: some View {
-        ReceiptPairedActions {
-            Button(allMatchingReceiptsSelected ? "Deselect all" : "Select all") {
-                selectedSearchReceipts = allMatchingReceiptsSelected ? [] : Set(workspace.browsing.firstRowByReceipt.keys)
+        let selectionUnavailable = workspace.saving || (selectedSearchReceipts?.isEmpty ?? true)
+        return ReceiptPairedActions {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                Button(allMatchingReceiptsSelected ? "Deselect all" : "Select all") {
+                    selectedSearchReceipts = allMatchingReceiptsSelected ? [] : Set(workspace.browsing.firstRowByReceipt.keys)
+                }
+                .buttonStyle(ReceiptSecondaryStyle())
+                .disabled(workspace.saving || workspace.browsing.receiptCount == 0)
+                .accessibilityIdentifier("selectAllSearchReceipts")
+
+                Button("Add tags", systemImage: "tag") { showingBulkTags = true }
+                    .buttonStyle(ReceiptSecondaryStyle())
+                    .disabled(selectionUnavailable)
+                    .accessibilityIdentifier("addTagsToSearchSelection")
             }
-            .buttonStyle(ReceiptSecondaryStyle())
-            .disabled(workspace.saving || workspace.browsing.receiptCount == 0)
-            .accessibilityIdentifier("selectAllSearchReceipts")
         } primary: {
-            Button("Add tags", systemImage: "tag") { showingBulkTags = true }
+            Button("Export", systemImage: "square.and.arrow.up", action: previewSelectedReimbursement)
                 .buttonStyle(ReceiptProminentStyle())
-                .disabled(workspace.saving || selectedSearchReceipts?.isEmpty != false)
-                .accessibilityIdentifier("addTagsToSearchSelection")
+                .disabled(selectionUnavailable)
+                .accessibilityLabel("Export reimbursement package")
+                .accessibilityIdentifier("exportSearchSelection")
         }
+    }
+
+    private func previewSelectedReimbursement() {
+        guard workspace.active, !workspace.privacyCovered, !workspace.saving,
+              let ids = selectedSearchReceipts, !ids.isEmpty else { return }
+        let report = ReceiptReimbursement(selectedIDs: ids, records: workspace.orderedReceipts)
+        if report.rows.count == ids.count { selectionReimbursement = report }
     }
 
     @ToolbarContentBuilder private func browseToolbar(_ screenFlow: ReceiptWorkspace.Flow, isSearchRoute: Bool) -> some ToolbarContent {

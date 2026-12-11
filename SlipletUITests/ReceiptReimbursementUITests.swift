@@ -66,6 +66,57 @@ import XCTest
         XCTAssertEqual(app.staticTexts["reimbursementMessage"].label, "Reimbursement package saved.")
     }
 
+    func testExportCheckedUntaggedReceiptsAndKeepSelectionOnReturn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "search", "--start-in-search", "--t05-light", "--t05-reduce-motion"]
+        app.launch()
+        let query = app.searchFields.firstMatch
+        XCTAssertTrue(query.waitForExistence(timeout: 25))
+        query.tap()
+        query.typeText("0\n")
+
+        let select = app.buttons["selectSearchReceipts"]
+        let matches = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "searchMatch-"))
+        let corner = matches.matching(NSPredicate(format: "label CONTAINS %@", "FICTIONAL CORNER MART")).firstMatch
+        let grove = matches.matching(NSPredicate(format: "label CONTAINS %@", "FICTIONAL GROVE")).firstMatch
+        XCTAssertTrue(corner.waitForExistence(timeout: 12))
+        select.tap()
+        let export = app.buttons["exportSearchSelection"]
+        XCTAssertTrue(export.waitForExistence(timeout: 10))
+        XCTAssertFalse(export.isEnabled)
+        corner.tap()
+        grove.tap()
+        XCTAssertTrue(app.navigationBars["2 selected"].exists)
+        XCTAssertTrue(export.isEnabled)
+        capture(app, "Selected receipts export action")
+        export.tap()
+
+        let close = app.buttons["closeSelectedReimbursement"]
+        XCTAssertTrue(close.waitForExistence(timeout: 12))
+        let count = app.descendants(matching: .any)["reimbursementCount"].firstMatch
+        XCTAssertTrue(count.exists)
+        XCTAssertEqual(count.value as? String, "2")
+        capture(app, "Selected receipts reimbursement preview")
+        close.tap()
+        XCTAssertTrue(app.navigationBars["2 selected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(corner.isSelected)
+        XCTAssertTrue(grove.isSelected)
+
+        export.tap()
+        let save = app.buttons["saveReimbursementZIP"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        let nativeSave = app.buttons["DOCPicker.actionButton"]
+        XCTAssertTrue(nativeSave.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["On My iPhone"].exists)
+        nativeSave.tap()
+        let message = app.staticTexts["reimbursementMessage"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
+        XCTAssertEqual(message.label, "Reimbursement package saved.")
+        close.tap()
+        XCTAssertTrue(app.navigationBars["2 selected"].waitForExistence(timeout: 10))
+    }
+
     private func capture(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

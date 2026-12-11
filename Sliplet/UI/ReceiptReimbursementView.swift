@@ -19,7 +19,7 @@ struct ReceiptReimbursementView: View {
             } else {
                 Form {
                     Section {
-                        LabeledContent("Tag", value: report.tag)
+                        if let tag = report.tag { LabeledContent("Tag", value: tag) }
                         LabeledContent("Receipts", value: "\(report.rows.count)")
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Receipts")

@@ -49,19 +49,25 @@ struct ReceiptReimbursement: Sendable {
         }
     }
 
-    let tag: String
+    let tag: String?
     let rows: [Row]
     let totals: [CurrencyTotal]
     let needsReview: Int
     let missingTotal: Int
 
     init(tag: String, records: [ReceiptRecord]) {
-        self.tag = tag
         let tagKey = ReceiptTags.key(tag)
+        self.init(records: records.filter { record in record.tags.contains { ReceiptTags.key($0) == tagKey } }, tag: tag)
+    }
+
+    init(selectedIDs: Set<UUID>, records: [ReceiptRecord]) {
+        self.init(records: records.filter { selectedIDs.contains($0.id) }, tag: nil)
+    }
+
+    private init(records: [ReceiptRecord], tag: String?) {
+        self.tag = tag
         var seen = Set<UUID>()
-        let rows = records.filter { record in
-            record.tags.contains { ReceiptTags.key($0) == tagKey } && seen.insert(record.id).inserted
-        }.map(Row.init)
+        let rows = records.filter { seen.insert($0.id).inserted }.map(Row.init)
         self.rows = rows
         let amounts = rows.compactMap(\.total)
         missingTotal = rows.count - amounts.count

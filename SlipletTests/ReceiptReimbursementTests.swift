@@ -32,6 +32,26 @@ import XCTest
         XCTAssertFalse(csv.contains("Receipts/0004.png"))
     }
 
+    func testSelectionUsesOnlyCheckedReceiptsRegardlessOfTags() throws {
+        let untagged = SearchFixture.record()
+        var tagged = SearchFixture.record()
+        tagged.organization = .init(archived: true, tags: ["Existing"])
+        var notSelected = SearchFixture.record()
+        notSelected.organization = .init(tags: ["Existing"])
+
+        let report = ReceiptReimbursement(
+            selectedIDs: [untagged.id, tagged.id],
+            records: [notSelected, tagged, tagged, untagged]
+        )
+        XCTAssertNil(report.tag)
+        XCTAssertEqual(report.rows.map(\.id), [tagged.id, untagged.id])
+        XCTAssertEqual(report.totals.map(\.amount), [6])
+        let csv = String(decoding: try report.csv(), as: UTF8.self)
+        XCTAssertTrue(csv.contains("Receipts/0002.png"))
+        XCTAssertFalse(csv.contains("Receipts/0003.png"))
+        XCTAssertTrue(ReceiptReimbursement(selectedIDs: [], records: [untagged, tagged]).rows.isEmpty)
+    }
+
     func testArchiveContainsVerifiedImageAndPDFAndRemovesTemporaryFiles() async throws {
         let folder = URL.temporaryDirectory.appendingPathComponent("Sliplet-reimbursement-test-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -40,7 +60,8 @@ import XCTest
         let pdfBytes = ReceiptPDFFixture.make(scanned: false)
         let image = try await taggedReceipt(in: store, original: imageBytes, mediaType: "image/png")
         let pdf = try await taggedReceipt(in: store, original: pdfBytes, mediaType: ReceiptPDFSource.mediaType)
-        let report = ReceiptReimbursement(tag: "work", records: [image, pdf])
+        let unselected = try await taggedReceipt(in: store, original: imageBytes, mediaType: "image/png")
+        let report = ReceiptReimbursement(selectedIDs: [image.id, pdf.id], records: [image, unselected, pdf])
         let permit = ReceiptOperationPermit()
         let archive = try await ReceiptReimbursementArchive.prepare(report, permit: permit) { row in
             try await store.originalImage(receiptID: row.id, expectedRevision: row.revisionID)
