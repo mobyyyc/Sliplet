@@ -70,6 +70,7 @@ struct ReceiptHome: View {
     @State private var walletInformation = false
     @State private var showingSavedDrafts = false
     @State private var showingShoppingList = false
+    @State private var showingRefunds = false
     @State private var chosenSavedDraft: UUID?
     @State private var purchaseOverview: ReceiptOverviewNavigation?
     @State private var presentedPurchaseOverview: ReceiptOverviewNavigation?
@@ -195,7 +196,7 @@ struct ReceiptHome: View {
               !showingReturnReminder, !showingReceiptNote, !showingReceiptTags, !showingBulkTags, selectedSearchReceipts == nil, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
               !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
-              presentedPurchaseOverview == nil, walletPresentation == nil,
+              presentedPurchaseOverview == nil, walletPresentation == nil, !showingRefunds,
               cameraSession == nil, !workspace.importReplacementReady,
               photoPickerMode == nil, !files, !delete, !importChoices else { return nil }
         return returnReminderRoute.pending
@@ -324,6 +325,7 @@ struct ReceiptHome: View {
             if covered {
                 showingReceiptNote = false
                 showingReceiptTags = false
+                showingRefunds = false
                 walletPresentation = nil
                 // The Files picker can briefly make the scene inactive.
                 if selectionReimbursement == nil { endReceiptSelection() }
@@ -332,6 +334,11 @@ struct ReceiptHome: View {
         .sheet(isPresented: $showingReturnReminder) {
             if let receiptID = workspace.selected?.id {
                 ReceiptReturnReminderView(workspace: workspace, receiptID: receiptID)
+            }
+        }
+        .sheet(isPresented: $showingRefunds) {
+            if let receiptID = workspace.selected?.id {
+                ReceiptRefundsView(workspace: workspace, receiptID: receiptID)
             }
         }
         .sheet(isPresented: $workspace.splitVisible) { ReceiptSplitView(workspace: workspace) }
@@ -507,9 +514,11 @@ struct ReceiptHome: View {
             } else if screenFlow == .detail && !workspace.privacyCovered {
                 let count = isSearchRoute ? 0 : workspace.postSaveQueueCount
                 let reminder = workspace.selected.flatMap { workspace.returnReminders?[$0.id] }
-                if count > 0 || reminder != nil {
+                let linkedRefundCount = workspace.selected.map { workspace.linkedRefunds(for: $0).count } ?? 0
+                if count > 0 || reminder != nil || linkedRefundCount > 0 {
                     VStack(spacing: 0) {
                         if let reminder { returnReminderBanner(reminder) }
+                        if linkedRefundCount > 0 { refundsBanner(linkedRefundCount) }
                         if count > 0 { reviewNextAfterSaveBar(count: count) }
                     }
                 }
@@ -772,6 +781,13 @@ struct ReceiptHome: View {
                                    systemImage: "bell") { showingReturnReminder = true }
                                 .accessibilityIdentifier("openReturnReminder")
                         }
+                        if record.refundLink != nil || ReceiptRefundLink.isPurchase(record) || !workspace.linkedRefunds(for: record).isEmpty {
+                            Button(record.refundLink == nil ? "Refunds" : "Linked purchase", systemImage: "arrow.uturn.backward") {
+                                showingRefunds = true
+                            }
+                            .disabled(workspace.saving)
+                            .accessibilityIdentifier("openRefunds")
+                        }
                         Button(record.isStarred ? "Unstar receipt" : "Star receipt", systemImage: record.isStarred ? "star.fill" : "star") { workspace.organize(record, action: .star) }
                         Button(record.isArchived ? "Unarchive receipt" : "Archive receipt", systemImage: "archivebox") { workspace.organize(record, action: .archive) }
                     }
@@ -782,6 +798,18 @@ struct ReceiptHome: View {
                 .accessibilityLabel("Receipt options").accessibilityIdentifier("receiptOptions")
             }
         }
+    }
+
+    private func refundsBanner(_ count: Int) -> some View {
+        Button { showingRefunds = true } label: {
+            Label(count == 1 ? "1 linked refund" : "\(count) linked refunds", systemImage: "arrow.uturn.backward")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .accessibilityIdentifier("refundsBanner")
     }
 
     #if DEBUG

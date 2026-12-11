@@ -77,12 +77,17 @@ import CryptoKit
         } else if ProcessInfo.processInfo.arguments.contains("--today-wallet"), index < 2 {
             let day = Calendar.current.date(byAdding: .day, value: -index, to: Date())!
             date = ReceiptBrowsingFilter.key(day)
-        } else { date = String(format: "2026-10-%02d", 7 - index % 3) }
+        } else {
+            date = String(format: "2026-10-%02d", mode == "refunds" ? 5 + index : 7 - index % 3)
+        }
         let historyScrollFixture = mode == "purchase-history" && ProcessInfo.processInfo.arguments.contains("--history-long-receipt")
         let mixedPriceFixture = mode == "purchase-history" && ProcessInfo.processInfo.arguments.contains("--p1801-mixed-prices")
         let historyItem = mixedPriceFixture ? "TEST ITEM ORGANIC WHOLE GRAIN BREAKFAST CEREAL FAMILY PACK" : "TEST ITEM"
+        let refund = mode == "refunds" && index > 0
         let names: [String]
-        if mode == "long-wallet", ProcessInfo.processInfo.arguments.contains("--search-long-paper") {
+        if refund {
+            names = ["TEST REFUND"]
+        } else if mode == "long-wallet", ProcessInfo.processInfo.arguments.contains("--search-long-paper") {
             names = ["TEST MILK"] + (1...30).map { "TEST GROCERY \($0)" }
         } else if mode == "long", index == 1, ProcessInfo.processInfo.arguments.contains("--long-share-fixture") {
             names = (1...48).map { "TEST GROCERY \($0)" }
@@ -93,12 +98,14 @@ import CryptoKit
         } else {
             names = [historyItem]
         }
-        let amount = ExactInput.format(Int64(names.count) * 1234)
+        let lineAmount = refund ? -450 : 1234
+        let amount = ExactInput.format(Int64(names.count * lineAmount))
+        let linePrice = ExactInput.format(Int64(lineAmount))
         let priceFixture = mode == "purchase-history" && ProcessInfo.processInfo.arguments.contains("--p1004-price-fixture")
         let currency = mixedPriceFixture && index == 2 ? "USD" : "CAD"
         let printedRate = (priceFixture || mixedPriceFixture) && currency == "CAD"
         let unit = mixedPriceFixture && index == 1 ? "kg" : "each"
-        let content = [merchant, date + " " + currency] + names.map { $0 + (printedRate ? " 2 \(unit) @6.17 12.34" : " 12.34") } + ["SUBTOTAL " + amount, "TOTAL " + amount]
+        let content = [merchant, date + " " + currency] + names.map { $0 + (printedRate ? " 2 \(unit) @6.17 \(linePrice)" : " \(linePrice)") } + ["SUBTOTAL " + amount, "TOTAL " + amount]
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
         let image = UIGraphicsImageRenderer(size: CGSize(width: 720, height: CGFloat(content.count * 76 + 100)), format: format).pngData { _ in
             UIColor.white.setFill(); UIRectFill(CGRect(x: 0, y: 0, width: 720, height: 480))
@@ -109,7 +116,7 @@ import CryptoKit
         var d = ReceiptReviewDraft(); d.merchant = merchant; d.date = date; d.currency = currency
         d.lines = names.map { name in
             var line = EditableReceiptLine(id: UUID(), kind: "purchase", name: name,
-                quantity: printedRate ? "2" : "", amount: "12.34", sourceLineIDs: [])
+                quantity: printedRate ? "2" : "", amount: linePrice, sourceLineIDs: [])
             if (historyScrollFixture || mixedPriceFixture) && name == historyItem { line.sku = "123456" }
             if printedRate { line.unitPriceText = "6.17"; line.unit = unit }
             return line
@@ -174,7 +181,13 @@ import CryptoKit
         } else if mode != "resume" { await workspace.seedSyntheticPreview(count: (mode == "library" || mode == "search-large") ? 500 : mode == "many" ? 30 : (mode == "one" || mode == "split") ? 1 : mode == "two" ? 2 : (["empty", "search-import"].contains(mode) ? 0 : 3)) }
         if mode == "elastic" { _ = await workspace.addFictionalDemoReceipts() }
         guard !Task.isCancelled else { return }
-        if let receipt = mode == "long" ? workspace.orderedReceipts.dropFirst().first : workspace.orderedReceipts.first, (["detail", "review", "source", "long", "split"].contains(mode) || mode.hasPrefix("correction-")) {
+        let initialReceipt = switch mode {
+        case "long": workspace.orderedReceipts.dropFirst().first
+        case "refunds": workspace.orderedReceipts.first(where: ReceiptRefundLink.isPurchase)
+        default: workspace.orderedReceipts.first
+        }
+        if let receipt = initialReceipt,
+           ["detail", "review", "source", "long", "split", "refunds"].contains(mode) || mode.hasPrefix("correction-") {
             workspace.open(receipt)
             for _ in 0..<100 {
                 if workspace.flow == .detail && workspace.image != nil { break }

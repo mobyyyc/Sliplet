@@ -473,7 +473,8 @@ actor ReceiptStore {
             let next = ReceiptRecord(id: old.id, createdAt: old.createdAt, updatedAt: now,
                 original: old.original, asset: old.asset,
                 revisions: old.revisions + [ReceiptRevision(id: UUID(), createdAt: now, fields: fields, review: review, reviewInput: reviewInput)],
-                organization: old.organization, splitPlan: old.splitPlan?.rebased(to: fields), purchaseLinks: old.purchaseLinks)
+                organization: old.organization, splitPlan: old.splitPlan?.rebased(to: fields),
+                purchaseLinks: old.purchaseLinks, refundLink: old.refundLink)
             try database.run("UPDATE receipts SET payload = ?, updated_at = ? WHERE id = ?",
                              [.blob(try encode(next)), .integer(try Self.milliseconds(now)), .text(id.uuidString)])
             if let resolvingEdit { try removeSavedEdit(for: id, matching: resolvingEdit) }
@@ -601,6 +602,34 @@ actor ReceiptStore {
 
     /// Pair decisions commit together. nil removes the decision; empty states retain fresh
     /// concurrency tokens and prevent an old peer backup from reactivating an undone link.
+    func saveRefundLink(refund expected: ReceiptRecord, purchase: ReceiptRecord?,
+                        permit: ReceiptOperationPermit) throws -> ReceiptRecord {
+        try database.transaction(permit: permit) {
+            try permit.check()
+            guard var refund = try load(expected.id) else { throw ReceiptStoreError.notFound }
+            guard refund.current.id == expected.current.id, refund.refundLink == expected.refundLink else {
+                throw ReceiptStoreError.editConflict
+            }
+            if let purchase {
+                guard let current = try load(purchase.id) else { throw ReceiptStoreError.notFound }
+                guard current.current.id == purchase.current.id, current.asset.id == purchase.asset.id else {
+                    throw ReceiptStoreError.editConflict
+                }
+                guard refund.refundLink == nil else { throw ReceiptRefundLinkError.alreadyLinked }
+                guard ReceiptRefundLink.canLink(refund, to: current) else { throw ReceiptRefundLinkError.incompatible }
+                refund.refundLink = ReceiptRefundLink(purchase: current)
+            } else {
+                refund.refundLink = nil
+            }
+            try database.run("UPDATE receipts SET payload = ? WHERE id = ?", [.blob(try encode(refund)), .text(refund.id.uuidString)])
+            #if DEBUG
+            try fault?(.beforeCommit)
+            #endif
+            try permit.check()
+            return refund
+        }
+    }
+
     @discardableResult
     func savePurchaseLink(first: PurchaseEvidence, second: PurchaseEvidence,
                           expectedFirstLinks: UUID?, expectedSecondLinks: UUID?,

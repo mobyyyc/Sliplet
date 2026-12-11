@@ -371,6 +371,7 @@ struct ReceiptRecord: Codable, Equatable, Sendable, Identifiable {
     /// Versioned optional data inside the authenticated encrypted document; legacy records decode nil.
     var splitPlan: ReceiptSplitPlan? = nil
     var purchaseLinks: PurchaseLinks? = nil
+    var refundLink: ReceiptRefundLink? = nil
     var isArchived: Bool { organization?.archived ?? false }
     var isStarred: Bool { organization?.starred ?? false }
     var note: String? { organization?.note }
@@ -381,6 +382,11 @@ struct ReceiptRecord: Codable, Equatable, Sendable, Identifiable {
         try original.validate()
         try splitPlan?.validateStructure()
         try purchaseLinks?.validate(owner: self)
+        if let refundLink {
+            guard refundLink.purchaseID != id, refundLink.purchaseAssetID != asset.id else {
+                throw ReceiptValidationError.invalidEvidence
+            }
+        }
         guard ReceiptTags.validate(tags) else { throw ReceiptValidationError.invalidEvidence }
         if let note, !ReceiptOrganization.isValidNote(note) || ReceiptOrganization.normalizedNote(note) != note {
             throw ReceiptValidationError.invalidEvidence
