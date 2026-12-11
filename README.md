@@ -22,7 +22,13 @@ xcodebuild -project Sliplet.xcodeproj -scheme Sliplet \
 scripts/test-ui.sh SIMULATOR-UUID
 ```
 
-`Sliplet/` contains the app, `ShareExtension/` handles incoming receipts, and `SlipletTests/` and `SlipletUITests/` hold the native test suites. Regenerate the fictional receipt PNG from the repository root with `xcrun swift scripts/make-synthetic-fixture.swift`.
+`Sliplet/` contains the app, `ShareExtension/` handles incoming receipts, and `SlipletTests/` and `SlipletUITests/` hold the native test suites. Regenerate the fictional receipt images from the repository root with `xcrun swift scripts/make-synthetic-fixture.swift`.
+
+## Try Sliplet offline
+
+On an empty wallet, tap **Try a sample receipt**. Sliplet reads a bundled fictional receipt on device. Open **Original** to compare the result with the photo, confirm **Sample Corner Market** from the suggested receipt header, and tap **Finish** to save it.
+
+Open the saved receipt’s menu to star it or add it to a new wallet. Tap the wallet title to see all wallets. Swipe horizontally on the title or the leather pocket to switch between them. Search still finds receipts across wallets.
 
 ## Project references
 

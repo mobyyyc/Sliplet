@@ -267,7 +267,21 @@ struct ReceiptWalletScene: View {
                                     Button("Shopping List", systemImage: "checklist", action: openShoppingList)
                                         .buttonStyle(ReceiptSecondaryStyle())
                                         .accessibilityIdentifier("openShoppingList")
-                                    Label("Private · on this device", systemImage: "lock").font(.footnote).padding(.top, 4)
+                                    VStack(spacing: 0) {
+                                        if workspace.canTrySampleReceipt {
+                                            Button(action: workspace.trySampleReceipt) {
+                                                Text("Try a sample receipt")
+                                                    .font(.subheadline.weight(.medium))
+                                                    .padding(.horizontal, 8)
+                                                    .frame(minHeight: 44)
+                                                    .contentShape(.rect)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityHint("Reads a fictional receipt on this device")
+                                            .accessibilityIdentifier("trySampleReceipt")
+                                        }
+                                        Label("Private · on this device", systemImage: "lock").font(.footnote).padding(.top, 4)
+                                    }
                                 }
                                 .padding(.horizontal, 8).padding(.vertical, 32)
                                 .frame(maxWidth: .infinity, minHeight: max(0, geometry.size.height - 140))

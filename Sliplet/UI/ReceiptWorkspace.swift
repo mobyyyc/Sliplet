@@ -652,6 +652,21 @@ final class ReceiptWorkspace {
                                 step: 0, useAI: false, covers: [], review: nil)
     }
 
+    var canTrySampleReceipt: Bool {
+        active && availability == .ready && !privacyCovered && !saving && flow == .wallet &&
+            walletScope == .all && receipts.isEmpty && !hasBrowseFilters && !hasPendingImport && sharedReceiptIDs.isEmpty
+    }
+
+    func trySampleReceipt() {
+        guard canTrySampleReceipt else { return }
+        startImport {
+            guard let url = Bundle.main.url(forResource: "sample-receipt", withExtension: "png") else {
+                throw ImportFailure.unavailableFile
+            }
+            return try await Self.readImportFile(url)
+        }
+    }
+
     func startImport(modelReader: (any ReceiptModelReader)? = nil, chooseRecognition: Bool = false,
                      fromCamera: Bool = false, replacingPendingImport: Bool = false,
                      sharedReceiptID: UUID? = nil, allowPDF: Bool = false, _ load: @escaping @Sendable () async throws -> Data) {

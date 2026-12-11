@@ -1,0 +1,72 @@
+import XCTest
+
+@MainActor
+final class ReceiptSampleUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    // Release verification runs on a fresh install. Debug uses the isolated preview store.
+    func testFirstLaunchCanReadAndSaveTheBundledSample() throws {
+        let app = XCUIApplication()
+        #if DEBUG
+        app.launchArguments = ["--t05-synthetic-preview", "empty"]
+        #endif
+        app.launch()
+        #if !DEBUG
+        if app.buttons.matching(NSPredicate(format: "identifier MATCHES %@", "receipt-[0-9]+")).firstMatch.exists {
+            throw XCTSkip("Run the Release sample test on a fresh Sliplet installation.")
+        }
+        #endif
+        let sample = app.buttons["trySampleReceipt"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 30), "Run this test on a fresh Sliplet installation.")
+        XCTAssertTrue(sample.isHittable)
+        XCTAssertTrue(app.buttons["import"].isHittable)
+        capture("Empty wallet with sample", in: app)
+
+        sample.tap()
+        XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 30))
+        app.buttons["original"].tap()
+        XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10))
+        app.buttons["Printed text"].tap()
+        XCTAssertTrue(app.staticTexts["SAMPLE CORNER MARKET"].waitForExistence(timeout: 10))
+        let disclaimer = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "NOT A PURCHASE")).firstMatch
+        if !disclaimer.exists { app.swipeUp() }
+        XCTAssertTrue(disclaimer.waitForExistence(timeout: 5))
+        app.buttons["sourceDone"].tap()
+
+        let missingMerchant = app.buttons["reviewBlocker"]
+        XCTAssertTrue(missingMerchant.waitForExistence(timeout: 10))
+        missingMerchant.tap()
+        let merchant = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@",
+               "merchantHeaderCandidate", "SAMPLE CORNER MARKET")).firstMatch
+        XCTAssertTrue(merchant.waitForExistence(timeout: 10))
+        merchant.tap()
+        app.buttons["applyFocusedCorrection"].tap()
+
+        let finish = app.buttons["finishSave"]
+        XCTAssertTrue(finish.isEnabled, "The sample totals should reconcile on device.")
+        capture("On-device sample result before save", in: app)
+        finish.tap()
+        let detail = app.descendants(matching: .any)["detailScreen"].firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 15))
+        app.buttons["back"].tap()
+        XCTAssertTrue(app.staticTexts["1 saved"].waitForExistence(timeout: 10))
+        XCTAssertFalse(sample.exists)
+
+        app.terminate()
+        #if DEBUG
+        app.launchArguments = ["--t05-synthetic-preview", "resume"]
+        #endif
+        app.launch()
+        let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                        "receipt-", "SAMPLE CORNER MARKET")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 15))
+        XCTAssertFalse(sample.exists)
+    }
+
+    private func capture(_ name: String, in app: XCUIApplication) {
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = name
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+}
