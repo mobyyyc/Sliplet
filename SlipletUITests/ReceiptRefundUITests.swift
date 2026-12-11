@@ -36,6 +36,37 @@ import XCTest
         let original = app.buttons["historyReceiptOriginal"]
         XCTAssertTrue(original.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["4.50"].exists)
+
+        app.navigationBars["Receipt"].buttons.firstMatch.tap()
+        app.buttons["closeRefunds"].tap()
+        menu.tap()
+        app.buttons["openReturnReminder"].tap()
+        let notify = app.switches["returnNotifyToggle"]
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        notify.coordinate(withNormalizedOffset: .init(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(notify.value as? String, "0")
+        app.buttons["saveReturnReminder"].tap()
+        XCTAssertTrue(app.buttons["returnReminderBanner"].waitForExistence(timeout: 10))
+        app.buttons["back"].tap()
+
+        app.buttons["browseTitle"].tap()
+        app.buttons["openReturnDeadlines"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "returnDeadlineReceipt-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Refund recorded"))
+        XCTAssertTrue(row.label.contains("4.50"))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Return deadline with recorded refund"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        row.tap()
+        XCTAssertTrue(app.buttons["historyReceiptOriginal"].waitForExistence(timeout: 10))
+        app.buttons["viewReturnRefunds"].tap()
+        XCTAssertTrue(linked.waitForExistence(timeout: 10))
+        XCTAssertFalse(picker.exists)
+        linked.tap()
+        XCTAssertTrue(app.staticTexts["4.50"].waitForExistence(timeout: 10))
     }
 
     func testLinkRefundAndOpenItsOriginal() {

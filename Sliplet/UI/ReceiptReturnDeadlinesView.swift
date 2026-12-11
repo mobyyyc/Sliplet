@@ -56,15 +56,22 @@ struct ReceiptReturnDeadlinesView: View {
         NavigationLink {
             ReturnDeadlineReceiptView(workspace: workspace, receiptID: entry.id)
         } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    receiptTitle(entry.receipt)
-                    Spacer(minLength: 0)
-                    deadline(entry.returnBy).fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        receiptTitle(entry.receipt)
+                        Spacer(minLength: 0)
+                        deadline(entry.returnBy).fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        receiptTitle(entry.receipt)
+                        deadline(entry.returnBy)
+                    }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    receiptTitle(entry.receipt)
-                    deadline(entry.returnBy)
+                if let status = entry.refundStatus {
+                    refundLabel(status)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
             }
             .padding(.vertical, 4)
@@ -78,6 +85,15 @@ struct ReceiptReturnDeadlinesView: View {
             if let purchased = receipt.current.fields.purchaseDate {
                 Text(dateLabel(purchased)).font(.subheadline).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder private func refundLabel(_ status: ReceiptReturnDeadlines.RefundStatus) -> some View {
+        switch status {
+        case .recorded(let amount):
+            Label("Refund recorded · \(PurchasePresentation.price(amount))", systemImage: "arrow.uturn.backward")
+        case .needsReview:
+            Label("Check linked refunds", systemImage: "exclamationmark.circle")
         }
     }
 
@@ -98,6 +114,7 @@ private struct ReturnDeadlineReceiptView: View {
     let workspace: ReceiptWorkspace
     let receiptID: UUID
     @State private var editing = false
+    @State private var showingRefunds = false
 
     var body: some View {
         PurchaseReceiptView(workspace: workspace, receiptID: receiptID)
@@ -108,9 +125,20 @@ private struct ReturnDeadlineReceiptView: View {
                             .accessibilityIdentifier("editReturnDeadline")
                     }
                 }
+                if workspace.active && !workspace.privacyCovered,
+                   let purchase = workspace.receipts.first(where: { $0.id == receiptID }),
+                   !workspace.linkedRefunds(for: purchase).isEmpty {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("Refunds", systemImage: "arrow.uturn.backward") { showingRefunds = true }
+                            .accessibilityIdentifier("viewReturnRefunds")
+                    }
+                }
             }
             .sheet(isPresented: $editing) {
                 ReceiptReturnReminderView(workspace: workspace, receiptID: receiptID)
+            }
+            .sheet(isPresented: $showingRefunds) {
+                ReceiptRefundsView(workspace: workspace, receiptID: receiptID, allowsEditing: false)
             }
     }
 }

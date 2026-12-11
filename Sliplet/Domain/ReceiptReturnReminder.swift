@@ -18,9 +18,15 @@ struct ReceiptReturnReminder: Codable, Equatable, Sendable {
 }
 
 struct ReceiptReturnDeadlines {
+    enum RefundStatus: Equatable {
+        case recorded(ReceiptMoney)
+        case needsReview
+    }
+
     struct Entry: Identifiable {
         let receipt: ReceiptRecord
         let returnBy: ReceiptDate
+        let refundStatus: RefundStatus?
         var id: UUID { receipt.id }
     }
 
@@ -30,11 +36,26 @@ struct ReceiptReturnDeadlines {
     init(receipts: [ReceiptRecord], reminders: [UUID: ReceiptReturnReminder], today: ReceiptDate) {
         guard !reminders.isEmpty else { return }
 
+        var refundsByPurchase: [UUID: [ReceiptRecord]] = [:]
+        for refund in receipts {
+            if let link = refund.refundLink, reminders[link.purchaseID] != nil {
+                refundsByPurchase[link.purchaseID, default: []].append(refund)
+            }
+        }
+
         func order(_ date: ReceiptDate) -> Int { date.year * 10_000 + date.month * 100 + date.day }
         let todayOrder = order(today)
         for receipt in receipts {
             guard let reminder = reminders[receipt.id] else { continue }
-            let entry = Entry(receipt: receipt, returnBy: reminder.returnBy)
+            let refunds = (refundsByPurchase[receipt.id] ?? []).filter { $0.refundLink?.matches(receipt) == true }
+            let status: RefundStatus? = if refunds.isEmpty {
+                nil
+            } else if let amount = ReceiptRefundLink.totalRefunded(refunds, for: receipt) {
+                .recorded(amount)
+            } else {
+                .needsReview
+            }
+            let entry = Entry(receipt: receipt, returnBy: reminder.returnBy, refundStatus: status)
             if order(entry.returnBy) >= todayOrder { upcoming.append(entry) }
             else { past.append(entry) }
         }

@@ -3,6 +3,7 @@ import SwiftUI
 struct ReceiptRefundsView: View {
     let workspace: ReceiptWorkspace
     let receiptID: UUID
+    var allowsEditing = true
     @Environment(\.dismiss) private var dismiss
     @State private var unlinking: ReceiptRecord?
     @State private var error: String?
@@ -20,7 +21,7 @@ struct ReceiptRefundsView: View {
                             Section("Original purchase") {
                                 if let purchase = workspace.receipts.first(where: link.matches) {
                                     receiptLink(purchase)
-                                    if ReceiptRefundLink.canLink(receipt, to: purchase, confirmPositive: true) {
+                                    if allowsEditing && ReceiptRefundLink.canLink(receipt, to: purchase, confirmPositive: true) {
                                         Button("Confirm positive refund") { confirmingPositive = true }
                                             .confirmationDialog("Confirm this refund?", isPresented: $confirmingPositive, titleVisibility: .visible) {
                                                 Button("Confirm refund") { save(receipt, .link(to: purchase, confirmPositive: true)) }
@@ -31,12 +32,12 @@ struct ReceiptRefundsView: View {
                                 } else {
                                     Text("Original receipt unavailable").foregroundStyle(.secondary)
                                 }
-                                unlinkButton(for: receipt)
+                                if allowsEditing { unlinkButton(for: receipt) }
                             }
                         } else if receipt.positiveRefundConfirmed == true {
                             Section("Refund classification") {
                                 Text("Purchase overview counts this receipt as a refund.")
-                                if (receipt.current.fields.total?.minorUnits ?? 0) > 0 {
+                                if allowsEditing && (receipt.current.fields.total?.minorUnits ?? 0) > 0 {
                                     Button("Treat as purchase") { treatingAsPurchase = true }
                                         .confirmationDialog("Treat this receipt as a purchase?", isPresented: $treatingAsPurchase,
                                                             titleVisibility: .visible) {
@@ -90,11 +91,15 @@ struct ReceiptRefundsView: View {
                 Text("No refunds linked").foregroundStyle(.secondary)
             }
             ForEach(refunds) { refund in
-                receiptLink(refund)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        unlinkButton(for: refund).tint(.red)
-                    }
-                    .contextMenu { unlinkButton(for: refund) }
+                if allowsEditing {
+                    receiptLink(refund)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            unlinkButton(for: refund).tint(.red)
+                        }
+                        .contextMenu { unlinkButton(for: refund) }
+                } else {
+                    receiptLink(refund)
+                }
             }
         } header: {
             Text("Linked refunds")
@@ -103,7 +108,7 @@ struct ReceiptRefundsView: View {
                 Text("Check the linked receipts before using a combined total.")
             }
         }
-        if ReceiptRefundLink.isPurchase(purchase) {
+        if allowsEditing && ReceiptRefundLink.isPurchase(purchase) {
             Section {
                 NavigationLink {
                     ReceiptRefundPicker(workspace: workspace, purchase: purchase)

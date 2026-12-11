@@ -55,6 +55,40 @@ import UserNotifications
         XCTAssertEqual(deadlines.past.map(\.id), [yesterday.id, lastMonth.id])
     }
 
+    func testDeadlineRefundStatusUsesVerifiedAmountsAndKeepsDeadlineGrouping() throws {
+        func record(_ amount: Int64, image: UInt8) -> ReceiptRecord {
+            let fixture = SplitFixture.record(amounts: [amount])
+            return ReceiptRecord(id: fixture.id, createdAt: fixture.createdAt, updatedAt: fixture.updatedAt,
+                original: fixture.original, asset: .init(id: fixture.asset.id, mediaType: "image/png",
+                    byteCount: 1, sha256: Data(repeating: image, count: 32)), revisions: fixture.revisions)
+        }
+        let partial = record(2_000, image: 1)
+        let awaiting = record(1_000, image: 2)
+        let needsReview = record(2_500, image: 3)
+        var negative = record(-350, image: 4)
+        negative.refundLink = .init(purchase: partial)
+        var positive = record(575, image: 5)
+        positive.refundLink = .init(purchase: partial)
+        positive.positiveRefundConfirmed = true
+        var unconfirmed = record(700, image: 6)
+        unconfirmed.refundLink = .init(purchase: needsReview)
+        let today = try ReceiptDate(year: 2026, month: 12, day: 11)
+        let later = try ReceiptDate(year: 2026, month: 12, day: 15)
+        let past = try ReceiptDate(year: 2026, month: 12, day: 9)
+        let reminders = [
+            partial.id: ReceiptReturnReminder(token: UUID(), returnBy: today, notifyAt: nil),
+            awaiting.id: ReceiptReturnReminder(token: UUID(), returnBy: later, notifyAt: nil),
+            needsReview.id: ReceiptReturnReminder(token: UUID(), returnBy: past, notifyAt: nil)
+        ]
+
+        let result = ReceiptReturnDeadlines(receipts: [partial, awaiting, needsReview, negative, positive, unconfirmed],
+                                            reminders: reminders, today: today)
+        XCTAssertEqual(result.upcoming.map(\.id), [partial.id, awaiting.id])
+        XCTAssertEqual(result.upcoming.map(\.refundStatus), [.recorded(.init(minorUnits: 925, currency: .cad)), nil])
+        XCTAssertEqual(result.past.map(\.id), [needsReview.id])
+        XCTAssertEqual(result.past.map(\.refundStatus), [.needsReview])
+    }
+
     func testSystemNotificationUsesAnOpaqueTokenAndGenericCopy() throws {
         let token = UUID()
         let date = Date(timeIntervalSince1970: 1_900_123_456)
