@@ -1515,15 +1515,44 @@ final class ReceiptWorkspace {
             throw ReceiptStoreError.notFound
         }
         let session = sessionID, lease = permit
+        let cancelledToken = reminder?.isHandled == true ? reminders[receiptID]?.token : nil
         saving = true
         defer { if isCurrent(session) { saving = false } }
         try await store.setReturnReminder(reminder, for: receiptID, permit: lease)
+        // A committed completion must cancel its old notification even if the app locked during the save.
+        if let cancelledToken {
+            if isCurrent(session) { returnReminders?[receiptID] = reminder }
+            await cancelReturnNotification(cancelledToken, session: session)
+            guard isCurrent(session) else { throw CancellationError() }
+            return false
+        }
         guard isCurrent(session) else { throw CancellationError() }
         returnReminders?[receiptID] = reminder
         let synchronization = reconcileReturnNotifications(requestPermission: reminder?.notifyAt != nil)
         let scheduled = await synchronization?.value ?? []
         guard isCurrent(session) else { throw CancellationError() }
         return reminder.map { scheduled.contains($0.token) } ?? false
+    }
+
+    func setReturnHandled(_ handled: Bool, receiptID: UUID) async throws {
+        guard let current = returnReminders?[receiptID] else { throw ReceiptStoreError.notFound }
+        guard current.isHandled != handled else { return }
+        let reminder = ReceiptReturnReminder(token: UUID(), returnBy: current.returnBy,
+                                             notifyAt: nil, handledAt: handled ? .now : nil)
+        _ = try await saveReturnReminder(reminder, receiptID: receiptID)
+    }
+
+    private func cancelReturnNotification(_ token: UUID, session: UUID) async {
+        let previous = returnNotificationQueue, scheduler = returnNotifications
+        let update = Task { [weak self] in
+            let scheduled = await previous?.value ?? []
+            await scheduler.cancel(token: token)
+            let remaining = scheduled.subtracting([token])
+            if let self, self.isCurrent(session) { self.scheduledReturnReminders = remaining }
+            return remaining
+        }
+        returnNotificationQueue = update
+        _ = await update.value
     }
 
     @discardableResult
@@ -1543,7 +1572,7 @@ final class ReceiptWorkspace {
 
     func openReturnReminder(_ token: UUID) {
         guard active, !privacyCovered, availability == .ready, !saving, flow == .wallet || flow == .detail else { return }
-        guard let id = returnReminders?.first(where: { $0.value.token == token })?.key,
+        guard let id = returnReminders?.first(where: { !$0.value.isHandled && $0.value.token == token })?.key,
               let record = receipts.first(where: { $0.id == id }) else {
             return
         }

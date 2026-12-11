@@ -5,6 +5,11 @@ struct ReceiptReturnDeadlinesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var today = ReceiptBrowsingPeriod.today()
     @State private var showsPast = false
+    @State private var showsHandled = false
+    @State private var pendingEntry: ReceiptReturnDeadlines.Entry?
+    @State private var error: String?
+
+    private var pendingAction: ReceiptReturnHandlingAction { .init(isHandled: pendingEntry?.handledAt != nil) }
 
     var body: some View {
         Group {
@@ -12,7 +17,7 @@ struct ReceiptReturnDeadlinesView: View {
                 ReceiptLockScreen()
             } else if let reminders = workspace.returnReminders {
                 let deadlines = ReceiptReturnDeadlines(receipts: workspace.orderedReceipts, reminders: reminders, today: today)
-                if deadlines.upcoming.isEmpty && deadlines.past.isEmpty {
+                if deadlines.upcoming.isEmpty && deadlines.past.isEmpty && deadlines.handled.isEmpty {
                     ContentUnavailableView("No return deadlines yet", systemImage: "calendar.badge.clock",
                                            description: Text("Set a return reminder in a receipt’s options."))
                 } else {
@@ -30,6 +35,17 @@ struct ReceiptReturnDeadlinesView: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             today = ReceiptBrowsingPeriod.today()
         }
+        .confirmationDialog(pendingAction.confirmationTitle, isPresented: Binding(get: { pendingEntry != nil }, set: {
+            if !$0 { pendingEntry = nil }
+        }), titleVisibility: .visible, presenting: pendingEntry) { entry in
+            let action = ReceiptReturnHandlingAction(isHandled: entry.handledAt != nil)
+            Button(action.title) { changeHandling(entry, action) }.accessibilityIdentifier("confirmReturnHandled")
+        } message: { entry in
+            Text(ReceiptReturnHandlingAction(isHandled: entry.handledAt != nil).confirmationMessage)
+        }
+        .alert("Couldn’t update return", isPresented: Binding(get: { error != nil }, set: {
+            if !$0 { error = nil }
+        })) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
     }
 
     private func list(_ deadlines: ReceiptReturnDeadlines) -> some View {
@@ -47,9 +63,17 @@ struct ReceiptReturnDeadlinesView: View {
                     }
                 }
             }
+            if !deadlines.handled.isEmpty {
+                Section {
+                    DisclosureGroup("Handled", isExpanded: $showsHandled) {
+                        ForEach(deadlines.handled, content: link)
+                    }
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .disabled(workspace.saving)
     }
 
     private func link(_ entry: ReceiptReturnDeadlines.Entry) -> some View {
@@ -61,11 +85,11 @@ struct ReceiptReturnDeadlinesView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         receiptTitle(entry.receipt)
                         Spacer(minLength: 0)
-                        deadline(entry.returnBy).fixedSize(horizontal: true, vertical: false)
+                        deadline(entry).fixedSize(horizontal: true, vertical: false)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         receiptTitle(entry.receipt)
-                        deadline(entry.returnBy)
+                        deadline(entry)
                     }
                 }
                 if let status = entry.refundStatus {
@@ -77,6 +101,12 @@ struct ReceiptReturnDeadlinesView: View {
             .padding(.vertical, 4)
         }
         .accessibilityIdentifier("returnDeadlineReceipt-\(entry.id)")
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            let action = ReceiptReturnHandlingAction(isHandled: entry.handledAt != nil)
+            Button(action.title, systemImage: action.symbol) { pendingEntry = entry }
+                .tint(.gray)
+                .accessibilityIdentifier("changeReturnHandled")
+        }
     }
 
     private func receiptTitle(_ receipt: ReceiptRecord) -> some View {
@@ -97,11 +127,25 @@ struct ReceiptReturnDeadlinesView: View {
         }
     }
 
-    private func deadline(_ date: ReceiptDate) -> some View {
-        Text(date == today ? "Today" : dateLabel(date))
+    private func deadline(_ entry: ReceiptReturnDeadlines.Entry) -> some View {
+        let date = entry.returnBy
+        let due = date == today ? "Today" : dateLabel(date)
+        let handled = entry.handledAt != nil
+        return Text(handled ? "Handled" : due)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(date == today ? .primary : .secondary)
-            .accessibilityLabel("Return by \(date == today ? "today" : dateLabel(date))")
+            .foregroundStyle(!handled && date == today ? .primary : .secondary)
+            .accessibilityLabel(handled ? "Handled" : "Return by \(due)")
+    }
+
+    private func changeHandling(_ entry: ReceiptReturnDeadlines.Entry, _ action: ReceiptReturnHandlingAction) {
+        Task {
+            do {
+                let handled = action == .markHandled
+                try await workspace.setReturnHandled(handled, receiptID: entry.id)
+                if handled { showsHandled = true }
+            } catch is CancellationError {}
+            catch let failure { error = ReceiptWorkspace.storageMessage(failure) }
+        }
     }
 
     private func dateLabel(_ date: ReceiptDate) -> String {
@@ -119,9 +163,10 @@ private struct ReturnDeadlineReceiptView: View {
     var body: some View {
         PurchaseReceiptView(workspace: workspace, receiptID: receiptID)
             .toolbar {
-                if workspace.active && !workspace.privacyCovered && workspace.returnReminders?[receiptID] != nil {
+                if workspace.active && !workspace.privacyCovered, let reminder = workspace.returnReminders?[receiptID] {
                     ToolbarItem(placement: .bottomBar) {
-                        Button("Edit return reminder", systemImage: "calendar") { editing = true }
+                        Button(reminder.isHandled ? "Return details" : "Edit return reminder",
+                               systemImage: "calendar") { editing = true }
                             .accessibilityIdentifier("editReturnDeadline")
                     }
                 }

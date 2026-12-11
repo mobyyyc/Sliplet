@@ -9,6 +9,7 @@ final class ReceiptReturnReminderRoute {
 
 protocol ReceiptReturnNotificationScheduling: Sendable {
     func reconcile(_ reminders: [ReceiptReturnReminder], requestPermission: Bool) async -> Set<UUID>
+    func cancel(token: UUID) async
 }
 
 struct ReceiptReturnNotifications: ReceiptReturnNotificationScheduling {
@@ -36,12 +37,13 @@ struct ReceiptReturnNotifications: ReceiptReturnNotificationScheduling {
 
     func reconcile(_ reminders: [ReceiptReturnReminder], requestPermission: Bool) async -> Set<UUID> {
         let center = UNUserNotificationCenter.current()
-        let known = Set(reminders.map(\.token))
+        let active = reminders.filter { !$0.isHandled }
+        let known = Set(active.map(\.token))
         let pending = await center.pendingNotificationRequests()
         let delivered = await center.deliveredNotifications()
         let now = Date()
         var future: [UUID: Date] = [:]
-        for reminder in reminders {
+        for reminder in active {
             if let date = reminder.notifyAt, date > now { future[reminder.token] = date }
         }
 
@@ -74,10 +76,18 @@ struct ReceiptReturnNotifications: ReceiptReturnNotificationScheduling {
         }
         return scheduled
     }
+
+    func cancel(token: UUID) async {
+        let center = UNUserNotificationCenter.current()
+        let identifier = Self.identifier(for: token)
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
 }
 
 #if DEBUG
 struct FictionalReceiptReturnNotifications: ReceiptReturnNotificationScheduling {
     func reconcile(_ reminders: [ReceiptReturnReminder], requestPermission: Bool) async -> Set<UUID> { [] }
+    func cancel(token: UUID) async {}
 }
 #endif

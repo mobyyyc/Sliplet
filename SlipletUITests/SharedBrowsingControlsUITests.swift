@@ -142,6 +142,59 @@ import XCTest
         XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 10))
     }
 
+    func testReturnCanBeMarkedHandledFromOverviewAndReopened() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "detail", "--t05-light", "--t05-reduce-motion"]
+        app.launch()
+        let options = app.buttons["receiptOptions"]
+        XCTAssertTrue(options.waitForExistence(timeout: 30))
+        options.tap()
+        app.buttons["openReturnReminder"].tap()
+        let notify = app.switches["returnNotifyToggle"]
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        notify.coordinate(withNormalizedOffset: .init(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(notify.value as? String, "0")
+        app.buttons["saveReturnReminder"].tap()
+        XCTAssertTrue(app.buttons["returnReminderBanner"].waitForExistence(timeout: 10))
+        app.buttons["back"].tap()
+        app.buttons["browseTitle"].tap()
+        app.buttons["openReturnDeadlines"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "returnDeadlineReceipt-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft(velocity: .slow)
+        let action = app.buttons["changeReturnHandled"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10))
+        action.tap()
+        let confirm = app.buttons["confirmReturnHandled"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["No upcoming deadlines"].exists)
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["No upcoming deadlines"].waitForExistence(timeout: 10))
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Handled"))
+        capture(app, "Handled return remains accessible")
+
+        row.tap()
+        app.buttons["editReturnDeadline"].tap()
+        XCTAssertTrue(app.navigationBars["Return details"].waitForExistence(timeout: 10))
+        app.buttons["changeReturnHandled"].tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["Return details"].waitForNonExistence(timeout: 10))
+        let receiptBack = app.navigationBars["Receipt"].buttons.firstMatch
+        if receiptBack.isHittable { receiptBack.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Return by"))
+
+        row.tap()
+        let edit = app.buttons["editReturnDeadline"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        XCTAssertEqual(notify.value as? String, "0")
+        app.navigationBars["Return reminder"].buttons["Cancel"].tap()
+    }
+
     func testSearchKeepsToolbarAndReturnsToMatchingReceipt() {
         let app = launch(true)
         app.buttons["receiptSearch"].tap()

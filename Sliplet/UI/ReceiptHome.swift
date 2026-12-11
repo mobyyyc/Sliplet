@@ -742,9 +742,12 @@ struct ReceiptHome: View {
 
     private func returnReminderBanner(_ reminder: ReceiptReturnReminder) -> some View {
         let date = ReceiptDateSelection.date(ExactInput.dateText(reminder.returnBy))
-        let label = date.map { "Return by " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "Return reminder"
+        let label = reminder.isHandled ? "Return handled" :
+            date.map { "Return by " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "Return reminder"
+        let symbol = reminder.isHandled ? "checkmark.circle" :
+            workspace.scheduledReturnReminders.contains(reminder.token) ? "bell" : "calendar"
         return Button { showingReturnReminder = true } label: {
-            Label(label, systemImage: workspace.scheduledReturnReminders.contains(reminder.token) ? "bell" : "calendar")
+            Label(label, systemImage: symbol)
                 .font(.subheadline).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -777,7 +780,9 @@ struct ReceiptHome: View {
                             .disabled(workspace.saving)
                             .accessibilityIdentifier("openReceiptTags")
                         if let reminders = workspace.returnReminders {
-                            Button(reminders[record.id] == nil ? "Set return reminder" : "Edit return reminder",
+                            let reminder = reminders[record.id]
+                            Button(reminder?.isHandled == true ? "Return details" :
+                                    reminder == nil ? "Set return reminder" : "Edit return reminder",
                                    systemImage: "bell") { showingReturnReminder = true }
                                 .accessibilityIdentifier("openReturnReminder")
                         }

@@ -9,13 +9,27 @@ import UserNotifications
     }
 
     private actor Notifications: ReceiptReturnNotificationScheduling {
+        let allowsNotifications: Bool
         private(set) var reminders: [ReceiptReturnReminder] = []
         private(set) var prompts = 0
+        private(set) var pending: Set<UUID> = []
+        private(set) var cancelled: [UUID] = []
+
+        init(allowsNotifications: Bool = false) { self.allowsNotifications = allowsNotifications }
+
         func reconcile(_ reminders: [ReceiptReturnReminder], requestPermission: Bool) async -> Set<UUID> {
             self.reminders = reminders
             if requestPermission { prompts += 1 }
-            // Model a device that declines notification permission.
-            return []
+            pending = allowsNotifications ? Set(reminders.compactMap { reminder in
+                guard !reminder.isHandled, let date = reminder.notifyAt, date > .now else { return nil }
+                return reminder.token
+            }) : []
+            return pending
+        }
+
+        func cancel(token: UUID) async {
+            cancelled.append(token)
+            pending.remove(token)
         }
     }
 
@@ -40,19 +54,23 @@ import UserNotifications
         let yesterday = SplitFixture.record(amounts: [100])
         let undated = SplitFixture.record(amounts: [100])
         let tomorrow = SplitFixture.record(amounts: [100])
+        let handled = SplitFixture.record(amounts: [100])
         func reminder(_ month: Int, _ day: Int) throws -> ReceiptReturnReminder {
             try .init(token: UUID(), returnBy: .init(year: 2026, month: month, day: day), notifyAt: nil)
         }
         let deadlines = try ReceiptReturnDeadlines(
-            receipts: [soon, today, lastMonth, undated, yesterday, tomorrow],
+            receipts: [soon, today, lastMonth, undated, yesterday, tomorrow, handled],
             reminders: [
                 soon.id: reminder(12, 15), today.id: reminder(12, 9), lastMonth.id: reminder(11, 30),
-                yesterday.id: reminder(12, 8), tomorrow.id: reminder(12, 10), UUID(): reminder(12, 9)
+                yesterday.id: reminder(12, 8), tomorrow.id: reminder(12, 10), UUID(): reminder(12, 9),
+                handled.id: .init(token: UUID(), returnBy: .init(year: 2026, month: 12, day: 10),
+                                  notifyAt: nil, handledAt: Date(timeIntervalSince1970: 1_798_236_000))
             ],
             today: .init(year: 2026, month: 12, day: 9)
         )
         XCTAssertEqual(deadlines.upcoming.map(\.id), [today.id, tomorrow.id, soon.id])
         XCTAssertEqual(deadlines.past.map(\.id), [yesterday.id, lastMonth.id])
+        XCTAssertEqual(deadlines.handled.map(\.id), [handled.id])
     }
 
     func testDeadlineRefundStatusUsesVerifiedAmountsAndKeepsDeadlineGrouping() throws {
@@ -158,6 +176,64 @@ import UserNotifications
         try await wait { workspace.availability == .ready }
         XCTAssertTrue(workspace.returnReminders?.isEmpty == true)
         try await waitForEmptyNotifications(scheduler)
+        workspace.suspend()
+    }
+
+    func testHandlingCancelsOnlyThatNotificationAndPersistsUntilReopened() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReceiptStore(directory: url, keyProvider: Key())
+        let fixture = SplitFixture.record(amounts: [1234])
+        let image = try SyntheticFixture.imageData()
+        let first = try await store.create(extraction: fixture.original, originalImage: image,
+                                           mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
+        let other = try await store.create(extraction: fixture.original, originalImage: image,
+                                           mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
+        try await store.close()
+        let scheduler = Notifications(allowsNotifications: true)
+        let workspace = ReceiptWorkspace(directory: url, keyProvider: Key(), returnNotifications: scheduler)
+        workspace.activate(protectedDataAvailable: true)
+        try await wait { workspace.availability == .ready }
+        let deadline = try ReceiptDate(year: 2030, month: 3, day: 5)
+        let firstReminder = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: .now.addingTimeInterval(3_600))
+        let otherReminder = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: .now.addingTimeInterval(7_200))
+        workspace.open(first)
+        try await wait { workspace.image != nil }
+        _ = try await workspace.saveReturnReminder(firstReminder, receiptID: first.id)
+        workspace.open(other)
+        try await wait { workspace.selected?.id == other.id && workspace.image != nil }
+        _ = try await workspace.saveReturnReminder(otherReminder, receiptID: other.id)
+        XCTAssertEqual(workspace.scheduledReturnReminders, [firstReminder.token, otherReminder.token])
+        workspace.backToWallet()
+
+        try await workspace.setReturnHandled(true, receiptID: first.id)
+        let completed = try XCTUnwrap(workspace.returnReminders?[first.id])
+        XCTAssertTrue(completed.isHandled)
+        XCTAssertEqual(completed.returnBy, deadline)
+        XCTAssertNil(completed.notifyAt)
+        XCTAssertEqual(workspace.scheduledReturnReminders, [otherReminder.token])
+        let cancelled = await scheduler.cancelled
+        let pending = await scheduler.pending
+        XCTAssertEqual(cancelled, [firstReminder.token])
+        XCTAssertEqual(pending, [otherReminder.token])
+        XCTAssertEqual(workspace.returnReminders?[other.id], otherReminder)
+
+        workspace.suspend()
+        workspace.activate(protectedDataAvailable: true)
+        try await wait { workspace.availability == .ready }
+        XCTAssertEqual(workspace.returnReminders?[first.id], completed)
+        XCTAssertEqual(workspace.receipts.first(where: { $0.id == first.id }), first)
+        workspace.openReturnReminder(firstReminder.token)
+        workspace.openReturnReminder(completed.token)
+        XCTAssertNil(workspace.selected)
+
+        try await workspace.setReturnHandled(false, receiptID: first.id)
+        let reopened = try XCTUnwrap(workspace.returnReminders?[first.id])
+        XCTAssertFalse(reopened.isHandled)
+        XCTAssertEqual(reopened.returnBy, deadline)
+        XCTAssertNil(reopened.notifyAt)
+        XCTAssertNotEqual(reopened.token, firstReminder.token)
+        XCTAssertEqual(workspace.scheduledReturnReminders, [otherReminder.token])
         workspace.suspend()
     }
 

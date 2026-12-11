@@ -4,6 +4,8 @@ struct ReceiptReturnReminder: Codable, Equatable, Sendable {
     let token: UUID
     let returnBy: ReceiptDate
     let notifyAt: Date?
+    var handledAt: Date? = nil
+    var isHandled: Bool { handledAt != nil }
 
     static func notificationDate(for deadline: ReceiptDate, now: Date = .now,
                                  calendar: Calendar = .current) -> Date? {
@@ -26,12 +28,14 @@ struct ReceiptReturnDeadlines {
     struct Entry: Identifiable {
         let receipt: ReceiptRecord
         let returnBy: ReceiptDate
+        let handledAt: Date?
         let refundStatus: RefundStatus?
         var id: UUID { receipt.id }
     }
 
     private(set) var upcoming: [Entry] = []
     private(set) var past: [Entry] = []
+    private(set) var handled: [Entry] = []
 
     init(receipts: [ReceiptRecord], reminders: [UUID: ReceiptReturnReminder], today: ReceiptDate) {
         guard !reminders.isEmpty else { return }
@@ -55,12 +59,14 @@ struct ReceiptReturnDeadlines {
             } else {
                 .needsReview
             }
-            let entry = Entry(receipt: receipt, returnBy: reminder.returnBy, refundStatus: status)
-            if order(entry.returnBy) >= todayOrder { upcoming.append(entry) }
+            let entry = Entry(receipt: receipt, returnBy: reminder.returnBy, handledAt: reminder.handledAt, refundStatus: status)
+            if reminder.isHandled { handled.append(entry) }
+            else if order(entry.returnBy) >= todayOrder { upcoming.append(entry) }
             else { past.append(entry) }
         }
         // Keep the wallet's purchase order when two receipts are due on the same day.
         upcoming.sort { order($0.returnBy) < order($1.returnBy) }
         past.sort { order($0.returnBy) > order($1.returnBy) }
+        handled.sort { ($0.handledAt ?? .distantPast) > ($1.handledAt ?? .distantPast) }
     }
 }
