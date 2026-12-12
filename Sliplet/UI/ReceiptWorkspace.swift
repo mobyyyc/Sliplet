@@ -251,7 +251,7 @@ final class ReceiptWorkspace {
     var active = false
     @ObservationIgnored private var store: ReceiptStore?
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var worker: Task<ReceiptExtraction, Error>?
+    @ObservationIgnored private var worker: Task<ReceiptImportCheckpoint.Review, Error>?
     @ObservationIgnored private var recognition: ReceiptRecognitionJob?
     /// Internal evaluation opt-in; no product setting until the no-regression/latency gate passes.
     var adaptiveReading = false
@@ -321,6 +321,7 @@ final class ReceiptWorkspace {
                 }
                 #endif
                 let pending = try await opened.hasPendingImport()
+                let quick = pending ? try? await opened.quickReadState() : nil
                 let reminders = try? await opened.returnReminders()
                 let locale = Locale.current
                 let preparation = Task.detached(priority: .userInitiated) {
@@ -336,6 +337,8 @@ final class ReceiptWorkspace {
                 self.preparedSearchIndex = index
                 self.preparedWalletPreviews = (locale, previews)
                 self.hasPendingImport = pending
+                self.quickRead = quick
+                if quick == .queued { self.startQuickRead(store: opened) }
                 self.returnReminders = reminders
                 self.customWallets = wallets; self.walletSettings = settings
                 self.receipts = records; self.availability = .ready
@@ -346,6 +349,7 @@ final class ReceiptWorkspace {
     }
     /// Synchronous revocation precedes any actor hop. Queued writes fail or roll back before commit.
     func suspend() {
+        stopQuickRead()
         flushImportCheckpoint()
         flushSavedEditCheckpoint()
         checkpointDelay?.cancel(); checkpointDelay = nil
@@ -683,6 +687,77 @@ final class ReceiptWorkspace {
             walletScope == .all && receipts.isEmpty && !hasBrowseFilters && !hasPendingImport && sharedReceiptIDs.isEmpty
     }
 
+    private(set) var quickRead: ReceiptImportCheckpoint.QuickRead?
+    @ObservationIgnored private var quickTask: Task<Void, Never>?
+
+    var pendingImportTitle: String {
+        switch quickRead {
+        case .queued: "Reading on device"
+        case .ready: "Review receipt"
+        case .failed: "Check photo"
+        case nil: "Continue import"
+        }
+    }
+
+    func quickCapture(_ bytes: Data) {
+        guard active, !privacyCovered, availability == .ready, flow == .wallet,
+              !saving, !hasPendingImport, let store else { return }
+        var source = newImportCheckpoint(id: UUID(), fromCamera: true)
+        source.quickRead = .queued
+        let session = sessionID, previous = checkpointWrite
+        saving = true
+        notice = nil
+        importCheckpointError = nil
+        // Drain this authorized save before closing the encrypted store on lock.
+        checkpointWrite = Task { [weak self] in
+            await previous?.value
+            do {
+                try await store.saveQuickCapture(source, bytes: bytes)
+                guard let self, self.isCurrent(session) else { return }
+                self.saving = false
+                self.hasPendingImport = true
+                self.quickRead = .queued
+                self.startQuickRead(store: store)
+            } catch {
+                guard let self, self.isCurrent(session) else { return }
+                self.saving = false
+                self.sharedReceiptError = "Couldn’t save this photo. Please take it again."
+            }
+        }
+    }
+
+    private func stopQuickRead() {
+        quickTask?.cancel()
+        quickTask = nil
+        quickRead = nil
+    }
+
+    private func startQuickRead(store: ReceiptStore) {
+        let session = sessionID, lease = permit, adaptive = adaptiveReading
+        quickTask = Task { [weak self] in
+            do {
+                let (source, photo) = try await store.readPendingImport()
+                try Task.checkCancellation()
+                guard source.quickRead == .queued else { return }
+                let job = ReceiptRecognitionJob()
+                let work = Self.localRead(photo, adjustment: source.adjustment, adaptive: adaptive,
+                                          job: job, priority: .utility)
+                let result = try? await withTaskCancellationHandler { try await work.value } onCancel: {
+                    job.cancel()
+                    work.cancel()
+                }
+                let review = result.flatMap { $0.extraction.rawOCR.isEmpty ? nil : $0 }
+                try Task.checkCancellation()
+                try await store.finishQuickRead(source, review: review, permit: lease)
+                guard let self, self.isCurrent(session) else { return }
+                self.quickRead = review == nil ? .failed : .ready
+            } catch {
+                guard let self, self.isCurrent(session) else { return }
+                self.quickRead = .failed
+            }
+        }
+    }
+
     func trySampleReceipt() {
         guard canTrySampleReceipt else { return }
         startImport {
@@ -815,6 +890,7 @@ final class ReceiptWorkspace {
                 // Commit the new photo and checkpoint together so any write failure leaves the old pair intact.
                 try await store.writePendingImport(checkpoint, original: replacement.image.originalBytes, permit: lease)
                 guard let self, self.isCurrent(session) else { return }
+                self.stopQuickRead()
                 self.prepareImportPhoto(replacement.image, hash: replacement.hash, preview: replacement.preview,
                                         id: id, fromCamera: replacement.fromCamera)
                 self.importCheckpointError = nil
@@ -913,15 +989,16 @@ final class ReceiptWorkspace {
 
     func resumePendingImport() {
         guard active, !privacyCovered, flow == .wallet, !saving, hasPendingImport, let store else { return }
-        let session = sessionID
+        let session = sessionID, lease = permit
         importReplacement = nil
         importCheckpointError = nil
         flow = .loading; notice = nil
         task = Task { [weak self] in
             do {
-                let (checkpoint, image) = try await store.readPendingImport()
+                let (checkpoint, image) = try await store.readPendingImport(takingOver: lease)
                 let hash = await Task.detached(priority: .userInitiated) { Data(SHA256.hash(data: image.originalBytes)) }.value
                 guard let self, self.isCurrent(session), self.flow == .loading else { return }
+                self.stopQuickRead()
                 self.pendingImportID = checkpoint.id; self.image = image
                 self.importPhotoHash = hash; self.acceptedDuplicatePhoto = checkpoint.acceptedDuplicatePhoto == true
                 self.importAdjustment = checkpoint.adjustment; self.importFromCamera = checkpoint.fromCamera
@@ -957,6 +1034,7 @@ final class ReceiptWorkspace {
                 }
                 try await store.discardPendingImport(permit: lease)
                 guard let self, self.isCurrent(session) else { return }
+                self.stopQuickRead()
                 self.hasPendingImport = false; self.pendingImportID = nil; self.importCheckpointError = nil
                 self.saving = false; self.resetImport()
                 if let duplicate { self.open(duplicate) }
@@ -1092,6 +1170,29 @@ final class ReceiptWorkspace {
             }
         }
     }
+    private nonisolated static func localRead(_ image: ReceiptImage, adjustment: ReceiptPhotoAdjustment,
+                                              adaptive: Bool, job: ReceiptRecognitionJob,
+                                              priority: TaskPriority) -> Task<ReceiptImportCheckpoint.Review, Error> {
+        Task.detached(priority: priority) {
+            try Task.checkCancellation()
+            let imageStarted = ReceiptImportTiming.begin()
+            let prepared = try adjustment.prepare(image)
+            ReceiptImportTiming.end(.localImage, since: imageStarted)
+            let visionStarted = ReceiptImportTiming.begin()
+            let extraction: ReceiptExtraction
+            if prepared.pdfBytes != nil {
+                extraction = try ReceiptPDF.read(prepared) { try job.run(prepared, adaptive: adaptive) }
+            } else {
+                let result = try job.run(prepared, adaptive: adaptive)
+                ReceiptImportTiming.end(.localVision, since: visionStarted)
+                try Task.checkCancellation()
+                extraction = try adjustment.sourceEvidence(ReceiptParser.extraction(result))
+            }
+            let parsed = try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput)
+            return .init(extraction: extraction, draft: ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true))
+        }
+    }
+
     func readImage() {
         guard let image, active, !saving else { return }
         let readStarted = ReceiptImportTiming.begin()
@@ -1105,29 +1206,16 @@ final class ReceiptWorkspace {
         let session = sessionID
         let adaptive = adaptiveReading
         let adjustment = importAdjustment
-        let work = Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            let imageStarted = ReceiptImportTiming.begin()
-            let prepared = try adjustment.prepare(image)
-            ReceiptImportTiming.end(.localImage, since: imageStarted)
-            let visionStarted = ReceiptImportTiming.begin()
-            if prepared.pdfBytes != nil {
-                return try ReceiptPDF.read(prepared) { try job.run(prepared, adaptive: adaptive) }
-            }
-            let result = try job.run(prepared, adaptive: adaptive)
-            ReceiptImportTiming.end(.localVision, since: visionStarted)
-            try Task.checkCancellation()
-            return try adjustment.sourceEvidence(ReceiptParser.extraction(result))
-        }
+        let work = Self.localRead(image, adjustment: adjustment, adaptive: adaptive, job: job, priority: .userInitiated)
         worker = work
         task = Task { [weak self] in
             do {
-                let extraction = try await withTaskCancellationHandler { try await work.value } onCancel: { job.cancel(); work.cancel() }
+                let review = try await withTaskCancellationHandler { try await work.value } onCancel: { job.cancel(); work.cancel() }
                 guard let self, self.isCurrent(session), self.recognition === job else { return }
-                self.extraction = extraction
-                self.draft = ReceiptReviewDraft(parsed: try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput), useDefaultCurrency: true)
+                self.extraction = review.extraction
+                self.draft = review.draft
                 self.worker = nil; self.recognition = nil
-                if extraction.rawOCR.isEmpty { self.flow = .failed; self.errorMessage = ImportFailure.noText.message }
+                if review.extraction.rawOCR.isEmpty { self.flow = .failed; self.errorMessage = ImportFailure.noText.message }
                 else {
                     self.flow = .review; self.checkpointImport()
                     ReceiptImportTiming.end(.localReview, since: readStarted)

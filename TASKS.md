@@ -9,7 +9,7 @@ The wallet remains the home screen. Keep the paper projection, anchored open and
 - P32-01 · Separate search changes from wallet layout work. Group receipt actions, surface the next return in Wallets and expose encrypted Keep for later on Check photo.
 - P32-02 · Encrypted v4 backups carry return deadlines and handled dates for new receipts. Existing receipts keep local decisions. Restored notifications default to off.
 - P32-03 · One wallet action resumes a single item directly or opens To review for multiple items. Paused imports, waiting receipts and saved drafts keep independent storage and deletion rules.
-- P32-04 · Let an explicit quick capture save locally before recognition. Run on-device work when available and resume after interruptions. Keep AI upload consent per image. Require review before using uncertain amounts in splits or reimbursement.
+- P32-04 · Quick capture encrypts a single camera image before on-device reading, returns to the wallet and restarts queued work on unlock. Results stay in To review until explicitly saved. AI consent remains per image.
 - P32-05 · Focus review on missing and conflicting fields, with the original one tap away. Reuse existing automatic wallet rules and manual overrides. Measure corrections and time to save on fictional receipts.
 - P32-06 · Bring repeat purchases, shopping, splits and returns into context from search and receipt detail. Keep settings for preferences. Check one-handed reach, contrast and large text.
 - P32-07 · Verify the complete path on a populated wallet. Compare frame timing and memory with the baseline on the same phone, including fast scroll, cancelled swipes, keyboard transitions and return to the original paper.

@@ -375,14 +375,45 @@ actor ReceiptStore {
         return try cipher.open(payload, context: Self.pendingImportPhotoContext + id.uuidString)
     }
 
+    func saveQuickCapture(_ checkpoint: ReceiptImportCheckpoint, bytes: Data) throws {
+        guard checkpoint.quickRead == .queued, try !hasPendingImport() else { throw ReceiptStoreError.editConflict }
+        try checkpoint.validate()
+        _ = try ReceiptImage.decode(bytes)
+        try writePendingImport(checkpoint, original: bytes)
+    }
+
+    func quickReadState() throws -> ReceiptImportCheckpoint.QuickRead? {
+        try pendingImportCheckpoint()?.quickRead
+    }
+
+    // Compare and commit on the store actor. A late read cannot restore a discarded
+    // import or overwrite an adjustment, replacement or manual review.
+    func finishQuickRead(_ source: ReceiptImportCheckpoint, review: ReceiptImportCheckpoint.Review?,
+                         permit: ReceiptOperationPermit) throws {
+        guard source.quickRead == .queued, try pendingImportCheckpoint() == source else {
+            throw ReceiptStoreError.editConflict
+        }
+        var result = source
+        result.review = review
+        result.quickRead = review == nil ? .failed : .ready
+        try result.validate()
+        try writePendingImport(result, permit: permit)
+    }
+
     func pendingImportPhotoHash() throws -> Data? {
         guard let checkpoint = try pendingImportCheckpoint() else { return nil }
         return Data(SHA256.hash(data: try pendingImportPhoto(id: checkpoint.id)))
     }
 
-    func readPendingImport() throws -> (ReceiptImportCheckpoint, ReceiptImage) {
+    func readPendingImport(takingOver permit: ReceiptOperationPermit? = nil) throws -> (ReceiptImportCheckpoint, ReceiptImage) {
         guard let checkpoint = try pendingImportCheckpoint() else { throw ReceiptStoreError.corruptStore }
-        return (checkpoint, try ReceiptImage.decodeOriginal(pendingImportPhoto(id: checkpoint.id)))
+        let image = try ReceiptImage.decodeOriginal(pendingImportPhoto(id: checkpoint.id))
+        var current = checkpoint
+        if let permit, current.quickRead != nil {
+            current.quickRead = nil
+            try writePendingImport(current, permit: permit)
+        }
+        return (current, image)
     }
 
     func discardPendingImport(permit: ReceiptOperationPermit) throws {

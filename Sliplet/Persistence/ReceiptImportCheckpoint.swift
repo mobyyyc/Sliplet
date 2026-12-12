@@ -13,7 +13,9 @@ struct ReceiptImportCheckpoint: Codable, Equatable, Sendable {
     let step: Int
     let useAI: Bool
     let covers: [CGRect]
-    let review: Review?
+    var review: Review?
+    enum QuickRead: String, Codable, Sendable { case queued, ready, failed }
+    var quickRead: QuickRead? = nil
     var acceptedDuplicatePhoto: Bool? = nil
 
     func validate() throws {
@@ -25,6 +27,10 @@ struct ReceiptImportCheckpoint: Codable, Equatable, Sendable {
               (0...3).contains(adjustment.turns), isNormalized(adjustment.crop),
               adjustment.crop.width >= 0.02, adjustment.crop.height >= 0.02,
               covers.allSatisfy(isNormalized) else { throw ReceiptStoreError.corruptStore }
+        if let quickRead {
+            guard fromCamera, !useAI, step == 0, covers.isEmpty,
+                  (quickRead == .ready) == (review != nil) else { throw ReceiptStoreError.corruptStore }
+        }
         try review?.extraction.validate()
     }
 }

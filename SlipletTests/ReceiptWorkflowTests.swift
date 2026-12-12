@@ -236,6 +236,66 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.activate(protectedDataAvailable: false); XCTAssertEqual(model.availability, .closed)
         model.suspend()
     }
+    @MainActor func testQuickCaptureSurvivesImmediateLockAndRequiresReview() async throws {
+        let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let bytes = try SyntheticFixture.imageData()
+        let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
+        model.activate(protectedDataAvailable: true)
+        try await wait { model.availability == .ready }
+        model.quickCapture(bytes)
+        model.suspend()
+        model.activate(protectedDataAvailable: true)
+        try await wait { model.quickRead == .ready || model.quickRead == .failed }
+        XCTAssertEqual(model.quickRead, .ready)
+        XCTAssertEqual(model.flow, .wallet)
+        XCTAssertEqual(model.reviewInboxCount, 1)
+        XCTAssertTrue(model.receipts.isEmpty)
+        XCTAssertNil(model.image)
+        model.suspend()
+        model.activate(protectedDataAvailable: true)
+        try await wait { model.availability == .ready }
+        XCTAssertEqual(model.quickRead, .ready)
+        model.resumePendingImport()
+        try await wait { model.flow == .review }
+        XCTAssertEqual(model.image?.originalBytes, bytes)
+        XCTAssertFalse(model.extraction?.rawOCR.isEmpty ?? true)
+        XCTAssertFalse(model.aiUploadStarted)
+        XCTAssertTrue(model.receipts.isEmpty)
+        model.suspend()
+    }
+
+    func testQuickCaptureCannotOverwriteOrResurrectAnImport() async throws {
+        let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try ReceiptStore(directory: dir, keyProvider: Key())
+        let bytes = try SyntheticFixture.imageData()
+        let permit = ReceiptOperationPermit()
+        let source = ReceiptImportCheckpoint(id: UUID(), fromCamera: true, adjustment: .init(),
+            step: 0, useAI: false, covers: [], review: nil, quickRead: .queued)
+        try await store.saveQuickCapture(source, bytes: bytes)
+        do {
+            try await store.saveQuickCapture(source, bytes: bytes)
+            XCTFail("A second capture must not replace the first")
+        } catch ReceiptStoreError.editConflict {}
+        let (manual, _) = try await store.readPendingImport(takingOver: permit)
+        XCTAssertNil(manual.quickRead)
+        do {
+            try await store.finishQuickRead(source, review: nil, permit: permit)
+            XCTFail("Manual review took over")
+        } catch ReceiptStoreError.editConflict {}
+        try await store.discardPendingImport(permit: permit)
+        do {
+            try await store.finishQuickRead(source, review: nil, permit: permit)
+            XCTFail("Discard must win")
+        } catch ReceiptStoreError.editConflict {}
+        try await store.saveQuickCapture(source, bytes: bytes)
+        try await store.finishQuickRead(source, review: nil, permit: permit)
+        let (retry, photo) = try await store.readPendingImport()
+        XCTAssertEqual(retry.quickRead, .failed)
+        XCTAssertEqual(photo.originalBytes, bytes)
+        XCTAssertNil(retry.review)
+        try await store.close()
+    }
+
     @MainActor func testPendingImportReopensOriginalAndAppliedReviewInFreshWorkspace() async throws {
         let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
         let bytes = try SyntheticFixture.imageData()

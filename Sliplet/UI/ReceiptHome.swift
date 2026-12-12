@@ -32,6 +32,7 @@ struct ReceiptHome: View {
     @State private var photoPickerMode: ImportPickerMode?
     @State private var photoPickerResult: PhotoPickerResult?
     @State private var camera = false
+    @State private var quickCamera = false
     @State private var cameraSession: UUID?
     @State private var chooseExistingAfterCamera = false
     @State private var cameraDismissalStarted: ReceiptImportTiming.Start = nil
@@ -95,6 +96,10 @@ struct ReceiptHome: View {
 
     @ViewBuilder private func photoSources(replacing: Bool) -> some View {
         Button("Take a photo") { openCamera(replacing: replacing) }
+        if !replacing && workspace.flow == .wallet && !workspace.hasPendingImport {
+            Button("Quick capture · Read on device") { openCamera(replacing: false, quick: true) }
+                .accessibilityIdentifier("quickCapture")
+        }
         Button("Photo library") {
             photoPickerMode = replacing ? .replace : .check
             selectingReplacement = false
@@ -149,7 +154,8 @@ struct ReceiptHome: View {
         }
     }
 
-    private func openCamera(replacing: Bool) {
+    private func openCamera(replacing: Bool, quick: Bool = false) {
+        quickCamera = quick
         selectingReplacement = replacing
         cameraSession = workspace.sessionID
         camera = true
@@ -164,6 +170,10 @@ struct ReceiptHome: View {
             cameraDismissalStarted = ReceiptImportTiming.begin()
             let replacing = selectingReplacement
             selectingReplacement = false
+            if quickCamera {
+                workspace.quickCapture(bytes)
+                return
+            }
             // Prepare Check photo underneath the closing camera.
             workspace.startImport(chooseRecognition: true, fromCamera: true, replacingPendingImport: replacing) { bytes }
         case .existingImage: chooseExistingAfterCamera = true
@@ -973,7 +983,7 @@ struct ReceiptHome: View {
             }
         }
         if workspace.hasPendingImport {
-            return ReviewAction(title: "Continue import", id: "resumePendingImport", value: "") {
+            return ReviewAction(title: workspace.pendingImportTitle, id: "resumePendingImport", value: "") {
                 workspace.resumePendingImport()
             }
         }
@@ -1001,7 +1011,7 @@ struct ReceiptHome: View {
                     Button(action: action.perform) {
                         HStack(spacing: 8) {
                             if !typeSize.isAccessibilitySize {
-                                Image(systemName: count > 1 ? "tray" : "doc.viewfinder")
+                                Image(systemName: count > 1 ? "tray" : workspace.quickRead == .queued ? "text.viewfinder" : "doc.viewfinder")
                                     .accessibilityHidden(true)
                             }
                             Text(action.title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)

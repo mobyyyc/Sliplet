@@ -83,8 +83,8 @@ struct ReceiptSharedInboxView: View {
                                 .background(.quaternary, in: .rect(cornerRadius: 10))
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Continue import").font(.headline)
-                                Text(workspace.sharedReceiptIDs.isEmpty ? "Pick up where you left off." : "Finish this import to start a waiting receipt.")
+                                Text(workspace.pendingImportTitle).font(.headline)
+                                Text(workspace.quickRead == .queued ? "Saved on this iPhone. Tap to edit the photo instead." : workspace.sharedReceiptIDs.isEmpty ? "Pick up where you left off." : "Finish this import to start a waiting receipt.")
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)

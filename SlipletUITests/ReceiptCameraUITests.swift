@@ -4,13 +4,14 @@ import XCTest
 /// Hardware capture, permission prompt and focus/sharpness still require a physical iPhone.
 @MainActor final class ReceiptCameraUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
-    private func launch(_ fixture: String? = nil, extra: [String] = []) -> XCUIApplication {
+    private func launch(_ fixture: String? = nil, extra: [String] = [], quick: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "empty"] + extra
         if let fixture { app.launchArguments.append("--camera-fixture=" + fixture) }
         app.launch()
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 15))
-        app.buttons["import"].tap(); app.buttons["Take a photo"].tap()
+        app.buttons["import"].tap()
+        app.buttons[quick ? "quickCapture" : "Take a photo"].firstMatch.tap()
         XCTAssertTrue(app.buttons["cameraCancel"].waitForExistence(timeout: 10))
         return app
     }
@@ -18,6 +19,20 @@ import XCTest
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); attachment.name = name
         attachment.lifetime = .keepAlways; add(attachment)
     }
+    func testQuickCaptureReturnsToWalletAndOpensLocalReview() {
+        let app = launch("live", quick: true)
+        app.buttons["cameraShutter"].tap()
+        let pending = app.buttons["resumePendingImport"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Review receipt"), object: pending)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 25), .completed)
+        XCTAssertFalse(app.buttons["sendReceiptAI"].exists)
+        pending.tap()
+        XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 10))
+        app.buttons["original"].tap()
+        XCTAssertTrue(app.buttons["sourceDone"].waitForExistence(timeout: 10))
+    }
+
     func testRetakeUsePhotoOriginalAndSaveDraft() {
         let app = launch("live")
         XCTAssertTrue(app.staticTexts["Keep all four edges in view"].exists)
