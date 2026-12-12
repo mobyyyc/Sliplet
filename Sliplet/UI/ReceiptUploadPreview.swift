@@ -46,6 +46,7 @@ struct ReceiptUploadPreview: View {
         GeometryReader { window in
             let sideBySide = window.size.width >= 560 && window.size.width > window.size.height && !typeSize.isAccessibilitySize
             importPage(sideBySide: sideBySide)
+                .disabled(workspace.saving)
         }
         .onChange(of: step) { old, new in
             acknowledged = false; drawing = false; failure = nil
@@ -226,8 +227,16 @@ struct ReceiptUploadPreview: View {
             guidance(compact && !cropEditing ? "Keep the receipt sharp and upright." : tip,
                      icon: cropEditing ? "viewfinder" : "info.circle")
             if !cropEditing {
-                HStack {
-                    Spacer()
+                HStack(spacing: 12) {
+                    if workspace.canPauseImport {
+                        Button("Keep for later", action: workspace.pauseImport)
+                            .font(.footnote.weight(.medium))
+                            .frame(minHeight: 44)
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("keepPhotoForLater")
+                            .accessibilityHint("Saves this import on your iPhone and returns to Wallet")
+                    }
+                    Spacer(minLength: 0)
                     Button(workspace.aiConnection.canUseAI ? "AI settings" : workspace.aiConnection.settingsActionTitle) {
                         settings = true
                     }

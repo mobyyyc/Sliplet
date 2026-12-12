@@ -11,6 +11,29 @@ import XCTest
             app.swipeUp()
         }
     }
+    func testKeepPhotoForLaterResumesAtPhotoAfterRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p805-upload-fixture"]
+        app.launch()
+        XCTAssertTrue(app.buttons["uploadFixture"].waitForExistence(timeout: 20))
+        app.buttons["uploadFixture"].tap()
+        let keep = app.buttons["keepPhotoForLater"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 10))
+        XCTAssertTrue(keep.isHittable)
+        keep.tap()
+        let resume = app.buttons["resumePendingImport"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 12))
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--p805-upload-fixture"]
+        app.launch()
+        XCTAssertTrue(resume.waitForExistence(timeout: 15))
+        resume.tap()
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["previewAI"].exists)
+        XCTAssertFalse(app.buttons["sendReceiptAI"].exists)
+    }
+
     func testInterruptedImportCanResumeAfterAppSwitchAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()

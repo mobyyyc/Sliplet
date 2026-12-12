@@ -391,33 +391,9 @@ final class ReceiptWorkspace {
             && searchIndex.hasMatchIgnoringPurchaseFilters(query: searchQuery, collection: collection, includeArchived: includeArchived)
         let today = ReceiptBrowsingPeriod.today()
         browsing = ReceiptBrowsingSnapshot(results: results, monthTitles: browseMonthTitles, today: today)
-        // Search results stay independent of the wallet or list beneath them.
-        if searchQuery.isEmpty || !queryChanged {
-            let showArchivedInWallet = includeArchived || walletScope == .favorites
-            let homeResults = searchQuery.isEmpty && showArchivedInWallet == includeArchived ? results
-                : searchIndex.results(query: "", collection: collection, includeArchived: showArchivedInWallet,
-                                      merchant: merchantFilter, month: monthFilter, accepting: acceptsPurchase)
-            let membership = activeWallet.map { members(of: $0) } ?? []
-            let newestFirst = homeResults.map(\.record).filter { record in
-                switch walletScope {
-                case .all: true
-                case .favorites: record.isStarred
-                case .collection: membership.contains(record.id)
-                }
-            }
-            let recent = ReceiptBrowsingPeriod.Recent(newestFirst: newestFirst, today: today)
-            // Keep the recent period at the pocket, including when newer-looking dates are in the future.
-            let chronological = newestFirst.reversed()
-            let papers = chronological.filter { !recent.contains($0) } + chronological.filter { recent.contains($0) }
-            if walletReceipts != papers || walletGroupingDay != today {
-                walletReceipts = papers; walletGroupingDay = today
-                walletLayout = ReceiptWalletLayout(records: papers, recent: recent)
-            }
-            if resetAnchor && !queryChanged {
-                if let target = walletAnchorID.flatMap({ walletLayout.indexByID[$0] == nil ? nil : $0 }) ?? walletReceipts.last?.id {
-                    walletFocus = ReceiptWalletFocus(receiptID: target, y: walletAnchorY)
-                } else { walletFocus = nil; walletScrollOffset = nil; walletAnchorID = nil; walletAnchorY = nil }
-            }
+        // Typing, clearing and dismissing search never change the papers underneath.
+        if !queryChanged || walletGroupingDay != today {
+            refreshWalletPapers(today: today, resetAnchor: resetAnchor && !queryChanged)
         }
         browseAnchor = resetAnchor ? nil : browsing.restored(browseAnchor, from: previous)
         if searching, let selected, let match = searchMatch {
@@ -427,6 +403,48 @@ final class ReceiptWorkspace {
         searchReturnID = browseAnchor?.rowID
         browseVersion += 1
     }
+
+    private func refreshWalletPapers(today: ReceiptDate = ReceiptBrowsingPeriod.today(), resetAnchor: Bool = false) {
+        let includeArchivedPapers = includeArchived || walletScope == .favorites
+        let candidates: [ReceiptRecord]
+        if searchQuery.isEmpty && includeArchivedPapers == includeArchived {
+            // An empty search has one row per receipt, already filtered and sorted.
+            candidates = browsing.rows.map(\.record)
+        } else {
+            candidates = searchIndex.results(query: "", collection: collection, includeArchived: includeArchivedPapers,
+                                             merchant: merchantFilter, month: monthFilter,
+                                             accepting: browsingFilter.predicate()).map(\.record)
+        }
+        let newestFirst: [ReceiptRecord]
+        switch walletScope {
+        case .all:
+            newestFirst = candidates
+        case .favorites:
+            newestFirst = candidates.filter(\.isStarred)
+        case .collection:
+            let membership = activeWallet.map { members(of: $0) } ?? []
+            newestFirst = candidates.filter { membership.contains($0.id) }
+        }
+        let recent = ReceiptBrowsingPeriod.Recent(newestFirst: newestFirst, today: today)
+        // Keep the recent period at the pocket even when some purchases are future-dated.
+        let chronological = newestFirst.reversed()
+        let papers = chronological.filter { !recent.contains($0) } + chronological.filter { recent.contains($0) }
+        if walletReceipts != papers || walletGroupingDay != today {
+            walletReceipts = papers
+            walletGroupingDay = today
+            walletLayout = ReceiptWalletLayout(records: papers, recent: recent)
+        }
+        guard resetAnchor else { return }
+        if let target = walletAnchorID.flatMap({ walletLayout.indexByID[$0] == nil ? nil : $0 }) ?? papers.last?.id {
+            walletFocus = ReceiptWalletFocus(receiptID: target, y: walletAnchorY)
+        } else {
+            walletFocus = nil
+            walletScrollOffset = nil
+            walletAnchorID = nil
+            walletAnchorY = nil
+        }
+    }
+
     func applyBrowseFilters(merchant: ReceiptHistoryChoice, month: ReceiptHistoryChoice, archived: Bool, scope: String? = nil, extra: ReceiptBrowsingFilter? = nil) {
         updatingBrowseFilters = true
         merchantFilter = merchant; monthFilter = month; includeArchived = archived
@@ -474,7 +492,7 @@ final class ReceiptWorkspace {
         guard active, !privacyCovered, scope != walletScope, walletSummaries.contains(where: { $0.scope == scope }) else { return }
         walletScope = scope
         walletAnchorID = nil; walletAnchorY = nil; walletFocus = nil; walletJumpID = nil
-        refreshBrowsing()
+        refreshWalletPapers()
         walletScrollOffset = walletPositions[scope]
     }
 
@@ -493,7 +511,7 @@ final class ReceiptWorkspace {
             walletPositions.removeValue(forKey: .collection(id))
             selectWallet(.all)
         } else if activeWallet.map({ members(of: $0) }) != previousMembership {
-            refreshBrowsing(resetAnchor: true)
+            refreshWalletPapers(resetAnchor: true)
         }
     }
 

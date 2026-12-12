@@ -2,6 +2,43 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 32 · From capture to retrieval
+
+The wallet remains the home screen. Keep the paper projection, anchored open and return, native receipt swipes, pocket paging, section haptics and Reduce Motion path as interaction requirements.
+
+- P32-01 · Separate search changes from wallet layout work. Group receipt actions, surface the next return in Wallets and expose encrypted Keep for later on Check photo.
+- P32-02 · Close the backup gap for return deadlines and handled dates. Verify old backups, merge conflicts and notification opt-in on a new device.
+- P32-03 · Unify waiting photos, the paused import and saved drafts behind a single resume entry. Keep their storage identities and separate deletion rules. Test interruption, duplicate photos, lock and restart.
+- P32-04 · Let an explicit quick capture save locally before recognition. Run on-device work when available and resume after interruptions. Keep AI upload consent per image. Require review before using uncertain amounts in splits or reimbursement.
+- P32-05 · Focus review on missing and conflicting fields, with the original one tap away. Reuse existing automatic wallet rules and manual overrides. Measure corrections and time to save on fictional receipts.
+- P32-06 · Bring repeat purchases, shopping, splits and returns into context from search and receipt detail. Keep settings for preferences. Check one-handed reach, contrast and large text.
+- P32-07 · Verify the complete path on a populated wallet. Compare frame timing and memory with the baseline on the same phone, including fast scroll, cancelled swipes, keyboard transitions and return to the original paper.
+
+### Screen and interaction design
+
+| Surface | Main action | How it should feel |
+| --- | --- | --- |
+| Wallet | Capture or pull out a receipt | Keep the pocket, paper depth and exposed item text. Show a single resume control only when work is waiting. Remember each wallet’s position. |
+| Wallets | Switch collections | Keep material previews and counts together. Give the nearest deadline a date and merchant. Show completed returns on demand. |
+| Capture | Keep the photo or read now | Give the photo most of the space. Keep editing tools within reach. Offer privacy controls only on the AI route. |
+| Review | Resolve a specific issue | Use the same paper as the reader. Jump from each issue to its line, show the source on demand and keep edits reversible. |
+| Search | Find the purchase | Search across wallets, show the merchant and amount first, then the matched line. Restore the query and scroll position on return. |
+| Receipt | Read and act | Keep prices aligned and secondary information quiet. Put organize, returns, storage and destructive actions in separate groups. Reserve space for floating controls. |
+| History and shopping | Recall or buy again | Show the last comparable unit price with its date and source. Preserve the path back to the exact purchase. |
+| Split and reimbursement | Settle or share | Keep person-first assignment, highlight remaining items, lead completed splits with amounts and preview exports before sharing. |
+| Settings and recovery | Control defaults and data | Keep appearance and haptics easy to reach. Put provider setup, encryption and recovery details behind their own entries. |
+
+### Engineering boundaries
+
+- Keep scroll geometry, paper transforms and haptic thresholds local to the wallet. Search owns its results and return anchor. Only purchase, filter, calendar or wallet changes should rebuild the stack.
+- Move import scheduling and checkpoint recovery behind a dedicated coordinator as the queue evolves. Keep the encrypted store authoritative and make retries idempotent. Locking must cover previews and invalidate late callbacks.
+- Keep a single receipt identity across wallets, linked refunds, notes, shopping and split views. Derive summaries from saved records. Share formatting and row components across review, detail and export without applying screen-only effects to exports.
+- Use native navigation and swipe actions. A short swipe reveals an action, a full swipe archives or requests deletion, and a cancelled gesture keeps the original position. Keep the simpler Reduce Motion transition and accessibility actions.
+
+## Recent shipped work · Phases 29–31
+
+PDF import and sharing, notes, tags, reimbursement export, custom wallets with rules and encrypted backup, an offline sample, return deadlines, linked refunds and manual return handling are in main. Return reminder metadata is stored separately from receipt backups.
+
 ## Phase 28 · Shopping List
 
 P28-01 · An isolated native prototype verified the wallet entry, adding from purchased items, and check-off at the largest Dynamic Type size.

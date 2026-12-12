@@ -767,6 +767,7 @@ struct ReceiptHome: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if let record = workspace.selected {
+                        Button(record.isStarred ? "Unstar receipt" : "Star receipt", systemImage: record.isStarred ? "star.fill" : "star") { workspace.organize(record, action: .star) }
                         Button("Add to Wallet", systemImage: "wallet.bifold") {
                             walletPresentation = .assign([record.id])
                         }
@@ -779,6 +780,7 @@ struct ReceiptHome: View {
                         Button("Tags", systemImage: "tag") { showingReceiptTags = true }
                             .disabled(workspace.saving)
                             .accessibilityIdentifier("openReceiptTags")
+                        Divider()
                         if let reminders = workspace.returnReminders {
                             let reminder = reminders[record.id]
                             Button(reminder?.isHandled == true ? "Return details" :
@@ -796,10 +798,11 @@ struct ReceiptHome: View {
                             .disabled(workspace.saving)
                             .accessibilityIdentifier("openRefunds")
                         }
-                        Button(record.isStarred ? "Unstar receipt" : "Star receipt", systemImage: record.isStarred ? "star.fill" : "star") { workspace.organize(record, action: .star) }
+                        Divider()
                         Button(record.isArchived ? "Unarchive receipt" : "Archive receipt", systemImage: "archivebox") { workspace.organize(record, action: .archive) }
+                        Button("Storage details", systemImage: "info.circle") { walletInformation = true }
                     }
-                    Button("Storage details", systemImage: "info.circle") { walletInformation = true }
+                    Divider()
                     Button("Delete receipt", systemImage: "trash", role: .destructive) { deleteTarget = workspace.selected; delete = true }
                         .accessibilityIdentifier("delete")
                 } label: { Image(systemName: "ellipsis") }

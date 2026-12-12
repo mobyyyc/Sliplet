@@ -57,6 +57,27 @@ import XCTest
         XCTAssertEqual(model.walletFocus?.receiptID, second.id)
         XCTAssertEqual(model.walletLayout.receiptIDs, [second.id])
     }
+    func testSwitchingWalletsKeepsGlobalSearchAndClearingSearchKeepsPaperLayout() {
+        let model = ReceiptWorkspace()
+        model.active = true
+        let record = revised(SearchFixture.record(), date: nil)
+        model.receipts = [record]
+        model.searchQuery = "milk"
+        let version = model.browseVersion
+        model.selectWallet(.favorites)
+        XCTAssertTrue(model.walletReceipts.isEmpty)
+        XCTAssertEqual(model.browsing.receiptCount, 1)
+        model.selectWallet(.all)
+        XCTAssertEqual(model.browseVersion, version)
+        XCTAssertEqual(model.walletReceipts.map(\.id), [record.id])
+        let layout = model.walletLayout.revision
+        model.searchQuery = "no matching purchase"
+        XCTAssertTrue(model.browsing.rows.isEmpty)
+        model.endSearch()
+        XCTAssertEqual(model.walletLayout.revision, layout)
+        XCTAssertEqual(model.browsing.receiptCount, 1)
+    }
+
     func testLeavingSearchClearsTheQueryAndPreservesArchiveScope() throws {
         let model = ReceiptWorkspace(); let record = SearchFixture.record()
         model.receipts = [revised(record, date: record.current.fields.purchaseDate, archived: true)]

@@ -24,7 +24,18 @@ struct ReceiptWalletOverview: View {
                         ReceiptReturnDeadlinesView(workspace: workspace)
                     } label: {
                         HStack(spacing: 12) {
-                            Label("Return deadlines", systemImage: "calendar.badge.clock")
+                            Label {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Return deadlines")
+                                    if let nextDeadline {
+                                        Text(nextDeadline)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: {
+                                Image(systemName: "calendar.badge.clock")
+                            }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right")
                                 .font(.footnote.weight(.semibold))
@@ -70,6 +81,16 @@ struct ReceiptWalletOverview: View {
                 Button("OK", role: .cancel) {}
             } message: { Text(error ?? "") }
         }
+    }
+
+    private var nextDeadline: String? {
+        guard let reminders = workspace.returnReminders else { return nil }
+        let today = ReceiptBrowsingPeriod.today()
+        let deadlines = ReceiptReturnDeadlines(receipts: workspace.orderedReceipts, reminders: reminders, today: today)
+        guard let next = deadlines.upcoming.first else { return nil }
+        let due = next.returnBy == today ? "Today" : PurchasePresentation.date(next.returnBy)
+        guard let merchant = next.receipt.current.fields.merchant, !merchant.isEmpty else { return due }
+        return "\(due) · \(merchant)"
     }
 
     private func tile(_ wallet: ReceiptWalletSummary) -> some View {
