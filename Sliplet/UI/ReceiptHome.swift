@@ -1046,13 +1046,19 @@ struct ReceiptHome: View {
         case .wallet:
             walletImportActions
         case .detail:
-            ReceiptPairedActions {
-                Button("Split", systemImage: "person.2") { workspace.splitVisible = true }
-                    .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("splitOpen")
-                    .disabled(workspace.saving || workspace.selected == nil || workspace.image == nil)
-            } primary: {
-                editAction
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { detailTools; editAction }
+                    .fixedSize(horizontal: true, vertical: false)
+                ReceiptPairedActions {
+                    detailTools.labelStyle(.iconOnly)
+                        .font(.system(size: 20, weight: .medium))
+                        .buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 48))
+                } primary: {
+                    editAction
+                }
             }
+            .buttonStyle(ReceiptSecondaryStyle())
+            .frame(maxWidth: .infinity)
         case .review:
             if editing != nil {
                 HStack {
@@ -1073,6 +1079,23 @@ struct ReceiptHome: View {
         case .loading, .preparingUpload, .reading, .failed: EmptyView()
         }
     }
+    private var detailTools: some View {
+        HStack(spacing: 12) {
+            Button("Split", systemImage: "person.2") { workspace.splitVisible = true }
+                .disabled(workspace.image == nil)
+                .accessibilityIdentifier("splitOpen")
+                .accessibilityShowsLargeContentViewer { Label("Split", systemImage: "person.2") }
+            if let record = workspace.selected, let reminders = workspace.returnReminders,
+               reminders[record.id] == nil, ReceiptRefundLink.isPurchase(record) {
+                Button("Return", systemImage: "calendar.badge.plus") { showingReturnReminder = true }
+                    .accessibilityLabel("Set return reminder")
+                    .accessibilityIdentifier("detailSetReturn")
+                    .accessibilityShowsLargeContentViewer { Label("Set return reminder", systemImage: "calendar.badge.plus") }
+            }
+        }
+        .disabled(workspace.saving || workspace.selected == nil)
+    }
+
     private var editAction: some View {
         let continuation = workspace.savedEditIsStale ? "Review unsaved changes"
             : workspace.hasSavedEdit ? "Continue editing"
@@ -1113,6 +1136,7 @@ struct ReceiptHome: View {
                                 .disabled(selectedSearchReceipts != nil)
                         }
                         ReceiptSearchResultsView(workspace: workspace, selectedReceipts: $selectedSearchReceipts,
+                                                 showReturn: { showingReturnReminder = true },
                                                  requestDelete: requestBrowseDeletion) {
                             searchFocused = false
                         }

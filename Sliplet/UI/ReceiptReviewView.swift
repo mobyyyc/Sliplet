@@ -563,6 +563,7 @@ struct ReceiptPaper: View {
     var reviewAttention: Set<ReceiptReviewSection> = []
     var reviewField: ((ReceiptReviewSection) -> Void)?
     var openMatchedPurchaseHistory: (() -> Void)?
+    var addMatchedPurchase: (() -> Void)?
     var matchedItemVisibility: ((Bool) -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let rowSpacing: CGFloat = 14
@@ -617,16 +618,29 @@ struct ReceiptPaper: View {
                     if item.id == highlightedLineID, let openMatchedPurchaseHistory {
                         VStack(alignment: .leading, spacing: 2) {
                             itemGroup(item, discounts: linked[item.id, default: []])
-                            Button(action: openMatchedPurchaseHistory) {
-                                Label("Purchase history", systemImage: "clock.arrow.circlepath")
-                                    .font(.footnote.weight(.semibold))
-                                    .fontDesign(.default)
-                                    .foregroundStyle(.primary.opacity(0.82))
-                                    .frame(minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
+                            let layout = typeSize.isAccessibilitySize
+                                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                                : AnyLayout(HStackLayout(spacing: 16))
+                            layout {
+                                Button(action: openMatchedPurchaseHistory) {
+                                    Label("History", systemImage: "clock.arrow.circlepath")
+                                        .frame(minHeight: 44).contentShape(Rectangle())
+                                }
+                                    .accessibilityLabel("Purchase history")
+                                    .accessibilityIdentifier("searchPurchaseHistory")
+                                if let addMatchedPurchase {
+                                    Button(action: addMatchedPurchase) {
+                                        Label("Add to list", systemImage: "plus.circle")
+                                            .frame(minHeight: 44).contentShape(Rectangle())
+                                    }
+                                        .accessibilityLabel("Add to Shopping List")
+                                        .accessibilityIdentifier("searchBuyAgain")
+                                }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityIdentifier("searchPurchaseHistory")
+                            .font(.footnote.weight(.semibold))
+                            .fontDesign(.default)
+                            .foregroundStyle(.primary)
                         }
                         .onGeometryChange(for: Bool?.self) { geometry in
                             guard let viewport = geometry.bounds(of: .scrollView), viewport.height > 0 else { return nil }

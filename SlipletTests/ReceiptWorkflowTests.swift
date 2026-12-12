@@ -884,13 +884,17 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
         model.activate(protectedDataAvailable: true); try await wait { model.availability == .ready }
         let record = try XCTUnwrap(model.receipts.first)
-        model.open(record)
+        var openedActions = 0
+        model.open(record) { openedActions += 1 }
         XCTAssertEqual(model.flow, .detail); XCTAssertEqual(model.selected?.id, record.id)
         XCTAssertNil(model.image)
         model.edit(); XCTAssertEqual(model.flow, .detail, "Editing must wait for immutable evidence")
         model.backToWallet(); try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(model.flow, .wallet); XCTAssertNil(model.selected); XCTAssertNil(model.image)
-        model.open(record); try await wait { model.image != nil }
+        XCTAssertEqual(openedActions, 0)
+        model.open(record) { openedActions += 1 }
+        try await wait { model.image != nil }
+        XCTAssertEqual(openedActions, 1)
         model.edit(); XCTAssertEqual(model.flow, .review)
         model.suspend(); XCTAssertNil(model.selected); XCTAssertNil(model.image)
     }

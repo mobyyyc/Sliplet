@@ -369,6 +369,21 @@ import Vision
         XCTAssertTrue(original.isHittable)
         let history = app.buttons["searchPurchaseHistory"]
         reveal(history, app: app); XCTAssertGreaterThanOrEqual(history.frame.height, 44)
+        let shopping = app.buttons["searchBuyAgain"]
+        reveal(shopping, app: app)
+        XCTAssertGreaterThanOrEqual(shopping.frame.height, 44)
+        XCTAssertTrue(shopping.isHittable)
+        XCTAssertFalse(history.frame.intersects(shopping.frame))
+        for id in ["splitOpen", "detailSetReturn", "edit"] {
+            let control = app.buttons[id]
+            XCTAssertTrue(control.isHittable, id)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44, id)
+            if id != "edit" {
+                XCTAssertEqual(control.frame.width, control.frame.height, accuracy: 1, id)
+                XCTAssertLessThanOrEqual(control.frame.height, 56, id)
+            }
+            XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.maxX, id)
+        }
         capture(app, "large-dark-inline-purchase-history")
         let status = app.images["receiptReviewedMark"]
         reveal(status, app: app)

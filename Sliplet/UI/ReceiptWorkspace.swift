@@ -1274,8 +1274,8 @@ final class ReceiptWorkspace {
         sourceLineIDs = ids; sourceVisible = true
         if flow == .review { draft.sourceOpened = true }
     }
-    func open(_ record: ReceiptRecord, match: ReceiptSearchIndex.Match? = nil) {
-        open(record, match: match, resumeReview: false)
+    func open(_ record: ReceiptRecord, match: ReceiptSearchIndex.Match? = nil, onReady: (() -> Void)? = nil) {
+        open(record, match: match, resumeReview: false, onReady: onReady)
     }
 
     func resumeSavedDraft(_ id: UUID) {
@@ -1284,7 +1284,7 @@ final class ReceiptWorkspace {
         open(record, match: nil, resumeReview: true)
     }
 
-    private func open(_ record: ReceiptRecord, match: ReceiptSearchIndex.Match?, resumeReview: Bool) {
+    private func open(_ record: ReceiptRecord, match: ReceiptSearchIndex.Match?, resumeReview: Bool, onReady: (() -> Void)? = nil) {
         guard let store, active, !saving else { return }
         newlyImportedReceiptID = nil
         task?.cancel(); let session = sessionID
@@ -1333,6 +1333,8 @@ final class ReceiptWorkspace {
                         return
                     }
                     self.edit()
+                } else if !self.privacyCovered && !self.saving {
+                    onReady?()
                 }
             } catch {
                 guard let self, self.isCurrent(session), self.flow == loadingFlow, self.selected?.id == record.id else { return }

@@ -46,6 +46,51 @@ import XCTest
         add(shot)
     }
 
+    func testSearchPurchaseShortcutsPreserveMatchAndQuery() {
+        let app = launchSearch()
+        let row = result("Oct 6, 2026", in: app)
+        let key = sourceKey(for: row)
+        row.press(forDuration: 0.7)
+        app.buttons["Purchase history"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Purchase history"].waitForExistence(timeout: 10))
+        app.buttons["closePurchaseHistory"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.searchFields.firstMatch.value as? String, "test item")
+        row.tap()
+        let add = app.buttons["searchBuyAgain"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(add.isHittable)
+        XCTAssertGreaterThanOrEqual(add.frame.height, 44)
+        add.tap()
+        XCTAssertTrue(app.buttons["shoppingPurchaseReference-" + key].waitForExistence(timeout: 10))
+        app.buttons["closeShoppingList"].tap()
+        XCTAssertTrue(app.buttons["searchPurchaseHistory"].waitForExistence(timeout: 10))
+    }
+
+    func testSearchSplitAndReturnOpenTheSelectedReceipt() {
+        let app = launchSearch()
+        let row = result("Oct 6, 2026", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.press(forDuration: 0.7)
+        app.buttons["Split receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["splitDone"].waitForExistence(timeout: 10))
+        app.buttons["splitDone"].tap()
+        let reminder = app.buttons["detailSetReturn"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 10))
+        XCTAssertTrue(reminder.isHittable)
+        XCTAssertGreaterThanOrEqual(reminder.frame.height, 44)
+        reminder.tap()
+        XCTAssertTrue(app.switches["returnNotifyToggle"].waitForExistence(timeout: 10))
+        app.buttons["Cancel"].tap()
+        app.buttons["back"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.press(forDuration: 0.7)
+        app.buttons["Set return reminder"].firstMatch.tap()
+        XCTAssertTrue(app.switches["returnNotifyToggle"].waitForExistence(timeout: 10))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["searchPurchaseHistory"].waitForExistence(timeout: 10))
+    }
+
     func testWeightedSearchMatchLinksBackAndFindsExistingCheckedItem() {
         let app = launchSearch()
         let date = "Oct 6, 2026"

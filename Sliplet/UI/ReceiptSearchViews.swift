@@ -20,6 +20,34 @@ struct SearchScreenAppearance: UIViewControllerRepresentable {
     }
 }
 
+private enum PurchaseAction: Identifiable, Hashable {
+    case history(PurchaseEndpoint), shopping(PurchaseEndpoint)
+    var id: Self { self }
+}
+
+private extension View {
+    func purchaseSheet(_ action: Binding<PurchaseAction?>, workspace: ReceiptWorkspace) -> some View {
+        sheet(item: action) { selection in
+            if workspace.active && !workspace.privacyCovered {
+                switch selection {
+                case .history(let purchase):
+                    NavigationStack {
+                        PurchaseHistoryView(workspace: workspace, endpoint: purchase)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("Done") { action.wrappedValue = nil }
+                                        .accessibilityIdentifier("closePurchaseHistory")
+                                }
+                            }
+                    }
+                case .shopping(let purchase):
+                    ShoppingListView(workspace: workspace, adding: purchase)
+                }
+            } else { ReceiptLockScreen() }
+        }
+    }
+}
+
 /// History opens a reading surface directly; only the home wallet lifts a paper from its stack.
 struct ReceiptSearchDetailView: View {
     @Bindable var workspace: ReceiptWorkspace
@@ -28,7 +56,7 @@ struct ReceiptSearchDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var revealed = false
     @State private var placedMatch: PurchaseEndpoint?
-    @State private var purchaseHistory: PurchaseEndpoint?
+    @State private var purchaseAction: PurchaseAction?
     private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemReduceMotion) }
 
     var body: some View {
@@ -45,19 +73,7 @@ struct ReceiptSearchDetailView: View {
         .onAppear {
             withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.22)) { revealed = true }
         }
-        .sheet(isPresented: Binding(get: { purchaseHistory != nil }, set: { if !$0 { purchaseHistory = nil } })) {
-            if let purchaseHistory {
-                NavigationStack {
-                    PurchaseHistoryView(workspace: workspace, endpoint: purchaseHistory)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { self.purchaseHistory = nil }
-                                    .accessibilityIdentifier("closePurchaseHistory")
-                            }
-                        }
-                }
-            }
-        }
+        .purchaseSheet($purchaseAction, workspace: workspace)
     }
 
     private func receipt(_ record: ReceiptRecord, proxy: ScrollViewProxy) -> some View {
@@ -82,7 +98,8 @@ struct ReceiptSearchDetailView: View {
                 ReceiptPaper(fields: record.current.fields, input: workspace.readerInput,
                              reviewed: ReceiptCompletion.isComplete(record), taxedMarkers: record.original.paperTaxedMarkers,
                              highlightedLineID: endpoint?.lineID, editLine: { workspace.openDetailLine($0) },
-                             openMatchedPurchaseHistory: endpoint.map { purchase in { purchaseHistory = purchase } },
+                             openMatchedPurchaseHistory: endpoint.map { purchase in { purchaseAction = .history(purchase) } },
+                             addMatchedPurchase: endpoint.map { purchase in { purchaseAction = .shopping(purchase) } },
                              matchedItemVisibility: endpoint.map { purchase in
                                  { visible in positionMatch(purchase, alreadyVisible: visible, proxy: proxy) }
                              })
@@ -128,17 +145,19 @@ struct ReceiptSearchDetailView: View {
 struct ReceiptSearchResultsView: View {
     @Bindable var workspace: ReceiptWorkspace
     @Binding var selectedReceipts: Set<UUID>?
+    var showReturn: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
     var dismissKeyboard: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pendingRestore: ReceiptBrowsingAnchor?
     @State private var userScrolled = false
     @State private var scrollAccess = ReceiptListScrollAccess()
-    @State private var shoppingPurchase: PurchaseEndpoint?
+    @State private var purchaseAction: PurchaseAction?
     init(workspace: ReceiptWorkspace, selectedReceipts: Binding<Set<UUID>?>,
-         requestDelete: @escaping (ReceiptRecord) -> Void, dismissKeyboard: @escaping () -> Void) {
+         showReturn: @escaping () -> Void, requestDelete: @escaping (ReceiptRecord) -> Void, dismissKeyboard: @escaping () -> Void) {
         self.workspace = workspace
         _selectedReceipts = selectedReceipts
+        self.showReturn = showReturn
         self.requestDelete = requestDelete
         self.dismissKeyboard = dismissKeyboard
         _pendingRestore = State(initialValue: workspace.browseAnchor)
@@ -206,14 +225,7 @@ struct ReceiptSearchResultsView: View {
                 }
             }
         }
-        .sheet(item: $shoppingPurchase) { purchase in
-            if workspace.active && !workspace.privacyCovered {
-                ShoppingListView(workspace: workspace, adding: purchase)
-                    .dynamicTypeSize(typeSize)
-            } else {
-                ReceiptLockScreen()
-            }
-        }
+        .purchaseSheet($purchaseAction, workspace: workspace)
     }
 
     @ViewBuilder private var emptyState: some View {
@@ -327,13 +339,41 @@ struct ReceiptSearchResultsView: View {
         .buttonStyle(.plain).accessibilityIdentifier(row.identifier).id(row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
-            if !selecting, let match = row.match, !match.originalOnly, let id = match.itemID {
-                Button("Add to Shopping List", systemImage: "checklist") {
+            if !selecting {
+                if let match = row.match, !match.originalOnly, let id = match.itemID,
+                   row.record.current.fields.items.contains(where: { $0.id == id }) {
+                    let purchase = PurchaseEndpoint(receiptID: row.record.id, lineID: id)
+                    Button("Purchase history", systemImage: "clock.arrow.circlepath") {
+                        remember(row)
+                        dismissKeyboard()
+                        purchaseAction = .history(purchase)
+                    }
+                    .accessibilityIdentifier("searchOpenHistory")
+                    Button("Add to Shopping List", systemImage: "checklist") {
+                        remember(row)
+                        dismissKeyboard()
+                        purchaseAction = .shopping(purchase)
+                    }
+                    .accessibilityIdentifier("searchAddPurchaseToShoppingList")
+                    Divider()
+                }
+                Button("Split receipt", systemImage: "person.2") {
                     remember(row)
                     dismissKeyboard()
-                    shoppingPurchase = PurchaseEndpoint(receiptID: row.record.id, lineID: id)
+                    workspace.open(row.record, match: row.match) { workspace.splitVisible = true }
                 }
-                .accessibilityIdentifier("searchAddPurchaseToShoppingList")
+                .accessibilityIdentifier("searchSplitReceipt")
+                if let reminders = workspace.returnReminders,
+                   reminders[row.record.id] != nil || ReceiptRefundLink.isPurchase(row.record) {
+                    let reminder = reminders[row.record.id]
+                    Button(reminder?.isHandled == true ? "Return details" :
+                           reminder == nil ? "Set return reminder" : "Edit return reminder", systemImage: "bell") {
+                        remember(row)
+                        dismissKeyboard()
+                        workspace.open(row.record, match: row.match, onReady: showReturn)
+                    }
+                    .accessibilityIdentifier("searchReturnReminder")
+                }
             }
         }
         .background { scrollProbe }

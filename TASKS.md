@@ -11,7 +11,7 @@ The wallet remains the home screen. Keep the paper projection, anchored open and
 - P32-03 · One wallet action resumes a single item directly or opens To review for multiple items. Paused imports, waiting receipts and saved drafts keep independent storage and deletion rules.
 - P32-04 · Quick capture encrypts a single camera image before on-device reading, returns to the wallet and restarts queued work on unlock. Results stay in To review until explicitly saved. AI consent remains per image.
 - P32-05 · Paper review groups required fixes by field or item, separates optional checks and keeps the original one tap away. Existing wallet rules and manual overrides still apply. In one scripted Simulator run from paper review to saved detail, a clean fictional receipt took 1.56 s with zero corrections and a 36-item receipt took 9.10 s with one missing amount corrected. Includes UI automation delays, excludes recognition and does not measure human review speed.
-- P32-06 · Bring repeat purchases, shopping, splits and returns into context from search and receipt detail. Keep settings for preferences. Check one-handed reach, contrast and large text.
+- P32-06 · Search result menus open history, shopping, splits and return reminders. Matched items offer history and shopping inline. Detail tools collapse to circles when space is limited. Simulator coverage includes large text, contrast, query restoration and cancellation. Physical reach remains a device check.
 - P32-07 · Verify the complete path on a populated wallet. Compare frame timing and memory with the baseline on the same phone, including fast scroll, cancelled swipes, keyboard transitions and return to the original paper.
 
 ### Screen and interaction design
