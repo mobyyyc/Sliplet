@@ -163,6 +163,8 @@ struct ReceiptShareView: View {
                     VStack(spacing: 12) {
                         ZoomReceiptImage(bytes: export.bytes, boxes: [], reduceMotion: true,
                                          zoomTarget: zoomTarget, rasterID: "receiptShareImage", sharePreviewMode: mode)
+                            .clipShape(.rect(cornerRadius: 16))
+                            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
                         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
                             : AnyLayout(HStackLayout(spacing: 12))
                         layout {

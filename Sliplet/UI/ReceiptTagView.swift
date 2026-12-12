@@ -7,21 +7,23 @@ struct ReceiptTagSummary: View {
     var body: some View {
         Button(action: edit) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "tag").foregroundStyle(.secondary)
-                Text(tags.joined(separator: " · "))
-                    .font(.subheadline.weight(.medium))
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SlipGlyph(symbol: "tag")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Tags").font(.subheadline.weight(.semibold))
+                    Text(tags.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "pencil")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             .padding(14)
             .frame(minHeight: 44)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+            .modifier(SlipPanel(radius: 18))
             .contentShape(.rect(cornerRadius: 16))
         }
-        .buttonStyle(ReceiptRowPressStyle())
+        .buttonStyle(SlipPress())
         .accessibilityLabel("Receipt tags")
         .accessibilityValue(tags.joined(separator: ", "))
         .accessibilityHint("Opens the tag editor")
@@ -105,7 +107,8 @@ struct ReceiptTagEditor: View {
                                 HStack {
                                     Text(tag)
                                     Spacer(minLength: 12)
-                                    if isSelected { Image(systemName: "checkmark").accessibilityHidden(true) }
+                                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(isSelected ? .primary : .tertiary).accessibilityHidden(true)
                                 }
                                 .contentShape(Rectangle())
                             }

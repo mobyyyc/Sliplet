@@ -160,11 +160,11 @@ struct ReceiptUploadPreview: View {
                 .disabled(preparing || prepared == nil)
             }
         case .privacy:
-            Button(action: prepareUpload) { Text("Review upload").frame(maxWidth: .infinity) }
+            Button(action: prepareUpload) { Label("Review upload", systemImage: "eye").frame(maxWidth: .infinity) }
                 .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("reviewUpload")
                 .disabled(preparing || prepared == nil)
         case .upload:
-            Button(action: sendReviewedUpload) { Text("Upload and read").frame(maxWidth: .infinity) }
+            Button(action: sendReviewedUpload) { Label("Upload and read", systemImage: "arrow.up.circle").frame(maxWidth: .infinity) }
                 .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("sendReceiptAI")
                 .disabled(!canSendUpload)
         }
@@ -172,7 +172,7 @@ struct ReceiptUploadPreview: View {
 
     private var localReadingAction: some View {
         Button(action: workspace.readImage) {
-            Text("Read on device").frame(maxWidth: .infinity)
+            Label("Read on device", systemImage: "iphone").frame(maxWidth: .infinity)
         }
             .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("readLocal")
             .accessibilityHint("Reads offline on this iPhone")
@@ -352,7 +352,7 @@ struct ReceiptUploadPreview: View {
                     .buttonStyle(ReceiptImportToolStyle()).accessibilityIdentifier("finalUploadPreview")
                     .accessibilityHint("Opens a full-size preview")
                 }
-                Divider().padding(.horizontal, 14)
+                SlipPerforation().padding(.horizontal, 14)
                 Button("Edit hidden areas", systemImage: "rectangle.dashed") { workspace.navigateImport(to: .privacy) }
                     .font(.subheadline.weight(.medium)).buttonStyle(.plain)
                     .frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .center)
@@ -361,9 +361,12 @@ struct ReceiptUploadPreview: View {
             .modifier(ReceiptImportSurface())
 
             VStack(alignment: .leading, spacing: 9) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Label("Send to Google Gemini", systemImage: "sparkles").font(.subheadline.weight(.semibold))
-                    Text(workspace.aiConnection.preferences.model.title).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    SlipGlyph(symbol: "sparkles")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Send to Google Gemini").font(.subheadline.weight(.semibold))
+                        Text(workspace.aiConnection.preferences.model.title).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Text("Uses your API allowance. People may review free-tier uploads, and Google may use them to improve its products.")
                     .font(.footnote)

@@ -210,7 +210,7 @@ struct ReceiptSplitView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(plan.participants) { person in
                         settledPerson(person, amount: result.totals[person.id] ?? 0)
-                        Divider()
+                        if person.id == plan.participants.last?.id { SlipPerforation() } else { Divider() }
                     }
                     Text("Receipt total " + money(result.total))
                         .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -219,7 +219,7 @@ struct ReceiptSplitView: View {
                         .accessibilityIdentifier("splitExactTotal")
                 }
                 .padding(.horizontal, 16)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                .modifier(SlipPanel(radius: 24))
                 NavigationLink(value: Destination.summary) {
                     HStack {
                         Text("View breakdown").font(.subheadline.weight(.medium))
@@ -445,8 +445,12 @@ struct ReceiptSplitView: View {
     @ViewBuilder private func splitProgress(error: SplitError?, policies: [UUID: SplitAdjustmentPolicy],
                                             proxy: ScrollViewProxy) -> some View {
         let remaining = unassignedItems.count
-        Text("\(items.count - remaining) of \(items.count) items assigned")
-            .font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("splitAssignmentProgress")
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(items.count - remaining) of \(items.count) items assigned")
+                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                .accessibilityIdentifier("splitAssignmentProgress")
+            if !items.isEmpty { SlipMeter(fraction: Double(items.count - remaining) / Double(items.count)) }
+        }.padding(.vertical, 3)
         if let record, !ReceiptCompletion.isComplete(record) {
             Label(workspace.receiptReviewBlocker ?? "Finish this receipt before finalizing a split.",
                   systemImage: "exclamationmark.triangle")

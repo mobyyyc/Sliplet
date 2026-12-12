@@ -26,7 +26,10 @@ struct ReceiptReimbursementView: View {
                             .accessibilityValue("\(report.rows.count)")
                             .accessibilityIdentifier("reimbursementCount")
                         ForEach(report.totals) { total in
-                            LabeledContent("Recorded total", value: total.formatted)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Recorded total").font(.subheadline).foregroundStyle(.secondary)
+                                Text(total.formatted).font(.title2.weight(.semibold).monospacedDigit())
+                            }.padding(.vertical, 4).accessibilityElement(children: .combine)
                         }
                         if report.missingTotal > 0 { LabeledContent("Missing total", value: "\(report.missingTotal)") }
                         if report.needsReview > 0 { LabeledContent("Needs review", value: "\(report.needsReview)") }

@@ -7,8 +7,7 @@ struct ReceiptNoteSummary: View {
     var body: some View {
         Button(action: edit) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "note.text")
-                    .foregroundStyle(.secondary)
+                SlipGlyph(symbol: "note.text")
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Note").font(.subheadline.weight(.semibold))
                     Text(text)
@@ -24,10 +23,10 @@ struct ReceiptNoteSummary: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+            .modifier(SlipPanel(radius: 18))
             .contentShape(.rect(cornerRadius: 16))
         }
-        .buttonStyle(ReceiptRowPressStyle())
+        .buttonStyle(SlipPress())
         .accessibilityLabel("Receipt note")
         .accessibilityValue(text)
         .accessibilityHint("Opens the note for editing")
@@ -75,6 +74,9 @@ struct ReceiptNoteEditor: View {
                 } footer: {
                     if !valid {
                         Text("Shorten your note to 500 characters or fewer.").foregroundStyle(.red)
+                    } else if let note {
+                        Text("\(note.count) / \(ReceiptOrganization.noteCharacterLimit)").monospacedDigit()
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 if note != nil {

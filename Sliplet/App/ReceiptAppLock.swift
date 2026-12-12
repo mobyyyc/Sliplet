@@ -118,19 +118,40 @@ enum ReceiptLockDelay: Int, CaseIterable, Identifiable {
 struct ReceiptLockScreen: View {
     // The inactive privacy cover uses the same layout without an unlock action.
     var lock: ReceiptAppLock? = nil
+
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            lockContent.fixedSize(horizontal: false, vertical: true)
+            ScrollView { lockContent }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .tint(.primary)
+    }
+
+    private var lockContent: some View {
         VStack(spacing: 20) {
-            Image(systemName: "lock.shield").font(.system(size: 48, weight: .light)).foregroundStyle(.secondary)
-            Text("Sliplet is locked").font(.title2.weight(.semibold))
-            Text("Unlock to view your receipts.").font(.subheadline).foregroundStyle(.secondary)
+            ZStack(alignment: .bottomTrailing) {
+                ReceiptWalletThumbnail(wallet: .init(scope: .all, title: "", color: .brown, receiptCount: 2))
+                    .frame(width: 148, height: 116)
+                Image(systemName: "lock.fill")
+                    .font(.headline)
+                    .frame(width: 38, height: 38)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .circle)
+                    .overlay { Circle().strokeBorder(.primary.opacity(0.12)) }
+                    .offset(x: 7, y: 6)
+            }.accessibilityHidden(true).padding(.bottom, 6)
+            VStack(spacing: 7) {
+                Text("Sliplet is locked").font(.title2.weight(.semibold))
+                Text("Unlock to view your receipts.").font(.subheadline).foregroundStyle(.secondary)
+            }.multilineTextAlignment(.center)
             if let message = lock?.message { Text(message).font(.footnote).multilineTextAlignment(.center) }
             Button { Task { await lock?.unlock() } } label: {
                 Label(lock?.busy == true ? "Unlocking…" : "Unlock", systemImage: "faceid")
             }.buttonStyle(ReceiptProminentStyle()).disabled(lock?.busy != false)
                 .opacity(lock == nil ? 0 : 1).accessibilityHidden(lock == nil)
                 .accessibilityIdentifier("unlockApp")
-        }.padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemGroupedBackground)).tint(.primary)
+        }.padding(30).frame(maxWidth: .infinity)
     }
 }
 
@@ -139,9 +160,9 @@ struct ReceiptAppLockControls: View {
 
     var body: some View {
         Group {
-            Toggle("Require Face ID", isOn: Binding(get: { lock.enabled }, set: { value in
+            Toggle(isOn: Binding(get: { lock.enabled }, set: { value in
                 Task { await lock.setEnabled(value) }
-            })).tint(.green).accessibilityIdentifier("appLockSetting")
+            })) { Label("Require Face ID", systemImage: "faceid").labelStyle(SlipSettingsLabel()) }.tint(.green).accessibilityIdentifier("appLockSetting")
             if lock.enabled {
                 Picker("Lock on return", selection: Binding(get: { lock.delay }, set: { value in
                     Task { await lock.setDelay(value) }

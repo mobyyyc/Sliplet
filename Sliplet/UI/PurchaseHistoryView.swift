@@ -18,6 +18,7 @@ struct PurchaseHistoryView: View {
                             Text("This purchase")
                                 .font(.footnote.weight(.semibold))
                                 .receiptPaperSecondaryInk()
+                            SlipPerforation()
                             PurchaseHistoryRow(purchase: current, emphasized: true)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("currentHistoryPurchase")
@@ -68,7 +69,7 @@ struct PurchaseHistoryView: View {
                                 .accessibilityIdentifier("purchaseHistoryEntry-" + entry.line.id.uuidString)
                             }
                         } header: {
-                            Text("Other purchases")
+                            Label("Other purchases", systemImage: "clock.arrow.circlepath")
                         }
                     }
                 }
@@ -215,7 +216,7 @@ struct PurchaseItemHeading: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(name).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
             if let code = code?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
-                Text(code).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text(code).font(.footnote.monospaced()).tracking(0.5).foregroundStyle(.secondary)
                     .accessibilityLabel("Item code \(code)")
             }
         }

@@ -131,9 +131,12 @@ struct ReceiptReturnDeadlinesView: View {
         let date = entry.returnBy
         let due = date == today ? "Today" : dateLabel(date)
         let handled = entry.handledAt != nil
+        let urgent = !handled && date == today
         return Text(handled ? "Handled" : due)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(!handled && date == today ? .primary : .secondary)
+            .font(.footnote.weight(.semibold).monospacedDigit())
+            .foregroundStyle(urgent ? Color(uiColor: .systemBackground) : Color.primary)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(urgent ? Color.primary : Color.primary.opacity(0.065), in: .capsule)
             .accessibilityLabel(handled ? "Handled" : "Return by \(due)")
     }
 

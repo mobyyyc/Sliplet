@@ -27,8 +27,8 @@ struct ReceiptProminentStyle: PrimitiveButtonStyle {
     @Environment(\.colorSchemeContrast) private var systemContrast
     func makeBody(configuration: Configuration) -> some View {
         let button = Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label.frame(minHeight: 30)
-        }
+            configuration.label.fontWeight(.semibold).frame(minHeight: 30)
+        }.buttonBorderShape(.capsule)
         if ReceiptAccessibility.reduceTransparency(systemOpaque) || ReceiptAccessibility.contrast(systemContrast) == .increased {
             button.buttonStyle(.borderedProminent).foregroundStyle(Color(uiColor: .systemBackground)).controlSize(.regular)
         } else { button.buttonStyle(.glassProminent).foregroundStyle(Color(uiColor: .systemBackground)).controlSize(.regular) }

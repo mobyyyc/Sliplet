@@ -254,22 +254,26 @@ struct ReceiptWalletScene: View {
                                     EmptyWalletArtwork().frame(width: 240, height: 190)
                                     VStack(spacing: 10) {
                                         Text(emptyWalletTitle).font(.title2.weight(.semibold))
-                                        if page?.scope == .favorites && !workspace.hasBrowseFilters {
-                                            Text("Star a receipt to see it here.")
-                                        } else if let page, case .collection = page.scope, !workspace.hasBrowseFilters {
-                                            Text("Add receipts from search or a receipt’s options.")
-                                        } else if workspace.hasBrowseFilters {
-                                            Text("Try changing or clearing your filters.")
-                                        } else if workspace.hasPendingImport {
-                                            Text("Tap Continue import to pick up where you left off.")
-                                        } else {
-                                            Text("Tap + to import a receipt.")
-                                        }
+                                        Group {
+                                            if page?.scope == .favorites && !workspace.hasBrowseFilters {
+                                                Text("Star a receipt to see it here.")
+                                            } else if let page, case .collection = page.scope, !workspace.hasBrowseFilters {
+                                                Text("Add receipts from search or a receipt’s options.")
+                                            } else if workspace.hasBrowseFilters {
+                                                Text("Try changing or clearing your filters.")
+                                            } else if workspace.hasPendingImport {
+                                                Text("Tap Continue import to pick up where you left off.")
+                                            } else {
+                                                Text("Tap + to import a receipt.")
+                                            }
+                                        }.font(.subheadline).foregroundStyle(.secondary)
                                         if workspace.hasBrowseFilters { Button("Clear filters", action: workspace.resetBrowseFilters).buttonStyle(ReceiptSecondaryStyle()) }
                                     }.multilineTextAlignment(.center)
-                                    Button("Shopping List", systemImage: "checklist", action: openShoppingList)
-                                        .buttonStyle(ReceiptSecondaryStyle())
-                                        .accessibilityIdentifier("openShoppingList")
+                                    if !showsPocket {
+                                        Button("Shopping List", systemImage: "checklist", action: openShoppingList)
+                                            .buttonStyle(ReceiptSecondaryStyle())
+                                            .accessibilityIdentifier("openShoppingList", isEnabled: adjacent == nil)
+                                    }
                                     VStack(spacing: 0) {
                                         if workspace.canTrySampleReceipt {
                                             Button(action: workspace.trySampleReceipt) {
@@ -283,7 +287,10 @@ struct ReceiptWalletScene: View {
                                             .accessibilityHint("Reads a fictional receipt on this device")
                                             .accessibilityIdentifier("trySampleReceipt")
                                         }
-                                        Label("Private · on this device", systemImage: "lock").font(.footnote).padding(.top, 4)
+                                        if !showsPocket {
+                                            Label("Private · on this device", systemImage: "lock")
+                                                .font(.footnote).foregroundStyle(.secondary).padding(.top, 4)
+                                        }
                                     }
                                 }
                                 .padding(.horizontal, 8).padding(.vertical, 32)
@@ -769,13 +776,14 @@ struct ReceiptWalletScene: View {
         .accessibilityHint(month == nil ? "Shows receipts awaiting a purchase date" : "Opens the purchase overview for this month")
         .accessibilityValue(section.count == 1 ? "1 receipt" : "\(section.count) receipts")
         .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("walletSection-" + section.id)
+        .accessibilityHidden(adjacent != nil)
+        .accessibilityIdentifier("walletSection-" + section.id, isEnabled: adjacent == nil)
         .padding(.leading, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     private func card(_ record: ReceiptRecord, index: Int, pose: ReceiptWalletPaperPose, geometry: GeometryProxy,
                       artwork: WalletPaperArtwork?) -> some View {
-        ReceiptSwipePaper(record: record, preview: preview(for: record), identifier: "receipt-\(index)",
+        ReceiptSwipePaper(record: record, preview: preview(for: record), interactive: adjacent == nil, identifier: "receipt-\(index)",
                          emphasized: index == records.count - 1, artwork: artwork) {
             guard workspace.walletLayout.indexByID[record.id] != nil else { return }
             // Freeze the screen rectangle before navigation changes native insets.
@@ -1059,7 +1067,7 @@ private struct WalletCrown: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(title).font(.system(.title2, design: .serif, weight: .semibold)).lineLimit(1)
                         .shadow(color: palette.stampShadow, radius: 0, y: 1)
-                        .accessibilityIdentifier("walletHeading")
+                        .accessibilityHidden(!interactive).accessibilityIdentifier("walletHeading", isEnabled: interactive)
                     savedCount
                 }
                 Spacer(minLength: 6)
@@ -1068,21 +1076,21 @@ private struct WalletCrown: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(ReceiptSecondaryStyle(circular: true))
                         .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
-                        .accessibilityIdentifier("openShoppingList")
+                        .accessibilityHidden(!interactive).accessibilityIdentifier("openShoppingList", isEnabled: interactive)
                 }
                 Button("Purchase overview", systemImage: "chart.bar", action: showOverview)
                     .labelStyle(.iconOnly)
                     .font(typeSize.isAccessibilitySize ? .system(size: 21, weight: .medium) : nil)
-                    .buttonStyle(ReceiptSecondaryStyle(circular: true))
+                    .buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: typeSize.isAccessibilitySize ? 48 : 44))
                     .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
-                    .accessibilityIdentifier("walletPurchaseOverview")
+                    .accessibilityHidden(!interactive).accessibilityIdentifier("walletPurchaseOverview", isEnabled: interactive)
                 if count > 3 {
                     Button("Jump to newest receipt", systemImage: "arrow.down", action: jumpToLatest)
                         .labelStyle(.iconOnly)
                         .font(typeSize.isAccessibilitySize ? .system(size: 21, weight: .medium) : nil)
-                        .buttonStyle(ReceiptSecondaryStyle(circular: true))
-                    .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
-                        .accessibilityIdentifier("latestReceipt")
+                        .buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: typeSize.isAccessibilitySize ? 48 : 44))
+                        .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
+                        .accessibilityHidden(!interactive).accessibilityIdentifier("latestReceipt", isEnabled: interactive)
                 }
             }
             if typeSize.isAccessibilitySize {
@@ -1100,7 +1108,7 @@ private struct WalletCrown: View {
                 }
                 .buttonStyle(ReceiptSecondaryStyle())
                 .environment(\.colorScheme, walletColor.controlScheme(in: scheme))
-                .accessibilityIdentifier("openShoppingList")
+                .accessibilityHidden(!interactive).accessibilityIdentifier("openShoppingList", isEnabled: interactive)
             }
         }
         .foregroundStyle(palette.ink)
@@ -1393,6 +1401,7 @@ private final class WalletPaperArtwork {
 private struct ReceiptSwipePaper: View {
     let record: ReceiptRecord
     let preview: ReceiptWalletPreview
+    let interactive: Bool
     let identifier: String
     let emphasized: Bool
     let artwork: WalletPaperArtwork?
@@ -1409,7 +1418,8 @@ private struct ReceiptSwipePaper: View {
         .buttonStyle(.plain)
         .accessibilityLabel(preview.accessibilitySummary)
         .accessibilityHint("Opens receipt")
-        .accessibilityIdentifier(identifier)
+        .accessibilityHidden(!interactive)
+        .accessibilityIdentifier(identifier, isEnabled: interactive)
         .accessibilityAction(named: Text(record.isStarred ? "Unstar" : "Star")) { perform(.star) }
         .receiptSwipeActions(record, identifier: identifier, perform: perform,
                              onPresentationChanged: onPresentationChanged)
@@ -1565,11 +1575,32 @@ struct ReceiptWalletSettingsView: View {
                         AppearancePresetPicker(
                             title: "Receipt paper", options: ReceiptPaperAppearance.allCases,
                             selection: preference(\.paperAppearance), name: { $0.title },
-                            swatch: { paperSwatch($0) }
+                            swatch: { preset in
+                                ReceiptPaperEdge().fill(paperSwatch(preset))
+                                    .overlay { ReceiptPaperEdge().stroke(.primary.opacity(0.2)) }
+                                    .overlay {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            ForEach([24, 31, 18], id: \.self) { width in
+                                                Capsule().fill(.gray.opacity(0.58)).frame(width: CGFloat(width), height: 2)
+                                            }
+                                        }.padding(.bottom, 4)
+                                    }
+                                    .frame(width: 44, height: 40)
+                            }
                         )
                         .disabled(workspace.saving)
                     } label: {
-                        LabeledContent("Receipt paper", value: workspace.walletSettings.paperAppearance.title)
+                        LabeledContent {
+                            Text(workspace.walletSettings.paperAppearance.title)
+                        } label: {
+                            HStack(spacing: 12) {
+                                ReceiptPaperEdge().fill(paperSwatch(workspace.walletSettings.paperAppearance))
+                                    .overlay { ReceiptPaperEdge().stroke(.primary.opacity(0.24)) }
+                                    .frame(width: 23, height: 28).frame(width: 30)
+                                    .accessibilityHidden(true)
+                                Text("Receipt paper")
+                            }
+                        }
                             .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
                     }
                     .accessibilityIdentifier("paperAppearanceSetting")
@@ -1577,16 +1608,37 @@ struct ReceiptWalletSettingsView: View {
                         AppearancePresetPicker(
                             title: "Wallet color", options: ReceiptWalletColor.allCases,
                             selection: preference(\.walletColor), name: { $0.title },
-                            swatch: { LinearGradient(colors: $0.leatherPalette(in: scheme).face,
-                                                      startPoint: .topLeading, endPoint: .bottomTrailing) }
+                            swatch: { preset in
+                                let colors = preset.leatherPalette(in: scheme)
+                                return RoundedRectangle(cornerRadius: 9)
+                                    .fill(LinearGradient(colors: colors.face, startPoint: .top, endPoint: .bottom))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 7).inset(by: 3)
+                                            .stroke(colors.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                    }
+                                    .overlay { RoundedRectangle(cornerRadius: 9).stroke(.primary.opacity(0.18)) }
+                                    .frame(width: 46, height: 34)
+                            }
                         )
                         .disabled(workspace.saving)
                     } label: {
-                        LabeledContent("Wallet color", value: workspace.walletSettings.walletColor.title)
+                        LabeledContent {
+                            Text(workspace.walletSettings.walletColor.title)
+                        } label: {
+                            HStack(spacing: 12) {
+                                let colors = workspace.walletSettings.walletColor.leatherPalette(in: scheme)
+                                RoundedRectangle(cornerRadius: 7)
+                                    .fill(LinearGradient(colors: colors.face, startPoint: .top, endPoint: .bottom))
+                                    .overlay { RoundedRectangle(cornerRadius: 7).stroke(.primary.opacity(0.2)) }
+                                    .overlay { Image(systemName: "wallet.bifold").font(.caption).foregroundStyle(colors.ink) }
+                                    .frame(width: 30, height: 24).accessibilityHidden(true)
+                                Text("Wallet color")
+                            }
+                        }
                             .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
                     }
                     .accessibilityIdentifier("walletColorSetting")
-                    Toggle("Haptic feedback", isOn: $hapticFeedbackEnabled)
+                    Toggle(isOn: $hapticFeedbackEnabled) { Label("Haptic feedback", systemImage: "waveform").labelStyle(SlipSettingsLabel()) }
                         .tint(.green)
                         .accessibilityIdentifier("hapticFeedbackSetting")
                 }
@@ -1594,8 +1646,20 @@ struct ReceiptWalletSettingsView: View {
                     NavigationLink {
                         ReceiptAISettingsView(connection: workspace.aiConnection, privacyCovered: workspace.privacyCovered)
                     } label: {
-                        LabeledContent("AI recognition", value: workspace.aiConnection.settingsSummary)
-                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+                        HStack(spacing: 12) {
+                            SlipGlyph(symbol: "sparkles")
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 10) {
+                                    Text("AI recognition").fixedSize()
+                                    Spacer(minLength: 0)
+                                    Text(workspace.aiConnection.settingsSummary).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("AI recognition")
+                                    Text(workspace.aiConnection.settingsSummary).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }.accessibilityIdentifier("aiRecognitionSettings")
                 }
                 Section {
@@ -1603,7 +1667,7 @@ struct ReceiptWalletSettingsView: View {
                     NavigationLink {
                         ReceiptBackupSettingsView(mode: $backupMode)
                     } label: {
-                        Label("Encrypted backups", systemImage: "lock.doc")
+                        Label("Encrypted backups", systemImage: "lock.doc").labelStyle(SlipSettingsLabel())
                     }.accessibilityIdentifier("backupSettings")
                 } header: {
                     Text("Privacy & data")
@@ -1612,10 +1676,12 @@ struct ReceiptWalletSettingsView: View {
                 }
                 Section("About") {
                     Button("Wallet information", systemImage: "info.circle") { information = true }
+                        .labelStyle(SlipSettingsLabel())
                         .accessibilityIdentifier("walletInformationSetting")
                 }
                 if let notice = workspace.notice { Section { Text(notice) } }
             }
+            .listSectionSpacing(18)
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .disabled(workspace.saving && !workspace.backupBusy)
@@ -1647,12 +1713,12 @@ struct ReceiptWalletSettingsView: View {
     }
 }
 
-private struct AppearancePresetPicker<Preset: Identifiable & Hashable>: View {
+private struct AppearancePresetPicker<Preset: Identifiable & Hashable, Swatch: View>: View {
     let title: String
     let options: [Preset]
     @Binding var selection: Preset
     let name: (Preset) -> String
-    let swatch: (Preset) -> LinearGradient
+    let swatch: (Preset) -> Swatch
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1661,11 +1727,7 @@ private struct AppearancePresetPicker<Preset: Identifiable & Hashable>: View {
                 Picker(title, selection: $selection) {
                     ForEach(options) { preset in
                         HStack(spacing: 14) {
-                            RoundedRectangle(cornerRadius: 7)
-                                .fill(swatch(preset))
-                                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.19)) }
-                                .frame(width: 40, height: 28)
-                                .accessibilityHidden(true)
+                            swatch(preset).accessibilityHidden(true)
                             Text(name(preset))
                         }
                         .frame(minHeight: 44)

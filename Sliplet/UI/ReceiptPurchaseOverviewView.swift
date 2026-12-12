@@ -107,11 +107,19 @@ struct ReceiptPurchaseOverviewView: View {
                     Section {
                         NavigationLink(value: ReceiptOverviewNavigation.Destination.month(code)) {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("Net spending").font(.subheadline).foregroundStyle(.secondary)
+                                Label("Net spending", systemImage: "chart.bar.fill").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                                 Text(currency.all.amount(currency: code))
                                     .font(.largeTitle.weight(.semibold).monospacedDigit())
                                     .fixedSize(horizontal: false, vertical: true)
-                                Text(receiptCount(currency.all.count)).font(.footnote).foregroundStyle(.secondary)
+                                SlipPerforation().padding(.vertical, 6)
+                                ViewThatFits(in: .horizontal) {
+                                    HStack {
+                                        Text(receiptCount(currency.all.count))
+                                        Spacer()
+                                        Text(currency.merchants.count == 1 ? "1 merchant" : "\(currency.merchants.count) merchants")
+                                    }.fixedSize(horizontal: false, vertical: true)
+                                    Text(receiptCount(currency.all.count))
+                                }.font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 8)
                             .accessibilityElement(children: .combine)
@@ -119,17 +127,24 @@ struct ReceiptPurchaseOverviewView: View {
                         .accessibilityHint("Shows the receipts included in this total")
                         .accessibilityIdentifier("purchaseOverviewTotal-" + code)
                     }
+                    let peak = currency.merchants.values.lazy.map(\.net).max() ?? 0
                     Section("By merchant · \(code)") {
                         ForEach(currency.merchantsBySpending, id: \.self) { name in
                             if let merchant = currency.merchants[name] {
                                 NavigationLink(value: ReceiptOverviewNavigation.Destination.merchant(code, name)) {
-                                    PurchaseAmountColumns {
-                                        Text(name).lineLimit(2)
-                                        Text(merchant.amount(currency: code))
-                                            .monospacedDigit()
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.45)
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        PurchaseAmountColumns {
+                                            Text(name).lineLimit(2)
+                                            Text(merchant.amount(currency: code))
+                                                .font(.body.weight(.medium).monospacedDigit())
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.45)
+                                        }
+                                        if peak > 0 && merchant.net > 0 {
+                                            SlipMeter(fraction: NSDecimalNumber(decimal: merchant.net / peak).doubleValue)
+                                        }
                                     }
+                                    .padding(.vertical, 5)
                                     .accessibilityElement(children: .combine)
                                 }
                                 .accessibilityHint("Shows the receipts for this merchant")

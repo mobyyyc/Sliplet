@@ -17,6 +17,7 @@ struct ReceiptBackupSettingsView: View {
                 Text("Save a password-encrypted copy in Files. Keep a backup before deleting Sliplet or changing devices.")
             }
         }
+        .labelStyle(SlipSettingsLabel())
         .navigationTitle("Encrypted backups")
         .navigationBarTitleDisplayMode(.inline)
     }

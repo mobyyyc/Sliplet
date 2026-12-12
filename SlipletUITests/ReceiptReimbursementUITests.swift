@@ -49,7 +49,7 @@ import XCTest
         let nativeSave = app.buttons["DOCPicker.actionButton"]
         XCTAssertTrue(nativeSave.waitForExistence(timeout: 20))
         let fileName = app.textFields["DOCPicker.filenameTextField"]
-        XCTAssertTrue(fileName.exists)
+        XCTAssertTrue(fileName.waitForExistence(timeout: 10))
         XCTAssertTrue((fileName.value as? String)?.contains("Sliplet-Reimbursement") == true)
         // The native Files export sheet’s Cancel button is not exposed on this runtime.
         let grabber = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.085))
@@ -59,7 +59,7 @@ import XCTest
 
         save.tap()
         XCTAssertTrue(nativeSave.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["On My iPhone"].exists)
+        guard selectLocalDestination(app) else { return }
         capture(app, "Reimbursement ZIP in Files")
         nativeSave.tap()
         XCTAssertTrue(app.staticTexts["reimbursementMessage"].waitForExistence(timeout: 15))
@@ -108,13 +108,32 @@ import XCTest
         save.tap()
         let nativeSave = app.buttons["DOCPicker.actionButton"]
         XCTAssertTrue(nativeSave.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["On My iPhone"].exists)
+        guard selectLocalDestination(app) else { return }
         nativeSave.tap()
         let message = app.staticTexts["reimbursementMessage"]
         XCTAssertTrue(message.waitForExistence(timeout: 15))
         XCTAssertEqual(message.label, "Reimbursement package saved.")
         close.tap()
         XCTAssertTrue(app.navigationBars["2 selected"].waitForExistence(timeout: 10))
+    }
+
+    // Files can reopen in a previously used folder. Keep test exports on the simulator.
+    private func selectLocalDestination(_ app: XCUIApplication) -> Bool {
+        let local = app.staticTexts["On My iPhone"].firstMatch
+        let location = app.cells["DOC.sidebar.item.On My iPhone"].firstMatch
+        if !local.waitForExistence(timeout: 2) {
+            let bar = app.navigationBars.containing(.button, identifier: "DOCPicker.actionButton").firstMatch
+            let back = bar.buttons.firstMatch
+            if back.exists && back.isHittable && back.frame.midX < app.frame.width * 0.2 { back.tap() }
+            _ = local.waitForExistence(timeout: 3)
+        }
+        if location.exists && location.isHittable { location.tap() }
+        guard local.waitForExistence(timeout: 5), !(location.exists && location.isHittable) else {
+            capture(app, "Unexpected Files destination")
+            XCTFail("Could not select On My iPhone in Files")
+            return false
+        }
+        return true
     }
 
     private func capture(_ app: XCUIApplication, _ name: String) {

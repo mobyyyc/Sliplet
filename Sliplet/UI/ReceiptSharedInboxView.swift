@@ -151,7 +151,7 @@ struct ReceiptSharedInboxView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if next {
                         Text("Receipt \(number)").font(.headline)
-                        Text("Next to review").font(.subheadline).foregroundStyle(.secondary)
+                        Label("Next to review", systemImage: "arrow.right.circle").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     } else {
                         Text("Receipt \(number)").font(.body)
                     }
@@ -194,6 +194,7 @@ private struct ReceiptSharedThumbnail: View {
         }
         .frame(width: emphasized ? 68 : 54, height: emphasized ? 80 : 58)
         .clipShape(.rect(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(emphasized ? 0.38 : 0.1)) }
         .accessibilityHidden(true)
         .task(id: id) {
             let thumbnail = await Task.detached(priority: .utility) { () -> UIImage? in

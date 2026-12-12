@@ -87,7 +87,7 @@ struct ReceiptRereadView: View {
                 }.accessibilityIdentifier("rereadField")
                 LabeledContent("Current value", value: current.isEmpty ? "Missing" : current)
                     .accessibilityIdentifier("rereadCurrentValue")
-            } header: { Text("Reading target") }
+            } header: { Label("Reading target", systemImage: "scope") }
             Section {
                 ZoomReceiptImage(bytes: image.bytes, boxes: [region], reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "rereadRaster", selection: drawing ? $region : nil)
                     .frame(height: 244).accessibilityIdentifier("rereadImage")
@@ -104,7 +104,7 @@ struct ReceiptRereadView: View {
                     areaSlider("Width", key: \.width)
                     areaSlider("Height", key: \.height)
                 }.accessibilityIdentifier("rereadAreaAdjustments")
-            } header: { Text("Original comparison") }
+            } header: { Label("Original comparison", systemImage: "doc.viewfinder") }
             Section {
                 ForEach(choices) { choice in
                     Button { chosen = choice.id } label: {

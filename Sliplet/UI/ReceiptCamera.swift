@@ -309,7 +309,7 @@ struct ReceiptCameraView: View {
                 Circle().fill(.white).frame(width: 60, height: 60)
                 if model.state == .capturing { ProgressView().tint(.black) }
             }
-        }.buttonStyle(.plain).disabled(model.state != .live)
+        }.buttonStyle(SlipPress()).disabled(model.state != .live)
             .opacity(model.state == .live || model.state == .capturing ? 1 : 0.4)
             .accessibilityLabel("Take receipt photo").accessibilityHint("Photographs the entire image; the guide does not crop it.")
             .accessibilityIdentifier("cameraShutter")

@@ -31,12 +31,14 @@ struct ReceiptReadingView: View {
                             Label(usingAI ? "Using Gemini" : "On your iPhone",
                                   systemImage: usingAI ? "sparkles" : "iphone")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 11).padding(.vertical, 6)
+                                .background(.primary.opacity(0.06), in: .capsule)
                         }
                         Text(title).font(typeSize.isAccessibilitySize ? .headline : .title2.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
                         if !openingPhoto {
                             Text(stillReading ? "Taking longer than usual" : "Review opens when reading finishes.")
+                                .contentTransition(.opacity)
                                 .font(.footnote).fixedSize(horizontal: false, vertical: true)
                                 .foregroundStyle(.secondary)
                         }

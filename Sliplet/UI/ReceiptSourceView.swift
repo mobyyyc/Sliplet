@@ -24,14 +24,14 @@ struct ReceiptSourceView: View {
                 } else if mode == 0, let image = workspace.image {
                     ZoomReceiptImage(bytes: image.bytes, boxes: (workspace.extraction?.rawOCR ?? []).filter { workspace.sourceLineIDs.contains($0.id) }.compactMap(\.boundingBox), reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "sourceRaster")
                         .accessibilityIdentifier("sourceImage")
-                    Text("Pinch, double-tap or use the zoom buttons. Highlights show where a line was read.")
-                        .font(.footnote).foregroundStyle(.primary).padding()
+                    Label("Pinch or double-tap to zoom. Highlights mark the selected line.", systemImage: "magnifyingglass")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.vertical, 12)
                     ReceiptSourceZoomControls(target: zoomTarget, prefix: "source").padding(.bottom)
                 } else {
                     List {
                         Section { Text("Text read from the original may contain errors or omissions. Check against the image.").font(.footnote) }
                         ForEach(workspace.extraction?.rawOCR ?? []) { line in
-                            Text(line.text).textSelection(.enabled)
+                            Text(line.text).font(.subheadline.monospaced()).textSelection(.enabled)
                                 .listRowBackground(workspace.sourceLineIDs.contains(line.id) ? Color(uiColor: .tertiarySystemFill) : Color(uiColor: .secondarySystemGroupedBackground))
                         }
                         if workspace.extraction?.rawOCR.isEmpty ?? true { Text("No recognized text. Compare against the original image.") }

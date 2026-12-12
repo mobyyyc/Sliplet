@@ -34,7 +34,7 @@ struct ReceiptWalletOverview: View {
                                     }
                                 }
                             } icon: {
-                                Image(systemName: "calendar.badge.clock")
+                                SlipGlyph(symbol: "calendar.badge.clock")
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right")
@@ -45,10 +45,10 @@ struct ReceiptWalletOverview: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .frame(minHeight: 44)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+                        .modifier(SlipPanel())
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SlipPress())
                     .accessibilityIdentifier("openReturnDeadlines")
                 }
                 .padding(16)
@@ -97,17 +97,23 @@ struct ReceiptWalletOverview: View {
         Button { open(wallet.scope) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 ReceiptWalletThumbnail(wallet: wallet)
-                    .frame(height: 94)
+                    .frame(height: 96)
+                    .padding(.bottom, 9)
                 Text(wallet.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                Text(wallet.countLabel).font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    Text(wallet.countLabel).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if workspace.walletScope == wallet.scope {
+                        Image(systemName: "checkmark.circle.fill").font(.subheadline).accessibilityHidden(true)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(11)
-            .background(workspace.walletScope == wallet.scope ? Color.primary.opacity(0.07) : .clear,
-                        in: .rect(cornerRadius: 22))
+            .padding(14)
+            .modifier(SlipPanel(radius: 24, selected: workspace.walletScope == wallet.scope))
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SlipPress())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(workspace.walletScope == wallet.scope ? [.isSelected] : [])
         .accessibilityIdentifier("walletTile-\(wallet.id)")
@@ -120,8 +126,9 @@ struct ReceiptWalletOverview: View {
                 } label: {
                     Label("Options for \(wallet.title)", systemImage: "ellipsis")
                         .labelStyle(.iconOnly).font(.subheadline.weight(.semibold))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 30, height: 30)
                         .background(.regularMaterial, in: .circle)
+                        .frame(width: 44, height: 44).contentShape(.circle)
                 }
                 .accessibilityIdentifier("walletOptions-\(wallet.id)")
             }
@@ -361,6 +368,7 @@ struct ReceiptWalletThumbnail: View {
                         }
                     }
             }
+            .frame(width: geometry.size.width, height: height, alignment: .bottom)
         }
         .environment(\.receiptWalletColor, wallet.color)
         .accessibilityHidden(true)

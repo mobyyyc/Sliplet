@@ -82,8 +82,15 @@ struct ReceiptRefundsView: View {
         let totalRefunded = ReceiptRefundLink.totalRefunded(refunds, for: purchase)
         if let total = totalRefunded {
             Section {
-                LabeledContent("Total refunded", value: "\(total.currency.code) \(ExactInput.format(total.minorUnits, scale: total.currency.minorUnitScale))")
-                    .accessibilityIdentifier("totalRefunded")
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Total refunded", systemImage: "arrow.uturn.backward.circle")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text("\(total.currency.code) \(ExactInput.format(total.minorUnits, scale: total.currency.minorUnitScale))")
+                        .font(.title2.weight(.semibold).monospacedDigit())
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("totalRefunded")
             }
         }
         Section {

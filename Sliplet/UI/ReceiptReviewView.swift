@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReceiptReviewView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var workspace: ReceiptWorkspace
     var editing: FocusState<String?>.Binding
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -63,7 +64,11 @@ struct ReceiptReviewView: View {
                         let remaining = reconciliation.fixes.dropFirst()
                         if !remaining.isEmpty {
                             Divider()
-                            Button { showOtherFixes.toggle() } label: {
+                            Button {
+                                withAnimation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .smooth(duration: 0.22)) {
+                                    showOtherFixes.toggle()
+                                }
+                            } label: {
                                 HStack {
                                     Text("\(remaining.count) more to fix")
                                     Spacer()
@@ -87,14 +92,14 @@ struct ReceiptReviewView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                    .modifier(SlipPanel(radius: 18))
                 } else if let suggestion = suggestions.first {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Optional check").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Label("Optional check", systemImage: "magnifyingglass").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         checkButton(suggestion)
                     }
                     .padding(12)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                    .modifier(SlipPanel(radius: 18))
                 }
                 paperTools(pending: reconciliation.fixes.isEmpty ? Array(suggestions.dropFirst()) : suggestions,
                            checked: checked)
@@ -611,8 +616,8 @@ struct ReceiptPaper: View {
                 if reviewed { ReceiptReviewedMark() }
             }
             paperMetadata
-            Divider()
-            Text("Items").font(.headline)
+            SlipPerforation()
+            Text("Items").font(.footnote.weight(.semibold)).receiptPaperSecondaryInk()
             VStack(alignment: .leading, spacing: rowSpacing) {
                 ForEach(fields.items) { item in
                     if item.id == highlightedLineID, let openMatchedPurchaseHistory {
@@ -673,7 +678,7 @@ struct ReceiptPaper: View {
                 adjustmentRows(fields.adjustments.filter { $0.kind != .discount && $0.kind != .tax })
             }
             .font(.subheadline)
-            Divider()
+            SlipPerforation()
             reviewRow(.total, identifier: "reviewPaperTotal") {
                 amountRow("Total", fields.total, raw: input?.total)
                     .font(.title3.weight(.semibold)).accessibilityIdentifier("receiptPaperTotal")

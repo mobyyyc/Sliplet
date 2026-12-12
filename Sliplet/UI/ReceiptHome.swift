@@ -1482,7 +1482,7 @@ struct ReceiptSummary: View {
     private var merchant: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(record.current.fields.merchant ?? "Merchant missing").font(.headline).fixedSize(horizontal: false, vertical: true)
-            Text(ExactInput.dateText(record.current.fields.purchaseDate).nilIfEmpty ?? "Date missing").font(.footnote).foregroundStyle(.secondary)
+            Text(PurchasePresentation.date(record.current.fields.purchaseDate)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
         }
     }
     var body: some View {
@@ -1491,10 +1491,9 @@ struct ReceiptSummary: View {
                 merchant
                 Text(total).font(.headline.monospacedDigit())
             } else {
-                HStack(alignment: .top, spacing: 16) {
+                PurchaseAmountColumns {
                     merchant
-                    Spacer(minLength: 4)
-                    Text(total).font(.headline.monospacedDigit()).fixedSize(horizontal: true, vertical: false)
+                    Text(total).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.55)
                 }
             }
             if record.isStarred { Label("Starred", systemImage: "star.fill").font(.caption) }

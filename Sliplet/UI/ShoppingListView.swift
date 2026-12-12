@@ -107,12 +107,21 @@ struct ShoppingListView: View {
             .filter { sourceIDs.contains($0.id) }.map { ($0.id, $0) })
         return ScrollViewReader { scroll in
             List {
-                Section("To buy") {
-                    let remaining = list.items.filter { !$0.checked }
+                let remaining = list.items.filter { !$0.checked }
+                let checked = list.items.filter(\.checked)
+                Section {
                     if remaining.isEmpty { Text("Everything is checked").foregroundStyle(.secondary) }
                     ForEach(remaining) { item in row(item, in: list, sources: sources).id(item.id) }
+                } header: {
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("To buy")
+                            Spacer()
+                            Text("\(remaining.count) left").font(.footnote.monospacedDigit())
+                        }
+                        if !list.items.isEmpty { SlipMeter(fraction: Double(checked.count) / Double(list.items.count)) }
+                    }.textCase(nil)
                 }
-                let checked = list.items.filter(\.checked)
                 if !checked.isEmpty {
                     Section("Checked") {
                         ForEach(checked) { item in row(item, in: list, sources: sources).id(item.id) }
@@ -187,7 +196,7 @@ struct ShoppingListView: View {
                     .padding(.horizontal, 7)
                     .frame(width: typeSize.isAccessibilitySize ? 64 : 52)
                     .frame(minHeight: 44)
-                    .background { Capsule().fill(.quaternary) }
+                    .background { Capsule().fill(.quaternary).padding(.vertical, 5) }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

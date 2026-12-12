@@ -68,7 +68,8 @@ struct ReceiptAISettingsView: View {
     private var connectionSection: some View {
         Section {
             Label(connection.settingsSummary, systemImage: statusIcon)
-                .font(.headline)
+                .labelStyle(SlipSettingsLabel())
+                .font(.headline).padding(.vertical, 4)
                 .accessibilityIdentifier("aiConnectionStatus")
             LabeledContent("Model", value: connection.preferences.model.title)
                 .accessibilityElement(children: .ignore)
@@ -102,7 +103,12 @@ struct ReceiptAISettingsView: View {
         if connection.status == .failed(.secureStorage) {
             Button("Check secure storage", action: connection.reload)
         } else if !connection.hasKey {
-            Button("Connect Gemini") { enteringKey = true }
+            Button { enteringKey = true } label: {
+                Label("Connect Gemini", systemImage: "key").frame(maxWidth: .infinity)
+            }
+                .buttonStyle(ReceiptProminentStyle())
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0))
                 .accessibilityIdentifier("connectGemini")
         } else if connection.status == .failed(.invalidKey) {
             Button("Replace key") { enteringKey = true }
@@ -172,7 +178,12 @@ struct ReceiptAISettingsView: View {
             Button {
                 withAnimation { managing.toggle() }
             } label: {
-                Label("Manage connection", systemImage: managing ? "chevron.down" : "chevron.right")
+                HStack {
+                    Label("Manage connection", systemImage: "slider.horizontal.3")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                        .rotationEffect(.degrees(managing ? 90 : 0)).accessibilityHidden(true)
+                }.contentShape(Rectangle())
             }
             .accessibilityValue(managing ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("manageAIConnection")

@@ -184,7 +184,11 @@ struct ReceiptSearchResultsView: View {
                                 if section.id == workspace.browsing.sections.first?.id {
                                     resultCount.id("browse-top")
                                 }
-                                Text(section.title).font(.subheadline.weight(.medium)).foregroundStyle(Color(uiColor: .label))
+                                HStack(spacing: 12) {
+                                    Text(section.title).font(.headline).foregroundStyle(Color(uiColor: .label))
+                                        .layoutPriority(1)
+                                    if !typeSize.isAccessibilitySize { SlipPerforation() }
+                                }
                             }.textCase(nil)
                         }
                     }
@@ -336,7 +340,7 @@ struct ReceiptSearchResultsView: View {
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain).accessibilityIdentifier(row.identifier).id(row.id)
+        .buttonStyle(ReceiptRowPressStyle()).accessibilityIdentifier(row.identifier).id(row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             if !selecting {
@@ -408,7 +412,7 @@ private struct SearchResultLabel: View {
         let amount = itemMatch == nil ? fields.total : item?.amount
         let merchantName = fields.merchant ?? "Merchant missing"
 
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             if let amount {
                 let price = PurchasePresentation.price(amount)
                 PurchaseAmountColumns(maximumTrailingFraction: typeSize.isAccessibilitySize ? 0.44 : 0.52) {
@@ -456,9 +460,16 @@ private struct SearchResultLabel: View {
                 } else if let match, match.matchedText != fields.merchant {
                     Text("Original name: " + match.matchedText).font(.caption).foregroundStyle(.secondary)
                 }
-                if record.isStarred { Label("Starred", systemImage: "star.fill").font(.caption) }
-                if !ReceiptCompletion.isComplete(record) {
-                    Label("Needs review", systemImage: "exclamationmark.circle").font(.caption.weight(.medium))
+                if record.isStarred || !ReceiptCompletion.isComplete(record) {
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        if record.isStarred { Label("Starred", systemImage: "star.fill") }
+                        if !ReceiptCompletion.isComplete(record) {
+                            Label("Needs review", systemImage: "exclamationmark.circle")
+                        }
+                    }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }
             }
             if record.isArchived {
@@ -477,7 +488,7 @@ private struct SearchResultLabel: View {
 
     private func date(_ value: ReceiptDate?) -> some View {
         Text(PurchasePresentation.date(value))
-            .font(.caption)
+            .font(.footnote.monospacedDigit())
             .foregroundStyle(.secondary)
     }
 

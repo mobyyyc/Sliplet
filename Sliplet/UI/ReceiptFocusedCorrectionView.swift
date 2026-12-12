@@ -308,10 +308,20 @@ struct ReceiptFocusedCorrectionView: View {
                 } else {
                     Text("Price unavailable").font(.subheadline).foregroundStyle(.secondary)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    if let merchant = fields.merchant { Text(merchant) }
-                    if fields.purchaseDate != nil { Text(PurchasePresentation.date(fields.purchaseDate)) }
-                }.font(.subheadline).foregroundStyle(.secondary)
+                if fields.merchant != nil || fields.purchaseDate != nil {
+                    SlipPerforation()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            if let merchant = fields.merchant { Text(merchant).fixedSize() }
+                            Spacer(minLength: 0)
+                            if fields.purchaseDate != nil { Text(PurchasePresentation.date(fields.purchaseDate)).fixedSize() }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let merchant = fields.merchant { Text(merchant) }
+                            if fields.purchaseDate != nil { Text(PurchasePresentation.date(fields.purchaseDate)) }
+                        }
+                    }.font(.subheadline).foregroundStyle(.secondary)
+                }
             }.padding(.vertical, 8)
         }
         if let item, item.quantity != nil || item.unitPrice != nil {

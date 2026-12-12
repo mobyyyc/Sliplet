@@ -190,7 +190,7 @@ struct ReceiptBrowseFiltersView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Receipts") {
+                Section {
                     Picker("Collection", selection: $scope) {
                         ForEach(["All receipts", "Needs review", "Starred", "Archive"], id: \.self) { Text($0).tag($0) }
                     }.accessibilityIdentifier("filterCollection")
@@ -207,8 +207,8 @@ struct ReceiptBrowseFiltersView: View {
                         }.accessibilityIdentifier("searchTagFilter")
                     }
                     if scope != "Archive" { Toggle("Include archived", isOn: $archived).tint(.green).accessibilityIdentifier("searchIncludeArchived") }
-                }
-                Section("Purchase date") {
+                } header: { Label("Receipts", systemImage: "receipt") }
+                Section {
                     Picker("Date", selection: $extra.dateMode) {
                         ForEach(ReceiptBrowsingFilter.DateMode.allCases) { Text($0.rawValue).tag($0) }
                     }.accessibilityIdentifier("filterDateMode")
@@ -227,7 +227,7 @@ struct ReceiptBrowseFiltersView: View {
                     if extra.dateMode == .range {
                         DatePicker("Through", selection: $extra.end, displayedComponents: .date).accessibilityIdentifier("filterEndDate")
                     }
-                }
+                } header: { Label("Purchase date", systemImage: "calendar") }
                 Section {
                     Picker("Currency", selection: Binding(get: { extra.currency.code }, set: { code in
                         if let currency = currencies.first(where: { $0.code == code }) { extra.currency = currency }
@@ -236,7 +236,7 @@ struct ReceiptBrowseFiltersView: View {
                     }.accessibilityIdentifier("filterCurrency")
                     LabeledContent("Minimum") { TextField("No minimum", text: $extra.minimum).multilineTextAlignment(.trailing).keyboardType(.numbersAndPunctuation).accessibilityIdentifier("filterMinimum") }
                     LabeledContent("Maximum") { TextField("No maximum", text: $extra.maximum).multilineTextAlignment(.trailing).keyboardType(.numbersAndPunctuation).accessibilityIdentifier("filterMaximum") }
-                } header: { Text("Receipt total") } footer: {
+                } header: { Label("Receipt total", systemImage: "equal.circle") } footer: {
                     if extra.hasAmount { Text("Only \(extra.currency.code) receipts with a recorded total are included.") }
                 }
                 if let error = extra.validation { Section { Text(error).foregroundStyle(.red) } }

@@ -28,7 +28,7 @@ struct PurchasePriceView: View {
                     Section {
                         let sameName = left.paperName == right.paperName
                         if sameName {
-                            Text(left.paperName).font(.headline).accessibilityAddTraits(.isHeader)
+                            PurchaseItemHeading(name: left.paperName, code: left.sku == right.sku ? left.sku : nil)
                         }
                         let pairLayout = typeSize.isAccessibilitySize
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
@@ -158,6 +158,7 @@ struct PurchasePriceView: View {
             Text(record.current.fields.merchant ?? "Unknown merchant").font(.subheadline.weight(.medium))
             Text(PurchasePresentation.date(record.current.fields.purchaseDate))
                 .font(.caption).foregroundStyle(.secondary)
+            SlipPerforation().padding(.vertical, 3)
             if let price = PurchasePresentation.recordedUnitPrice(item), (item.unitPrice?.minorUnits ?? 0) > 0 {
                 Text(price).font(.headline.monospacedDigit())
             } else {

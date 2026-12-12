@@ -115,7 +115,8 @@ struct ReceiptReturnReminderView: View {
             DatePicker("Return by", selection: $deadline, displayedComponents: .date)
                 .environment(\.calendar, ReceiptDateSelection.calendar())
                 .accessibilityIdentifier("returnByDate")
-            Toggle("Notify me", isOn: $notify).accessibilityIdentifier("returnNotifyToggle")
+            Toggle(isOn: $notify) { Label("Notify me", systemImage: notify ? "bell.fill" : "bell") }
+                .accessibilityIdentifier("returnNotifyToggle")
         } footer: {
             if let notificationDate {
                 Text("Reminder: \(notificationDate.formatted(date: .abbreviated, time: .shortened))")

@@ -190,13 +190,7 @@ struct ReceiptWalletRulePreviewView: View {
     private func section(_ title: String, receipts: [ReceiptRecord]) -> some View {
         Section(title) {
             ForEach(receipts, id: \.id) { receipt in
-                let fields = receipt.current.fields
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(fields.merchant ?? "Merchant missing").font(.headline)
-                    if let date = ReceiptDateSelection.date(ExactInput.dateText(fields.purchaseDate)) {
-                        Text(date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary)
-                    }
-                }
+                ReceiptSummary(record: receipt, showsReviewStatus: false)
             }
         }
     }
