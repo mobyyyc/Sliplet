@@ -1890,6 +1890,7 @@ final class ReceiptWorkspace {
                 let records = try await store.receipts(); try lease.check()
                 guard let self, self.isCurrent(session), self.backupPermit === lease, let result else { return }
                 self.customWallets = wallets
+                self.returnReminders?.merge(result.returns) { existing, _ in existing }
                 self.receipts = records; self.preparedBackup = nil; self.backupPreview = nil
                 self.saving = false; self.backupBusy = false
                 var messages: [String] = []
@@ -1900,6 +1901,9 @@ final class ReceiptWorkspace {
                 }
                 if let wallets = result.wallets {
                     messages.append("Added \(wallets.added) custom \(wallets.added == 1 ? "wallet" : "wallets").")
+                }
+                if !result.returns.isEmpty {
+                    messages.append("Return dates restored. Notifications are off for restored returns.")
                 }
                 self.backupMessage = messages.joined(separator: " ")
             } catch {
@@ -1972,14 +1976,16 @@ final class ReceiptWorkspace {
                 let wallet = ReceiptWalletCollection(id: UUID(), title: "Fictional Grocery", color: .ivory,
                     receipts: [added.id], rule: .init(merchants: [merchant]), excludedReceipts: [conflict.id])
                 let writer = try ReceiptBackupArchive.Writer(url: url, password: "fictional-backup-password")
-                try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: 3, storeSchema: ReceiptStore.schemaVersion,
-                    createdAt: now, receiptCount: 2, walletSettings: ReceiptWalletSettings(), customWalletCount: 1)),
+                try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: 4, storeSchema: ReceiptStore.schemaVersion,
+                    createdAt: now, receiptCount: 2, walletSettings: ReceiptWalletSettings(), customWalletCount: 1, returnCount: 1)),
                     maximum: 16_384, permit: lease)
                 for (record, bytes) in [(conflict, oldImage), (added, image)] {
                     try writer.write(JSONEncoder().encode(record), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
                     try writer.write(bytes, maximum: ReceiptStore.maximumAssetBytes, permit: lease)
                 }
                 try writer.write(JSONEncoder().encode([wallet]), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
+                let entry = ReceiptBackupReturn(receiptID: added.id, returnBy: ReceiptBrowsingPeriod.today(), handledAt: now)
+                try writer.write(JSONEncoder().encode([entry]), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
                 try writer.finish(); try lease.check()
                 guard let self, self.isCurrent(session), self.backupPermit === lease else { try? FileManager.default.removeItem(at: root); return }
                 self.backupBusy = false

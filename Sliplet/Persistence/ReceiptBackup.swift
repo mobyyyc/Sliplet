@@ -28,6 +28,14 @@ struct ReceiptBackupManifest: Codable, Sendable {
     let walletSettings: ReceiptWalletSettings
     var shoppingItemCount: Int? = nil
     var customWalletCount: Int? = nil
+    var returnCount: Int? = nil
+}
+
+// Notification identifiers and permission choices belong to the originating device.
+struct ReceiptBackupReturn: Codable, Equatable, Sendable {
+    let receiptID: UUID
+    let returnBy: ReceiptDate
+    let handledAt: Date?
 }
 struct ReceiptBackupPreview: Equatable, Sendable {
     struct Shopping: Equatable, Sendable {
@@ -50,6 +58,7 @@ struct ReceiptBackupPreview: Equatable, Sendable {
     let conflicts: Int
     var shopping: Shopping? = nil
     var wallets: Wallets? = nil
+    var returns: [UUID: ReceiptReturnReminder] = [:]
 
     var hasAdditions: Bool { added > 0 || (shopping?.added ?? 0) > 0 || (wallets?.added ?? 0) > 0 }
 }

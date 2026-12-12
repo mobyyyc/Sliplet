@@ -89,6 +89,8 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Existing receipts skipped"].exists)
         XCTAssertTrue(app.staticTexts["Differing versions skipped"].exists)
         XCTAssertTrue(app.staticTexts["New custom wallets"].exists)
+        XCTAssertTrue(app.staticTexts["Return dates to restore"].exists)
+        XCTAssertTrue(app.staticTexts["Already handled"].exists)
         XCTAssertEqual(confirm.label, "Restore new data"); capture(app, "fictional-merge-preview")
         confirm.tap()
         let message = app.staticTexts["backupMessage"]
@@ -99,6 +101,13 @@ import XCTest
         close.tap(); closeSettings(app)
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10)); XCTAssertTrue(app.buttons["import"].isEnabled)
         app.buttons["browseTitle"].tap()
+        app.buttons["openReturnDeadlines"].tap()
+        XCTAssertTrue(app.buttons["Handled"].waitForExistence(timeout: 10))
+        app.buttons["Handled"].tap()
+        let handled = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'returnDeadlineReceipt-'")).firstMatch
+        XCTAssertTrue(handled.waitForExistence(timeout: 10))
+        XCTAssertTrue(handled.label.contains("Handled"))
+        app.navigationBars["Return deadlines"].buttons.firstMatch.tap()
         let restoredWallet = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
                                                               "walletTile-", "Fictional Grocery")).firstMatch
         XCTAssertTrue(restoredWallet.waitForExistence(timeout: 10))

@@ -37,12 +37,13 @@ import CryptoKit
     }
     private func customArchive(records: [(ReceiptRecord, Data)], count: Int? = nil, schema: Int64 = 2,
                                version: Int = 1, shoppingCount: Int? = nil, shoppingBytes: Data? = nil,
-                               walletCount: Int? = nil, wallets: [ReceiptWalletCollection]? = nil) throws -> URL {
+                               walletCount: Int? = nil, wallets: [ReceiptWalletCollection]? = nil,
+                               returns: [ReceiptBackupReturn]? = nil) throws -> URL {
         let url = try directory().appendingPathComponent("custom.slipletbackup"), lease = ReceiptOperationPermit()
         let writer = try ReceiptBackupArchive.Writer(url: url, password: password)
         try writer.write(JSONEncoder().encode(ReceiptBackupManifest(version: version, storeSchema: schema, createdAt: Date(),
             receiptCount: count ?? records.count, walletSettings: ReceiptWalletSettings(),
-            shoppingItemCount: shoppingCount, customWalletCount: walletCount)), maximum: 16_384, permit: lease)
+            shoppingItemCount: shoppingCount, customWalletCount: walletCount, returnCount: returns?.count)), maximum: 16_384, permit: lease)
         for (record, data) in records {
             try writer.write(JSONEncoder().encode(record), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
             try writer.write(data, maximum: ReceiptStore.maximumAssetBytes, permit: lease)
@@ -52,6 +53,9 @@ import CryptoKit
         }
         if let wallets {
             try writer.write(JSONEncoder().encode(wallets), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
+        }
+        if let returns {
+            try writer.write(JSONEncoder().encode(returns), maximum: ReceiptStore.maximumRecordBytes, permit: lease)
         }
         try writer.finish(); return url
     }
@@ -325,6 +329,51 @@ import CryptoKit
         XCTAssertTrue(wallets.isEmpty)
         try await source.close()
         try await target.close()
+    }
+
+    func testReturnBackupRestoresDatesWithoutNotificationsAndPreservesLocalDecisions() async throws {
+        let source = try store(), target = try store(key: 0x72)
+        let first = try await record(source), second = try await record(source)
+        let deadline = try ReceiptDate(year: 2031, month: 2, day: 3)
+        let active = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: .now.addingTimeInterval(3600))
+        let handled = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: nil, handledAt: .now)
+        try await source.setReturnReminder(active, for: first.id)
+        try await source.setReturnReminder(handled, for: second.id)
+        let prepared = try await prepare(backup(source))
+        XCTAssertEqual(prepared.manifest.version, 4)
+        let permit = ReceiptOperationPermit()
+        let preview = try await target.previewBackup(prepared, permit: permit)
+        XCTAssertEqual(preview.returns.count, 2)
+        _ = try await target.mergeBackup(prepared, expected: preview, permit: permit)
+        let restored = try await target.returnReminders()
+        XCTAssertEqual(restored[first.id]?.returnBy, deadline)
+        XCTAssertNotEqual(restored[first.id]?.token, active.token)
+        XCTAssertNil(restored[first.id]?.notifyAt)
+        XCTAssertEqual(restored[second.id]?.handledAt, handled.handledAt)
+        try await target.setReturnReminder(nil, for: first.id)
+        try await target.setReturnReminder(active, for: second.id)
+        let repeatPreview = try await target.previewBackup(prepared, permit: permit)
+        XCTAssertTrue(repeatPreview.returns.isEmpty)
+        _ = try await target.mergeBackup(prepared, expected: repeatPreview, permit: permit)
+        let kept = try await target.returnReminders()
+        XCTAssertEqual(kept, [second.id: active])
+        try await source.close()
+        try await target.close()
+    }
+
+    func testReturnBackupRejectsDuplicateAndUnrelatedReferences() async throws {
+        let source = try store()
+        let first = try await record(source), second = try await record(source)
+        let image = try SyntheticFixture.imageData()
+        let records = [(first, image), (second, image)]
+        let deadline = try ReceiptDate(year: 2031, month: 2, day: 3)
+        let entry = ReceiptBackupReturn(receiptID: first.id, returnBy: deadline, handledAt: nil)
+        let unknown = ReceiptBackupReturn(receiptID: UUID(), returnBy: deadline, handledAt: nil)
+        for entries in [[entry, entry], [unknown]] {
+            let url = try customArchive(records: records, version: 4, returns: entries)
+            await fails(url, expected: .invalidArchive)
+        }
+        try await source.close()
     }
 
     func testCustomWalletRuleAndManualExceptionsRestoreAcrossKeys() async throws {

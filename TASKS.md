@@ -7,7 +7,7 @@
 The wallet remains the home screen. Keep the paper projection, anchored open and return, native receipt swipes, pocket paging, section haptics and Reduce Motion path as interaction requirements.
 
 - P32-01 · Separate search changes from wallet layout work. Group receipt actions, surface the next return in Wallets and expose encrypted Keep for later on Check photo.
-- P32-02 · Close the backup gap for return deadlines and handled dates. Verify old backups, merge conflicts and notification opt-in on a new device.
+- P32-02 · Encrypted v4 backups carry return deadlines and handled dates for new receipts. Existing receipts keep local decisions. Restored notifications default to off.
 - P32-03 · Unify waiting photos, the paused import and saved drafts behind a single resume entry. Keep their storage identities and separate deletion rules. Test interruption, duplicate photos, lock and restart.
 - P32-04 · Let an explicit quick capture save locally before recognition. Run on-device work when available and resume after interruptions. Keep AI upload consent per image. Require review before using uncertain amounts in splits or reimbursement.
 - P32-05 · Focus review on missing and conflicting fields, with the original one tap away. Reuse existing automatic wallet rules and manual overrides. Measure corrections and time to save on fictional receipts.
@@ -37,7 +37,7 @@ The wallet remains the home screen. Keep the paper projection, anchored open and
 
 ## Recent shipped work · Phases 29–31
 
-PDF import and sharing, notes, tags, reimbursement export, custom wallets with rules and encrypted backup, an offline sample, return deadlines, linked refunds and manual return handling are in main. Return reminder metadata is stored separately from receipt backups.
+PDF import and sharing, notes, tags, reimbursement export, custom wallets with rules and encrypted backup, an offline sample, return deadlines, linked refunds and manual return handling are in main.
 
 ## Phase 28 · Shopping List
 

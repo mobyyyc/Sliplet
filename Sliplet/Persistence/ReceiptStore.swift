@@ -397,6 +397,11 @@ actor ReceiptStore {
     private static let returnReminderContext = "Sliplet/receipt-return/v1/"
 
     func returnReminders() throws -> [UUID: ReceiptReturnReminder] {
+        try Self.readReturnReminders(database, cipher: cipher)
+    }
+
+    private static func readReturnReminders(_ database: ReceiptSQLiteDatabase, cipher: ReceiptStoreCipher)
+        throws -> [UUID: ReceiptReturnReminder] {
         var reminders: [UUID: ReceiptReturnReminder] = [:]
         for row in try database.run("SELECT name, value FROM metadata WHERE name GLOB ?", [.text(Self.returnReminderPrefix + "*")]) {
             guard case .text(let name) = row[0], case .blob(let sealed) = row[1],
@@ -413,15 +418,19 @@ actor ReceiptStore {
                            permit: ReceiptOperationPermit? = nil) throws {
         try database.transaction(permit: permit) {
             guard try load(receiptID) != nil else { throw ReceiptStoreError.notFound }
-            let key = Self.returnReminderPrefix + receiptID.uuidString
-            if let reminder {
-                let payload = try cipher.seal(JSONEncoder().encode(reminder),
-                                              context: Self.returnReminderContext + receiptID.uuidString)
-                try database.run("INSERT INTO metadata(name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
-                                 [.text(key), .blob(payload)])
-            } else {
-                try database.run("DELETE FROM metadata WHERE name = ?", [.text(key)])
-            }
+            try writeReturnReminder(reminder, for: receiptID)
+        }
+    }
+
+    private func writeReturnReminder(_ reminder: ReceiptReturnReminder?, for receiptID: UUID) throws {
+        let key = Self.returnReminderPrefix + receiptID.uuidString
+        if let reminder {
+            let payload = try cipher.seal(JSONEncoder().encode(reminder),
+                                          context: Self.returnReminderContext + receiptID.uuidString)
+            try database.run("INSERT INTO metadata(name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                             [.text(key), .blob(payload)])
+        } else {
+            try database.run("DELETE FROM metadata WHERE name = ?", [.text(key)])
         }
     }
 
@@ -877,11 +886,15 @@ actor ReceiptStore {
                 let list = try shoppingList()
                 let wallets = try walletCollections()
                 let writer = try ReceiptBackupArchive.Writer(url: url, password: password)
-                let version = wallets.isEmpty ? (list.items.isEmpty ? 1 : 2) : 3
+                let returns = try returnReminders().map { id, reminder in
+                    ReceiptBackupReturn(receiptID: id, returnBy: reminder.returnBy, handledAt: reminder.handledAt)
+                }
+                let version = if !returns.isEmpty { 4 } else if !wallets.isEmpty { 3 } else { list.items.isEmpty ? 1 : 2 }
                 let manifest = ReceiptBackupManifest(version: version,
                     storeSchema: Self.schemaVersion, createdAt: Date(), receiptCount: Int(count),
                     walletSettings: try walletSettings(), shoppingItemCount: list.items.isEmpty ? nil : list.items.count,
-                    customWalletCount: wallets.isEmpty ? nil : wallets.count)
+                    customWalletCount: wallets.isEmpty ? nil : wallets.count,
+                    returnCount: returns.isEmpty ? nil : returns.count)
                 try writer.write(JSONEncoder().encode(manifest), maximum: 16_384, permit: permit)
                 // Query identities only. Never load every encrypted image into memory at once.
                 for row in try database.run("SELECT id FROM receipts ORDER BY id") {
@@ -899,6 +912,9 @@ actor ReceiptStore {
                 }
                 if !wallets.isEmpty {
                     try writer.write(JSONEncoder().encode(wallets), maximum: Self.maximumRecordBytes, permit: permit)
+                }
+                if !returns.isEmpty {
+                    try writer.write(JSONEncoder().encode(returns), maximum: Self.maximumRecordBytes, permit: permit)
                 }
                 try writer.finish()
             }
@@ -953,13 +969,16 @@ actor ReceiptStore {
         catch let error as ReceiptBackupError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch { throw ReceiptBackupError.invalidArchive }
-        guard (1...3).contains(manifest.version), manifest.storeSchema == Self.schemaVersion else { throw ReceiptBackupError.unsupported }
+        guard (1...4).contains(manifest.version), manifest.storeSchema == Self.schemaVersion else { throw ReceiptBackupError.unsupported }
         let shoppingCount = manifest.shoppingItemCount
         let walletCount = manifest.customWalletCount
         guard shoppingCount.map({ $0 > 0 }) ?? true, walletCount.map({ $0 > 0 }) ?? true,
               (manifest.version >= 2 || shoppingCount == nil),
               (manifest.version != 2 || shoppingCount != nil),
-              (manifest.version == 3) == (walletCount != nil) else { throw ReceiptBackupError.invalidArchive }
+              (manifest.version >= 3 || walletCount == nil),
+              (manifest.version != 3 || walletCount != nil),
+              (manifest.version == 4) == (manifest.returnCount != nil),
+              manifest.returnCount.map({ $0 > 0 && $0 <= manifest.receiptCount }) ?? true else { throw ReceiptBackupError.invalidArchive }
         guard (0...ReceiptBackupArchive.maximumReceipts).contains(manifest.receiptCount),
               manifest.createdAt.timeIntervalSince1970.isFinite else { throw ReceiptBackupError.limit }
         try database.transaction(permit: permit) {
@@ -999,6 +1018,21 @@ actor ReceiptStore {
                 }
                 try writeWalletCollections(wallets)
             }
+            if let count = manifest.returnCount {
+                let bytes = try reader.read(maximum: Self.maximumRecordBytes, permit: permit)
+                guard let entries = try? JSONDecoder().decode([ReceiptBackupReturn].self, from: bytes),
+                      entries.count == count else { throw ReceiptBackupError.invalidArchive }
+                var seen = Set<UUID>()
+                for entry in entries {
+                    try permit.check()
+                    guard ids.contains(entry.receiptID), seen.insert(entry.receiptID).inserted else {
+                        throw ReceiptBackupError.invalidArchive
+                    }
+                    let reminder = ReceiptReturnReminder(token: UUID(), returnBy: entry.returnBy,
+                                                         notifyAt: nil, handledAt: entry.handledAt)
+                    try writeReturnReminder(reminder, for: entry.receiptID)
+                }
+            }
             try reader.finish()
             let payload = try cipher.seal(JSONEncoder().encode(manifest.walletSettings), context: "RcpLens/wallet-settings/v1")
             try database.run("INSERT INTO metadata(name, value) VALUES ('wallet-settings', ?)", [.blob(payload)])
@@ -1030,6 +1064,8 @@ actor ReceiptStore {
         guard rows.count == prepared.manifest.receiptCount else { throw ReceiptBackupError.invalidArchive }
         var added = 0, skipped = 0, conflicts = 0
         var unrelatedReceiptIDs = Set<UUID>()
+        var returns = try Self.readReturnReminders(staged, cipher: stagingCipher)
+        guard returns.count == (prepared.manifest.returnCount ?? 0) else { throw ReceiptBackupError.invalidArchive }
         for row in rows {
             try permit.check()
             guard case .text(let text) = row[0], let id = UUID(uuidString: text),
@@ -1037,6 +1073,8 @@ actor ReceiptStore {
                   case .blob(let payload) = payloadRow[0] else { throw ReceiptBackupError.invalidArchive }
             let incoming = try Self.decode(payload, id: id, cipher: stagingCipher)
             if let existing = try load(id) {
+                // Respect local edits, including a reminder explicitly removed after export.
+                returns.removeValue(forKey: id)
                 skipped += 1
                 if incoming != existing { conflicts += 1 }
                 if incoming.asset != existing.asset { unrelatedReceiptIDs.insert(id) }
@@ -1048,6 +1086,7 @@ actor ReceiptStore {
             }
         }
         var preview = ReceiptBackupPreview(total: rows.count, added: added, skipped: skipped, conflicts: conflicts)
+        preview.returns = returns
         var shoppingToSave: ShoppingList?
         if let count = prepared.manifest.shoppingItemCount {
             let incoming = try Self.readShoppingList(staged, cipher: stagingCipher)
@@ -1108,6 +1147,9 @@ actor ReceiptStore {
                     let bytes = try Self.asset(record, db: staged, cipher: stagingCipher)
                     try Self.validateBackupEntry(record, bytes: bytes)
                     try insertBackupEntry(record, bytes: bytes)
+                    if let reminder = preview.returns[id] {
+                        try writeReturnReminder(reminder, for: id)
+                    }
                 }
                 do {
                     if let mergedList { try writeShoppingList(mergedList) }

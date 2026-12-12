@@ -68,6 +68,12 @@ struct ReceiptBackupView: View {
                                     LabeledContent("Assignments with conflicting receipts skipped", value: "\(wallets.skippedAssignments)")
                                 }
                             }
+                            if !preview.returns.isEmpty {
+                                LabeledContent("Return dates to restore", value: "\(preview.returns.count)")
+                                LabeledContent("Already handled", value: "\(preview.returns.values.count(where: \.isHandled))")
+                                Text("Notifications stay off for restored returns.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                             Text("Restore adds missing data and keeps your existing records and preferences. A custom wallet is skipped if its name or ID already exists.")
                                 .font(.footnote).foregroundStyle(.secondary)
                             Button(restoreTitle(preview)) { workspace.confirmBackupRestore() }
@@ -110,7 +116,7 @@ struct ReceiptBackupView: View {
                                     .disabled(!passwordValid || workspace.backupBusy).accessibilityIdentifier("chooseBackupFile")
                             }
                         } footer: {
-                            Text(mode == .export ? "Includes receipts and originals, edits, review notes, stars, archive and split choices, custom wallets and their rules and assignments, wallet preferences, and your Shopping List. Sliplet encrypts the file before saving to Files." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
+                            Text(mode == .export ? "Includes receipts and originals, edits, review notes, stars, archive and split choices, return dates and handled status, custom wallets and their rules and assignments, wallet preferences, and your Shopping List. Sliplet encrypts the file before saving to Files." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
                         }
                     }
                     if workspace.backupBusy { Section { ProgressView(mode == .export ? "Encrypting backup…" : "Checking or restoring backup…") } }
