@@ -115,30 +115,36 @@ struct ReceiptReviewDraft: Codable, Equatable, Sendable {
     }
     var reconciliation: ReceiptReconciliation {
         var issues: [String] = []
-        var firstTarget: ReceiptReviewSection?
+        var fixes: [ReceiptReconciliation.Fix] = []
+        var positions: [ReceiptReviewSection: Int] = [:]
         func issue(_ message: String, _ target: ReceiptReviewSection) {
-            issues.append(message)
-            if firstTarget == nil { firstTarget = target }
+            if !issues.contains(message) { issues.append(message) }
+            if let index = positions[target] {
+                fixes[index].messages.append(message)
+            } else {
+                positions[target] = fixes.count
+                fixes.append(.init(target: target, messages: [message]))
+            }
         }
         let f = fields
         if f.merchant == nil { issue("Merchant is missing.", .receipt) }
         if f.purchaseDate == nil { issue("Choose the printed purchase date.", .date) }
         if f.currency == nil { issue("Choose the currency printed on the receipt, or verify it with the store.", .currency) }
         if f.items.isEmpty { issue("Add the missing purchases.", .items) }
-        if let line = lines.first(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+        for line in lines where line.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             issue("Each line needs a description.", .line(line.id))
         }
-        if let line = lines.first(where: { !$0.quantity.isEmpty && ExactInput.decimal($0.quantity) == nil }) {
+        for line in lines where !line.quantity.isEmpty && ExactInput.decimal(line.quantity) == nil {
             issue("Quantities must be positive decimals (for example 1 or 0.375).", .line(line.id))
         }
         let scale = f.currency?.minorUnitScale ?? 2
-        if let line = lines.first(where: { ExactInput.money($0.amount, scale: scale) == nil }) {
+        for line in lines where ExactInput.money(line.amount, scale: scale) == nil {
             issue("Every line needs a valid printed amount.", .line(line.id))
         }
-        if let line = lines.first(where: { !$0.editableUnitPrice.isEmpty && ExactInput.money($0.editableUnitPrice, scale: scale) == nil }) {
+        for line in lines where !line.editableUnitPrice.isEmpty && ExactInput.money(line.editableUnitPrice, scale: scale) == nil {
             issue("Check unit prices for the selected currency.", .line(line.id))
         }
-        if let line = lines.first(where: { $0.kind == "discount" && (ExactInput.money($0.amount, scale: scale) ?? 0) > 0 }) {
+        for line in lines where line.kind == "discount" && (ExactInput.money(line.amount, scale: scale) ?? 0) > 0 {
             issue("Enter discounts as negative amounts.", .line(line.id))
         }
         if f.total == nil { issue("The printed total is missing or invalid.", .total) }
@@ -167,7 +173,7 @@ struct ReceiptReviewDraft: Codable, Equatable, Sendable {
             }
         } catch { issue("These values exceed supported arithmetic bounds or use inconsistent currencies.", .total) }
         if (try? validateAssistedReadings()) == nil { issue("Check the changes made using the original photo.", .receipt) }
-        return ReceiptReconciliation(issues: issues, difference: difference, subtotalNote: subtotalNote, firstTarget: firstTarget)
+        return ReceiptReconciliation(issues: issues, difference: difference, subtotalNote: subtotalNote, fixes: fixes)
     }
     var canFinalize: Bool { reconciliation.issues.isEmpty }
     /// Drafts allow missing fields, never malformed typed values that would be silently discarded.
@@ -201,7 +207,12 @@ struct ReceiptReconciliation: Equatable, Sendable {
     let issues: [String]
     let difference: Int64?
     let subtotalNote: String?
-    let firstTarget: ReceiptReviewSection?
+    struct Fix: Equatable, Sendable {
+        let target: ReceiptReviewSection
+        var messages: [String]
+    }
+    let fixes: [Fix]
+    var firstTarget: ReceiptReviewSection? { fixes.first?.target }
 }
 
 extension String {

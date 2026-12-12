@@ -8,6 +8,7 @@ struct ReceiptReviewView: View {
     @State private var pendingDate = Date()
     @State private var focusedCheck: ReceiptReviewGuidance?
     @State private var showSuggestions = false
+    @State private var showOtherFixes = false
     @State private var allChecks = false
     @State private var showChecked = false
     private var reconciliationResult: ReceiptReconciliation { workspace.draft.reconciliation }
@@ -44,25 +45,59 @@ struct ReceiptReviewView: View {
     private var paperReview: some View {
         let draft = workspace.draft
         let reconciliation = draft.reconciliation
-        let guidance = checks
+        let guidance = ReceiptReviewGuidance.checks(draft: draft, extraction: workspace.extraction,
+                                                    reconciliation: reconciliation)
         let pending = guidance.filter { !$0.isChecked(in: draft) }
         let checked = guidance.filter { $0.isChecked(in: draft) }
         let fields = draft.fields
         var attention = Set(pending.compactMap(paperTarget))
-        if let first = reconciliation.firstTarget { attention.insert(first) }
+        attention.formUnion(reconciliation.fixes.map(\.target))
+        let suggestions = pending.filter { !$0.requiresCorrection }
         if fields.currency == nil { attention.insert(.currency) }
         if fields.items.isEmpty { attention.insert(.items) }
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let target = reconciliation.firstTarget, let message = reconciliation.issues.first {
-                    blocker(target: target, message: message, correction: paperCorrection(for: target, pending: pending)) {
-                        openEditor(at: $0)
+                if let first = reconciliation.fixes.first {
+                    VStack(alignment: .leading, spacing: 0) {
+                        paperFix(first, pending: pending, primary: true)
+                        let remaining = reconciliation.fixes.dropFirst()
+                        if !remaining.isEmpty {
+                            Divider()
+                            Button { showOtherFixes.toggle() } label: {
+                                HStack {
+                                    Text("\(remaining.count) more to fix")
+                                    Spacer()
+                                    Image(systemName: showOtherFixes ? "chevron.up" : "chevron.down")
+                                        .font(.caption.weight(.semibold)).accessibilityHidden(true)
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("otherRequiredFixes")
+                            .accessibilityValue(showOtherFixes ? "Expanded" : "Collapsed")
+                            if showOtherFixes {
+                                ForEach(remaining, id: \.target) { fix in
+                                    Divider()
+                                    paperFix(fix, pending: pending, primary: false)
+                                }
+                            }
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                } else if let suggestion = suggestions.first {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Optional check").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        checkButton(suggestion)
+                    }
+                    .padding(12)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
                 }
-                paperTools(pending: pending, checked: checked)
+                paperTools(pending: reconciliation.fixes.isEmpty ? Array(suggestions.dropFirst()) : suggestions,
+                           checked: checked)
                 ReceiptPaper(
                     fields: fields, input: draft, taxedMarkers: workspace.extraction?.paperTaxedMarkers ?? [],
                     editLine: { id in
@@ -84,6 +119,14 @@ struct ReceiptReviewView: View {
         }
         .scrollClipDisabled().scrollEdgeEffectStyle(.soft, for: .vertical)
         .accessibilityIdentifier("paperReview")
+    }
+
+    private func paperFix(_ fix: ReceiptReconciliation.Fix, pending: [ReceiptReviewGuidance], primary: Bool) -> some View {
+        blocker(target: fix.target, message: fix.messages.joined(separator: " "),
+                correction: paperCorrection(for: fix.target, pending: pending), primary: primary) {
+            openEditor(at: $0)
+        }
+        .padding(.vertical, 4)
     }
 
     private func paperTools(pending: [ReceiptReviewGuidance], checked: [ReceiptReviewGuidance]) -> some View {
@@ -294,7 +337,7 @@ struct ReceiptReviewView: View {
     private func suggestionsToggle(_ count: Int) -> some View {
         Button { showSuggestions.toggle() } label: {
             HStack(spacing: 6) {
-                Text("Suggested checks")
+                Text("Optional checks")
                 Text("\(count)").monospacedDigit()
                 Image(systemName: showSuggestions ? "chevron.up" : "chevron.down")
                     .font(.caption.weight(.semibold)).accessibilityHidden(true)
@@ -335,7 +378,7 @@ struct ReceiptReviewView: View {
         return checks.first { $0.target == .receipt && $0.requiresCorrection }
     }
 
-    private func blocker(target: ReceiptReviewSection, message: String, correction: ReceiptReviewGuidance?,
+    private func blocker(target: ReceiptReviewSection, message: String, correction: ReceiptReviewGuidance?, primary: Bool = true,
                          open: @escaping (ReceiptReviewSection) -> Void) -> some View {
         Button {
             editing.wrappedValue = nil
@@ -349,7 +392,7 @@ struct ReceiptReviewView: View {
                 Image(systemName: "exclamationmark.circle.fill")
                     .foregroundStyle(.orange).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Required to finish").font(.subheadline.weight(.semibold))
+                    if primary { Text("Required to finish").font(.subheadline.weight(.semibold)) }
                     if let name = requiredLine(for: target)?.name.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
                         Text(name).font(.footnote.weight(.medium))
                     }
@@ -363,7 +406,7 @@ struct ReceiptReviewView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("reviewBlocker")
+        .accessibilityIdentifier(primary ? "reviewBlocker" : "reviewAdditionalFix")
         .accessibilityHint(correction == nil ? "Opens the field that needs attention" : "Opens editing with the original receipt")
     }
 

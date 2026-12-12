@@ -45,7 +45,7 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
         guard !requiresCorrection, let saved = draft.guidanceChecks?[id] else { return false }
         return saved == signature(in: draft)
     }
-    static func checks(draft: ReceiptReviewDraft, extraction: ReceiptExtraction?) -> [Self] {
+    static func checks(draft: ReceiptReviewDraft, extraction: ReceiptExtraction?, reconciliation: ReceiptReconciliation? = nil) -> [Self] {
         var result: [Self] = []
         func append(_ id: String, _ title: String, _ message: String, _ target: Target, _ ids: [UUID] = [], required: Bool = true) {
             result.append(Self(id: id, title: title, message: message, target: target, sourceLineIDs: ids, requiresCorrection: required))
@@ -146,7 +146,7 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
                     requiresCorrection: true)
             } else { result.append(group) }
         }
-        if let difference = draft.reconciliation.difference, difference != 0 {
+        if let difference = (reconciliation ?? draft.reconciliation).difference, difference != 0 {
             append("difference", "Check the difference", "Compare every purchase and adjustment with the original. Matching totals alone never confirms accuracy.", .total)
         }
         return result

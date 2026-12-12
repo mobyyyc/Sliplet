@@ -341,12 +341,55 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
     }
 
+    func testFictionalReviewTimeToSave() {
+        for missing in [false, true] {
+            let app = missing
+                ? sendAuditFixture("--p902-long-read", flags: ["--t05-dark", "--p1702-missing-last-amount"])
+                : sendAuditFixture("--p901-clean-read")
+            XCTAssertTrue(app.scrollViews["paperReview"].waitForExistence(timeout: 12))
+            let start = ContinuousClock.now
+            var corrections = 0
+            let blocker = app.buttons["reviewBlocker"]
+            XCTAssertEqual(blocker.exists, missing)
+            if missing {
+                XCTAssertTrue(blocker.label.contains("FICTIONAL ITEM 36"))
+                blocker.tap()
+                let amount = app.textFields["focusedLineAmount"]
+                XCTAssertTrue(amount.waitForExistence(timeout: 10))
+                reveal(amount, in: app)
+                amount.tap()
+                amount.typeText("1.00")
+                app.buttons["applyFocusedCorrection"].tap()
+                XCTAssertTrue(blocker.waitForNonExistence(timeout: 10))
+                corrections += 1
+            }
+            let finish = app.buttons["finishSave"]
+            XCTAssertTrue(finish.isEnabled)
+            finish.tap()
+            XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 12))
+            print("Fictional review: corrections=\(corrections), time to detail=\(start.duration(to: .now))")
+            app.terminate()
+        }
+    }
+
     func testPartialReadMarksMissingFieldsDirectlyOnThePaper() {
         let app = sendAuditFixture("--p2303-missing-header-and-total", flags: ["--t05-dark"])
         let paper = app.scrollViews["paperReview"]
         XCTAssertTrue(paper.waitForExistence(timeout: 12))
         let blocker = app.buttons["reviewBlocker"]
         XCTAssertTrue(blocker.label.contains("Merchant"))
+        let more = app.buttons["otherRequiredFixes"]
+        XCTAssertTrue(more.exists)
+        more.tap()
+        let fixes = app.buttons.matching(identifier: "reviewAdditionalFix")
+        XCTAssertTrue(fixes.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(fixes.count, 3)
+        XCTAssertTrue(fixes.element(boundBy: 0).label.contains("date"))
+        fixes.element(boundBy: 1).tap()
+        XCTAssertTrue(app.textFields["focusedTotal"].waitForExistence(timeout: 10))
+        app.buttons["cancelFocusedCorrection"].tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
         let merchant = paper.buttons["reviewPaperMerchant"]
         let date = paper.buttons["reviewPaperDate"]
         let subtotal = paper.buttons["reviewPaperSubtotal"]

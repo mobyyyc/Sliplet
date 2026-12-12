@@ -152,6 +152,27 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         d.lines[1].amount = "1.00"; XCTAssertFalse(d.canFinalize)
         d.lines[0].quantity = "-1"; XCTAssertFalse(d.canSaveDraft)
     }
+    func testReviewGroupsMissingFieldsByLineAndKeepsIndependentConflicts() {
+        var input = draft()
+        let first = input.lines[0].id, second = input.lines[1].id
+        input.lines[0].name = ""
+        input.lines[0].amount = ""
+        input.lines[1].amount = ""
+        let fixes = input.reconciliation.fixes
+        XCTAssertEqual(fixes.map(\.target), [.line(first), .line(second)])
+        XCTAssertEqual(fixes.first?.messages.count, 2)
+        XCTAssertEqual(input.reconciliation.issues.count, 2)
+        input = draft()
+        input.total = "19.00"
+        input.subtotal = "18.00"
+        XCTAssertEqual(input.reconciliation.fixes.map(\.target), [.total, .subtotal])
+        input.total = draft().total
+        XCTAssertEqual(input.reconciliation.fixes.map(\.target), [.subtotal])
+        input.subtotal = draft().subtotal
+        XCTAssertTrue(input.reconciliation.fixes.isEmpty)
+        XCTAssertTrue(input.canFinalize)
+    }
+
     func testFirstReviewBlockerPointsToMissingReceiptField() {
         var input = draft()
         input.date = ""
