@@ -6,6 +6,7 @@ struct ReceiptSharedInboxView: View {
     let addition: SharedReceiptInbox.Addition?
     let review: (UUID) -> Void
     let resume: () -> Void
+    let openDraft: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var discardID: UUID?
@@ -19,13 +20,13 @@ struct ReceiptSharedInboxView: View {
     var body: some View {
         NavigationStack {
             inbox
-                .navigationTitle("Waiting receipts")
+                .navigationTitle("To review")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
                 .navigationDestination(item: $preview) { photo in
-                    ReceiptWaitingSourceView(id: photo.id, number: photo.number)
+                    ReceiptWaitingSourceView(inbox: workspace.sharedInbox, id: photo.id, number: photo.number)
                 }
         }
         .disabled(workspace.saving)
@@ -83,7 +84,7 @@ struct ReceiptSharedInboxView: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Continue import").font(.headline)
-                                Text("Finish or discard this import before starting another.")
+                                Text(workspace.sharedReceiptIDs.isEmpty ? "Pick up where you left off." : "Finish this import to start a waiting receipt.")
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
@@ -96,16 +97,32 @@ struct ReceiptSharedInboxView: View {
                 }
             }
 
-            if workspace.sharedReceiptIDs.isEmpty {
+            if workspace.reviewInboxCount == 0 {
                 ContentUnavailableView("No receipts to review", systemImage: "tray")
                     .listRowBackground(Color.clear)
-            } else {
+            } else if !workspace.sharedReceiptIDs.isEmpty {
                 Section {
                     ForEach(Array(workspace.sharedReceiptIDs.enumerated()), id: \.element) { index, id in
                         row(id, number: index + 1)
                     }
                 } header: {
                     Text(workspace.sharedReceiptIDs.count == 1 ? "1 receipt waiting" : "\(workspace.sharedReceiptIDs.count) receipts waiting")
+                }
+            }
+            if workspace.savedDraftShortcutCount > 0 {
+                Section("Saved drafts") {
+                    ForEach(workspace.activeSavedDrafts) { record in
+                        Button { openDraft(record.id) } label: {
+                            HStack {
+                                ReceiptSummary(record: record, showsReviewStatus: false)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                chevron
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ReceiptRowPressStyle())
+                        .accessibilityIdentifier("savedDraft-" + record.id.uuidString)
+                    }
                 }
             }
         }
@@ -130,7 +147,7 @@ struct ReceiptSharedInboxView: View {
             else { review(id) }
         } label: {
             HStack(spacing: 14) {
-                ReceiptSharedThumbnail(id: id, emphasized: next)
+                ReceiptSharedThumbnail(inbox: workspace.sharedInbox, id: id, emphasized: next)
                 VStack(alignment: .leading, spacing: 4) {
                     if next {
                         Text("Receipt \(number)").font(.headline)
@@ -157,6 +174,7 @@ struct ReceiptSharedInboxView: View {
 }
 
 private struct ReceiptSharedThumbnail: View {
+    let inbox: SharedReceiptInbox
     let id: UUID
     let emphasized: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -179,7 +197,7 @@ private struct ReceiptSharedThumbnail: View {
         .accessibilityHidden(true)
         .task(id: id) {
             let thumbnail = await Task.detached(priority: .utility) { () -> UIImage? in
-                guard let image = try? SharedReceiptInbox().thumbnail(id) else { return nil }
+                guard let image = try? inbox.thumbnail(id) else { return nil }
                 return UIImage(cgImage: image)
             }.value
             guard !Task.isCancelled else { return }
@@ -191,6 +209,7 @@ private struct ReceiptSharedThumbnail: View {
 }
 
 private struct ReceiptWaitingSourceView: View {
+    let inbox: SharedReceiptInbox
     let id: UUID
     let number: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -218,7 +237,7 @@ private struct ReceiptWaitingSourceView: View {
         .navigationTitle("Receipt \(number)")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: id) {
-            let photo = await Task.detached(priority: .userInitiated) { try? SharedReceiptInbox().read(id) }.value
+            let photo = await Task.detached(priority: .userInitiated) { try? inbox.read(id) }.value
             guard !Task.isCancelled else { return }
             bytes = photo
             unavailable = photo == nil

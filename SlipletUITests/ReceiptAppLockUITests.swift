@@ -27,7 +27,7 @@ import XCTest
     }
     func testSettingsEnableAndFiveMinuteDefault() {
         let app = launch("settings")
-        XCTAssertTrue(app.buttons["walletSettings"].waitForExistence(timeout: 30)); app.buttons["walletSettings"].tap()
+        openWalletSettings(app)
         let toggle = app.switches["appLockSetting"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
@@ -56,8 +56,19 @@ import XCTest
         app.terminate()
     }
 
+    private func openWalletSettings(_ app: XCUIApplication) {
+        let settings = app.buttons["walletSettings"]
+        if !settings.waitForExistence(timeout: 3), app.buttons["OverflowBarButtonItem"].exists {
+            app.buttons["OverflowBarButtonItem"].tap()
+            app.buttons["Settings"].tap()
+            return
+        }
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+    }
+
     private func enableLock(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["walletSettings"].waitForExistence(timeout: 30)); app.buttons["walletSettings"].tap()
+        openWalletSettings(app)
         let toggle = app.switches["appLockSetting"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()

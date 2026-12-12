@@ -152,7 +152,6 @@ struct ReceiptWalletScene: View {
     let hapticFeedbackEnabled: Bool
     var openOverview: (String?) -> Void
     var openShoppingList: () -> Void
-    var openSavedDrafts: () -> Void
     var editNote: () -> Void
     var editTags: () -> Void
     var requestDelete: (ReceiptRecord) -> Void
@@ -815,10 +814,7 @@ struct ReceiptWalletScene: View {
     private func standardWalletPocket(in geometry: GeometryProxy, _ jump: @escaping () -> Void) -> some View {
         let crown = WalletCrown(count: records.count, title: page?.scope == .all ? "Sliplet" : page?.title ?? "Sliplet",
                                filtered: workspace.hasBrowseFilters,
-                    draftCount: workspace.savedDraftShortcutCount, showDrafts: {
-                        saveWalletPosition(in: geometry)
-                        openSavedDrafts()
-                    }, showOverview: {
+                    showOverview: {
                         saveWalletPosition(in: geometry)
                         openOverview(records.last.flatMap(ReceiptHistory.monthKey))
                     }, openShoppingList: openShoppingList, jumpToLatest: jump)
@@ -1063,8 +1059,6 @@ private struct WalletCrown: View {
     let count: Int
     var title = "Sliplet"
     var filtered = false
-    let draftCount: Int
-    var showDrafts: () -> Void
     var showOverview: () -> Void
     var openShoppingList: () -> Void
     var jumpToLatest: () -> Void
@@ -1081,14 +1075,7 @@ private struct WalletCrown: View {
                     Text(title).font(.system(.title2, design: .serif, weight: .semibold)).lineLimit(1)
                         .shadow(color: palette.stampShadow, radius: 0, y: 1)
                         .accessibilityIdentifier("walletHeading")
-                    if draftCount > 0 && !typeSize.isAccessibilitySize {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { savedCount; draftButton }.fixedSize(horizontal: true, vertical: false)
-                            VStack(alignment: .leading, spacing: 0) { savedCount; draftButton }
-                        }
-                    } else {
-                        savedCount
-                    }
+                    savedCount
                 }
                 Spacer(minLength: 6)
                 if !typeSize.isAccessibilitySize {
@@ -1113,7 +1100,6 @@ private struct WalletCrown: View {
                         .accessibilityIdentifier("latestReceipt")
                 }
             }
-            if draftCount > 0 && typeSize.isAccessibilitySize { draftButton }
             if typeSize.isAccessibilitySize {
                 Button(action: openShoppingList) {
                     HStack(spacing: 9) {
@@ -1146,21 +1132,6 @@ private struct WalletCrown: View {
             .font(.subheadline).lineLimit(1).minimumScaleFactor(0.6)
     }
 
-    private var draftButton: some View {
-        Button(action: showDrafts) {
-            Text(draftCount == 1 ? "1 draft" : "\(draftCount) drafts").font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(palette.ink.opacity(0.12), in: .capsule)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Saved drafts")
-        .accessibilityValue(draftCount == 1 ? "1 saved draft" : "\(draftCount) saved drafts")
-        .accessibilityIdentifier("savedDraftShortcut")
-    }
 }
 
 /// A shallow scooped mouth sits in front of the inserted papers, with a separate leather welt.

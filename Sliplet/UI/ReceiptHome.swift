@@ -46,7 +46,7 @@ struct ReceiptHome: View {
     @State private var sharedReceiptAddition: SharedReceiptInbox.Addition?
     @State private var sharedReceiptSelection: SharedReceiptSelection?
     private enum SharedReceiptSelection {
-        case review(UUID), resume
+        case review(UUID), resume, draft(UUID)
     }
     @State private var duplicateSave: DuplicateSave?
     private struct DuplicateSave {
@@ -68,10 +68,8 @@ struct ReceiptHome: View {
     @State private var settings = false
     @State private var recoveryAISettings = false
     @State private var walletInformation = false
-    @State private var showingSavedDrafts = false
     @State private var showingShoppingList = false
     @State private var showingRefunds = false
-    @State private var chosenSavedDraft: UUID?
     @State private var purchaseOverview: ReceiptOverviewNavigation?
     @State private var presentedPurchaseOverview: ReceiptOverviewNavigation?
     @State private var overviewReceiptID: UUID?
@@ -195,7 +193,7 @@ struct ReceiptHome: View {
               workspace.flow == .wallet || workspace.flow == .detail,
               !showingReturnReminder, !showingReceiptNote, !showingReceiptTags, !showingBulkTags, selectedSearchReceipts == nil, !settings, !sharingReceipt, !walletInformation, !showingShoppingList,
               !workspace.splitVisible, !workspace.sourceVisible, workspace.detailLine == nil,
-              !workspace.searchFiltersExpanded, !showingSavedDrafts, !showingSharedReceipts,
+              !workspace.searchFiltersExpanded, !showingSharedReceipts,
               presentedPurchaseOverview == nil, walletPresentation == nil, !showingRefunds,
               cameraSession == nil, !workspace.importReplacementReady,
               photoPickerMode == nil, !files, !delete, !importChoices else { return nil }
@@ -356,13 +354,6 @@ struct ReceiptHome: View {
                 ReceiptLockScreen()
             }
         }
-        .sheet(isPresented: $showingSavedDrafts, onDismiss: {
-            let id = chosenSavedDraft
-            chosenSavedDraft = nil
-            if session == workspace.sessionID, let id { workspace.resumeSavedDraft(id) }
-        }) {
-            savedDraftPicker
-        }
         .sheet(item: $presentedPurchaseOverview, onDismiss: finishOverviewPresentation) { navigation in
             if workspace.privacyCovered {
                 ReceiptLockScreen()
@@ -416,7 +407,11 @@ struct ReceiptHome: View {
                 }, resume: {
                     sharedReceiptSelection = .resume
                     showingSharedReceipts = false
+                }, openDraft: { id in
+                    sharedReceiptSelection = .draft(id)
+                    showingSharedReceipts = false
                 })
+                .dynamicTypeSize(typeSize)
             }
         }
         .disabled(workspace.saving)
@@ -957,64 +952,83 @@ struct ReceiptHome: View {
         switch selection {
         case .review(let id): workspace.reviewSharedReceipt(id)
         case .resume: workspace.resumePendingImport()
+        case .draft(let id): workspace.resumeSavedDraft(id)
         case nil: break
         }
     }
 
-    private var waitingPhotoCount: Int { workspace.sharedReceiptIDs.count }
+    private struct ReviewAction {
+        let title: String
+        let id: String
+        let value: String
+        let perform: () -> Void
+    }
 
-    private var waitingPhotoLabel: String {
-        waitingPhotoCount == 1 ? "1 receipt waiting" : "\(waitingPhotoCount) receipts waiting"
+    private var reviewAction: ReviewAction? {
+        let count = workspace.reviewInboxCount
+        guard count > 0 else { return nil }
+        if count > 1 {
+            return ReviewAction(title: "To review", id: "reviewInbox", value: "\(count) receipts") {
+                showingSharedReceipts = true
+            }
+        }
+        if workspace.hasPendingImport {
+            return ReviewAction(title: "Continue import", id: "resumePendingImport", value: "") {
+                workspace.resumePendingImport()
+            }
+        }
+        if let id = workspace.sharedReceiptIDs.first {
+            return ReviewAction(title: "Review receipt", id: "reviewNextSharedReceipt", value: "1 receipt waiting") {
+                workspace.reviewSharedReceipt(id)
+            }
+        }
+        guard let id = workspace.activeSavedDrafts.first?.id else { return nil }
+        return ReviewAction(title: "Resume draft", id: "savedDraftShortcut", value: "1 saved draft") {
+            workspace.resumeSavedDraft(id)
+        }
     }
 
     @ViewBuilder private var walletImportActions: some View {
-        if workspace.hasPendingImport || waitingPhotoCount > 0 {
-            let continuing = workspace.hasPendingImport
-            let title = continuing ? "Continue import" : "Review next receipt"
-            VStack(spacing: 8) {
-                if continuing, let message = workspace.importCheckpointError {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 10) {
-                    Button {
-                        if continuing { workspace.resumePendingImport() }
-                        else if let first = workspace.sharedReceiptIDs.first { workspace.reviewSharedReceipt(first) }
-                    } label: {
-                        HStack(spacing: 10) {
+        let count = workspace.reviewInboxCount
+        let pending = workspace.hasPendingImport
+        let waiting = workspace.sharedReceiptIDs.count
+        VStack(spacing: 8) {
+            if pending, let message = workspace.importCheckpointError {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                if let action = reviewAction {
+                    Button(action: action.perform) {
+                        HStack(spacing: 8) {
                             if !typeSize.isAccessibilitySize {
-                                Image(systemName: continuing ? "doc.viewfinder" : "tray.and.arrow.down")
+                                Image(systemName: count > 1 ? "tray" : "doc.viewfinder")
                                     .accessibilityHidden(true)
                             }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(title).fontWeight(.semibold)
-                                if waitingPhotoCount > 0 {
-                                    Text(waitingPhotoLabel).font(.caption).opacity(0.83)
-                                        .contentTransition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .identity : .numericText())
-                                        .animation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeInOut(duration: 0.20),
-                                                   value: waitingPhotoCount)
-                                }
+                            Text(action.title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                            if count > 1 {
+                                Text(count, format: .number).monospacedDigit()
+                                    .contentTransition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .identity : .numericText())
                             }
-                            .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.vertical, 3)
                     }
                     .buttonStyle(ReceiptProminentStyle())
-                    .accessibilityLabel(title)
-                    .accessibilityValue(waitingPhotoCount == 0 ? "" : waitingPhotoLabel)
-                    .accessibilityIdentifier(continuing ? "resumePendingImport" : "reviewNextSharedReceipt")
-                    importTaskOptions(continuing: continuing)
+                    .accessibilityLabel(action.title)
+                    .accessibilityValue(action.value)
+                    .accessibilityIdentifier(action.id)
+                }
+                if pending || (count == 1 && waiting == 1) {
+                    importTaskOptions(continuing: pending)
+                } else {
+                    anchoredImportChoices {
+                        Button { selectingReplacement = false; importChoices = true } label: {
+                            Image(systemName: "plus").font(.title.weight(.bold))
+                        }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: count == 0 ? 64 : 48))
+                            .accessibilityLabel("Import receipt").accessibilityIdentifier("import")
+                    }
                 }
             }
-            .frame(maxWidth: .infinity)
-        } else {
-            anchoredImportChoices {
-                Button { selectingReplacement = false; importChoices = true } label: {
-                    Image(systemName: "plus").font(.title.weight(.bold))
-                }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
-                    .accessibilityLabel("Import receipt").accessibilityIdentifier("import")
-            }
-            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func bottomActions(for screenFlow: ReceiptWorkspace.Flow) -> some View {
@@ -1285,7 +1299,7 @@ struct ReceiptHome: View {
     private func importTaskOptions(continuing: Bool) -> some View {
         anchoredImportChoices {
             Menu {
-                if waitingPhotoCount > 0 {
+                if !continuing {
                     Section {
                         Button("View waiting receipts", systemImage: "tray") { showingSharedReceipts = true }
                             .accessibilityIdentifier("openSharedReceiptInbox")
@@ -1358,7 +1372,7 @@ struct ReceiptHome: View {
                 }
                 ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
                                    openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
-                                   openSavedDrafts: openSavedDrafts, editNote: { showingReceiptNote = true },
+                                   editNote: { showingReceiptNote = true },
                                    editTags: { showingReceiptTags = true }, requestDelete: requestBrowseDeletion,
                                    page: workspace.walletSummary, paging: walletPaging)
                     .id(workspace.walletScope)
@@ -1380,45 +1394,6 @@ struct ReceiptHome: View {
         delete = true
     }
 
-    private func openSavedDrafts() {
-        guard workspace.savedDraftShortcutCount > 0, !workspace.saving else { return }
-        if workspace.savedDraftShortcutCount == 1, let record = workspace.activeSavedDrafts.first {
-            workspace.resumeSavedDraft(record.id)
-        } else {
-            showingSavedDrafts = true
-        }
-    }
-
-    private var savedDraftPicker: some View {
-        NavigationStack {
-            Group {
-                if workspace.privacyCovered { ReceiptLockScreen() }
-                else if workspace.activeSavedDrafts.isEmpty {
-                    ContentUnavailableView("No drafts to review", systemImage: "checkmark.circle")
-                } else {
-                    List(workspace.activeSavedDrafts) { record in
-                        Button {
-                            chosenSavedDraft = record.id
-                            showingSavedDrafts = false
-                        } label: {
-                            ReceiptSummary(record: record, showsReviewStatus: false)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("savedDraft-" + record.id.uuidString)
-                    }
-                    .listStyle(.insetGrouped)
-                }
-            }
-            .navigationTitle("Saved drafts")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingSavedDrafts = false } }
-            }
-        }
-        .dynamicTypeSize(typeSize)
-    }
     @ViewBuilder private var debugControls: some View {
         #if DEBUG
         WorkflowTestControls(workspace: workspace)
@@ -1448,7 +1423,7 @@ struct WalletInformationView: View {
                         .accessibilityIdentifier("walletSwipeRightInfo")
                 }
                 Section("Unfinished work") {
-                    Text("Use Continue import for an unfinished photo. Tap the draft count on the wallet pocket to reopen saved drafts.")
+                    Text("Continue an unfinished receipt from the wallet. If several are waiting, tap To review to choose one.")
                 }
                 #if DEBUG
                 if !SyntheticNativePreview.enabled {

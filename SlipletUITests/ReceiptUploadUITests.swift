@@ -738,13 +738,13 @@ extension ReceiptUploadUITests {
         app.activate()
 
         let resumeImport = app.buttons["resumePendingImport"]
-        XCTAssertTrue(resumeImport.waitForExistence(timeout: 15))
-        let shortcut = app.buttons["savedDraftShortcut"]
-        XCTAssertTrue(shortcut.isHittable)
-        XCTAssertEqual(shortcut.value as? String, "2 saved drafts")
+        XCTAssertFalse(resumeImport.exists)
+        let shortcut = app.buttons["reviewInbox"]
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 15))
+        XCTAssertEqual(shortcut.value as? String, "3 receipts")
         let wallet = XCTAttachment(screenshot: app.screenshot())
         wallet.name = "Saved drafts and unfinished import in Wallet"; wallet.lifetime = .keepAlways; add(wallet)
-        let chooser = app.navigationBars["Saved drafts"]
+        let chooser = app.navigationBars["To review"]
         let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'savedDraft-'"))
         let previousPaper = app.buttons.matching(NSPredicate(
             format: "identifier MATCHES 'receipt-[0-9]+' AND label CONTAINS 'FICTIONAL PREVIEW'")).firstMatch
@@ -755,7 +755,7 @@ extension ReceiptUploadUITests {
         XCTAssertEqual(choices.count, 2)
         XCTAssertTrue(choices.element(boundBy: 0).label.contains("FICTIONAL PREVIEW"))
         XCTAssertTrue(choices.element(boundBy: 1).label.contains("SYNTHETIC MARKET"))
-        chooser.buttons["Cancel"].tap()
+        chooser.buttons["Done"].tap()
         XCTAssertTrue(chooser.waitForNonExistence(timeout: 10))
         XCTAssertEqual(previousPaper.frame.minY, previousY, accuracy: 5)
 
@@ -770,7 +770,7 @@ extension ReceiptUploadUITests {
         back.tap()
         XCTAssertTrue(shortcut.waitForExistence(timeout: 12))
         XCTAssertEqual(previousPaper.frame.minY, previousY, accuracy: 5)
-        XCTAssertTrue(resumeImport.isHittable)
+        XCTAssertFalse(resumeImport.exists)
 
         reveal(market, in: app)
         market.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.09)).tap()
@@ -779,10 +779,15 @@ extension ReceiptUploadUITests {
         XCTAssertEqual(merchant.label, "SYNTHETIC MARKET")
         XCTAssertTrue(app.buttons["receiptOptions"].waitForExistence(timeout: 10))
         app.buttons["receiptOptions"].tap(); app.buttons["Archive receipt"].tap()
-        let oneDraft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1 saved draft"), object: shortcut)
+        let oneDraft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "2 receipts"), object: shortcut)
         XCTAssertEqual(XCTWaiter.wait(for: [oneDraft], timeout: 12), .completed)
         XCTAssertTrue(market.waitForNonExistence(timeout: 10))
-        app.buttons["searchFilters"].tap()
+        if app.buttons["searchFilters"].exists {
+            app.buttons["searchFilters"].tap()
+        } else {
+            app.buttons["OverflowBarButtonItem"].tap()
+            app.buttons["Filters"].tap()
+        }
         app.buttons["filterCollection"].tap(); app.buttons["Archive"].tap()
         app.buttons["applySearchFilters"].tap()
         XCTAssertTrue(market.waitForExistence(timeout: 10))
@@ -806,7 +811,7 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(shortcut.isHittable)
         XCTAssertGreaterThanOrEqual(shortcut.frame.height, 44)
         XCTAssertLessThanOrEqual(shortcut.frame.maxX, app.frame.maxX)
-        XCTAssertLessThanOrEqual(shortcut.frame.maxY, app.buttons["import"].frame.minY)
+        XCTAssertFalse(shortcut.frame.intersects(app.buttons["import"].frame))
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Saved draft shortcut at maximum text size"; shot.lifetime = .keepAlways; add(shot)
         shortcut.tap()
@@ -1015,7 +1020,7 @@ extension ReceiptUploadUITests {
             app.buttons["Add"].firstMatch.tap()
         }
 
-        let inbox = app.navigationBars["Waiting receipts"]
+        let inbox = app.navigationBars["To review"]
         let importButton = app.buttons["import"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 15)); importButton.tap()
         app.buttons["Photo library"].tap()
@@ -1024,11 +1029,11 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(app.staticTexts["2 receipts waiting"].exists)
         inbox.buttons["Done"].tap()
 
-        let next = app.buttons["reviewNextSharedReceipt"]
-        XCTAssertTrue(next.waitForExistence(timeout: 8))
-        XCTAssertEqual(next.value as? String, "2 receipts waiting")
-        XCTAssertFalse(app.buttons["resumePendingImport"].exists)
-        next.tap()
+        let inboxButton = app.buttons["reviewInbox"]
+        XCTAssertTrue(inboxButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(inboxButton.value as? String, "2 receipts")
+        inboxButton.tap()
+        app.buttons["sharedInboxReceipt-1"].tap()
         let readLocal = app.buttons["readLocal"]
         let saveDraft = app.buttons["saveDraft"]
         XCTAssertTrue(readLocal.waitForExistence(timeout: 12)); readLocal.tap()
@@ -1041,8 +1046,7 @@ extension ReceiptUploadUITests {
 
         app.buttons["back"].tap()
         app.buttons["pauseReceiptImport"].firstMatch.tap()
-        let resume = app.buttons["resumePendingImport"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 12))
+        XCTAssertTrue(inboxButton.waitForExistence(timeout: 12))
         let options = app.buttons["pendingImportOptions"]
         options.tap(); app.buttons["pickPhotosForReview"].tap()
         selectPhotos([2])
@@ -1056,32 +1060,28 @@ extension ReceiptUploadUITests {
         app.navigationBars["Receipt 1"].buttons.firstMatch.tap()
         inbox.buttons["Done"].tap()
 
-        XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        XCTAssertEqual(resume.value as? String, "1 receipt waiting")
-        let drafts = app.buttons["savedDraftShortcut"]
-        XCTAssertTrue(drafts.isHittable)
-        XCTAssertEqual(drafts.label, "Saved drafts")
-        XCTAssertEqual(drafts.value as? String, "1 saved draft")
-        XCTAssertFalse(next.exists)
+        XCTAssertTrue(inboxButton.waitForExistence(timeout: 10))
+        XCTAssertEqual(inboxButton.value as? String, "3 receipts")
+        XCTAssertFalse(app.buttons["savedDraftShortcut"].exists)
+        XCTAssertFalse(app.buttons["resumePendingImport"].exists)
         let wallet = XCTAttachment(screenshot: app.screenshot())
         wallet.name = "Wallet with an import, a waiting photo and a saved draft"
         wallet.lifetime = .keepAlways
         add(wallet)
 
-        options.tap(); app.buttons["View waiting receipts"].tap()
+        inboxButton.tap()
         XCTAssertTrue(inbox.waitForExistence(timeout: 10))
         app.buttons["resumeImportFromSharedInbox"].tap()
         XCTAssertTrue(readLocal.waitForExistence(timeout: 12)); readLocal.tap()
         XCTAssertTrue(saveDraft.waitForExistence(timeout: 20)); saveDraft.tap()
         XCTAssertTrue(reviewAfterSave.waitForExistence(timeout: 12))
         app.buttons["back"].tap()
-        XCTAssertTrue(next.waitForExistence(timeout: 10))
-        XCTAssertEqual(next.value as? String, "1 receipt waiting")
-        XCTAssertEqual(drafts.value as? String, "2 saved drafts")
-        XCTAssertFalse(resume.exists)
-        drafts.tap()
-        let savedDrafts = app.navigationBars["Saved drafts"]
-        XCTAssertTrue(savedDrafts.waitForExistence(timeout: 10))
+        XCTAssertTrue(inboxButton.waitForExistence(timeout: 10))
+        XCTAssertEqual(inboxButton.value as? String, "3 receipts")
+        inboxButton.tap()
+        XCTAssertTrue(inbox.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["sharedInboxReceipt-1"].exists)
+        XCTAssertFalse(app.buttons["resumeImportFromSharedInbox"].exists)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'savedDraft-'" )).count, 2)
     }
 }

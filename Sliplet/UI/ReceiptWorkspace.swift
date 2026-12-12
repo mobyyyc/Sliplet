@@ -45,6 +45,9 @@ final class ReceiptWorkspace {
     private(set) var orderedReceipts: [ReceiptRecord] = []
     private(set) var activeSavedDrafts: [ReceiptRecord] = []
     var savedDraftShortcutCount: Int { hasBrowseFilters ? 0 : activeSavedDrafts.count }
+    var reviewInboxCount: Int {
+        (hasPendingImport ? 1 : 0) + sharedReceiptIDs.count + savedDraftShortcutCount
+    }
     private struct SavedDraftNavigation {
         let walletFocus: ReceiptWalletFocus?
         var returnsFromReviewToWallet = true
@@ -153,7 +156,7 @@ final class ReceiptWorkspace {
     }
     private(set) var hasPendingImport = false
     private(set) var sharedReceiptIDs: [UUID] = []
-    @ObservationIgnored private let sharedInbox: SharedReceiptInbox
+    @ObservationIgnored let sharedInbox: SharedReceiptInbox
     @ObservationIgnored private var sharedReceiptRefreshID = UUID()
     private var newlyImportedReceiptID: UUID?
 
@@ -308,6 +311,11 @@ final class ReceiptWorkspace {
                 #if DEBUG
                 if self.resetFictionalImportOnNextOpen {
                     try await opened.discardPendingImport(permit: lease)
+                    guard self.isCurrent(session) else { return }
+                    let inbox = self.sharedInbox
+                    try await Task.detached {
+                        for id in try inbox.pendingIDs() { try inbox.remove(id) }
+                    }.value
                     guard self.isCurrent(session) else { return }
                     self.resetFictionalImportOnNextOpen = false
                 }

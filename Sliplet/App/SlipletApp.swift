@@ -22,7 +22,8 @@ struct ReceiptSessionView: View {
             let service = walletPrototype ? "com.mobyyyc.RcpLens.P30-wallet-preview" : "com.mobyyyc.RcpLens.T05-synthetic-preview"
             let workspace = ReceiptWorkspace(directory: base.appendingPathComponent(directory),
                 keyProvider: KeychainReceiptStoreKey(service: service, account: "v1"),
-                returnNotifications: FictionalReceiptReturnNotifications())
+                returnNotifications: FictionalReceiptReturnNotifications(),
+                sharedInbox: SharedReceiptInbox(directory: base.appendingPathComponent(directory + "-Inbox")))
             workspace.resetFictionalImportOnNextOpen = SyntheticNativePreview.mode != "resume"
             return workspace
         }

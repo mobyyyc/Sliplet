@@ -198,7 +198,7 @@ struct SyntheticWalletNavigationPreview: View {
                     .accessibilityHidden(true)
             }
             ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
-                               openOverview: { _ in }, openShoppingList: {}, openSavedDrafts: {},
+                               openOverview: { _ in }, openShoppingList: {},
                                editNote: {}, editTags: {}, requestDelete: { pendingDelete = $0 })
                 .id(active)
                 .environment(\.receiptWalletColor, active.color)
