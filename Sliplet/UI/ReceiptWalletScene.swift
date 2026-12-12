@@ -227,7 +227,8 @@ struct ReceiptWalletScene: View {
             let viewportHeight = geometry.size.height
             let screenBottom = viewportHeight + geometry.safeAreaInsets.bottom
             // Only the part of the paper already inside the leather is clipped.
-            let pocketCut = viewportHeight - 20 - walletHeight / 2 + pocketMotion
+            let pocketTop = viewportHeight - 20 - walletHeight + pocketMotion
+            let pocketCut = pocketTop + walletHeight / 2
             let artworkStyle: WalletPaperArtwork.Style? = records.isEmpty ? nil : .init(
                 size: paperSize(in: geometry),
                 scale: displayScale,
@@ -402,6 +403,9 @@ struct ReceiptWalletScene: View {
                         #endif
                     }
                     .walletScreenEdges(in: geometry)
+                    // Draw paper into the pocket, but only start receipt gestures above its lip.
+                    .contentShape(.interaction, PaperViewport(bottom: showsPocket ? pocketTop : screenBottom,
+                                                              topInset: geometry.safeAreaInsets.top))
                     .clipShape(PaperViewport(bottom: records.isEmpty ? screenBottom : pocketCut,
                                              topInset: geometry.safeAreaInsets.top))
                 }
@@ -1565,79 +1569,11 @@ struct ReceiptWalletSettingsView: View {
     @Binding var hapticFeedbackEnabled: Bool
     @State private var backupMode: ReceiptBackupMode?
     @State private var information = false
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form {
-                Section("Display & feedback") {
-                    NavigationLink {
-                        AppearancePresetPicker(
-                            title: "Receipt paper", options: ReceiptPaperAppearance.allCases,
-                            selection: preference(\.paperAppearance), name: { $0.title },
-                            swatch: { preset in
-                                ReceiptPaperEdge().fill(paperSwatch(preset))
-                                    .overlay { ReceiptPaperEdge().stroke(.primary.opacity(0.2)) }
-                                    .overlay {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            ForEach([24, 31, 18], id: \.self) { width in
-                                                Capsule().fill(.gray.opacity(0.58)).frame(width: CGFloat(width), height: 2)
-                                            }
-                                        }.padding(.bottom, 4)
-                                    }
-                                    .frame(width: 44, height: 40)
-                            }
-                        )
-                        .disabled(workspace.saving)
-                    } label: {
-                        LabeledContent {
-                            Text(workspace.walletSettings.paperAppearance.title)
-                        } label: {
-                            HStack(spacing: 12) {
-                                ReceiptPaperEdge().fill(paperSwatch(workspace.walletSettings.paperAppearance))
-                                    .overlay { ReceiptPaperEdge().stroke(.primary.opacity(0.24)) }
-                                    .frame(width: 23, height: 28).frame(width: 30)
-                                    .accessibilityHidden(true)
-                                Text("Receipt paper")
-                            }
-                        }
-                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
-                    }
-                    .accessibilityIdentifier("paperAppearanceSetting")
-                    NavigationLink {
-                        AppearancePresetPicker(
-                            title: "Wallet color", options: ReceiptWalletColor.allCases,
-                            selection: preference(\.walletColor), name: { $0.title },
-                            swatch: { preset in
-                                let colors = preset.leatherPalette(in: scheme)
-                                return RoundedRectangle(cornerRadius: 9)
-                                    .fill(LinearGradient(colors: colors.face, startPoint: .top, endPoint: .bottom))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 7).inset(by: 3)
-                                            .stroke(colors.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                                    }
-                                    .overlay { RoundedRectangle(cornerRadius: 9).stroke(.primary.opacity(0.18)) }
-                                    .frame(width: 46, height: 34)
-                            }
-                        )
-                        .disabled(workspace.saving)
-                    } label: {
-                        LabeledContent {
-                            Text(workspace.walletSettings.walletColor.title)
-                        } label: {
-                            HStack(spacing: 12) {
-                                let colors = workspace.walletSettings.walletColor.leatherPalette(in: scheme)
-                                RoundedRectangle(cornerRadius: 7)
-                                    .fill(LinearGradient(colors: colors.face, startPoint: .top, endPoint: .bottom))
-                                    .overlay { RoundedRectangle(cornerRadius: 7).stroke(.primary.opacity(0.2)) }
-                                    .overlay { Image(systemName: "wallet.bifold").font(.caption).foregroundStyle(colors.ink) }
-                                    .frame(width: 30, height: 24).accessibilityHidden(true)
-                                Text("Wallet color")
-                            }
-                        }
-                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
-                    }
-                    .accessibilityIdentifier("walletColorSetting")
+                Section("Feedback") {
                     Toggle(isOn: $hapticFeedbackEnabled) { Label("Haptic feedback", systemImage: "waveform").labelStyle(SlipSettingsLabel()) }
                         .tint(.green)
                         .accessibilityIdentifier("hapticFeedbackSetting")
@@ -1689,58 +1625,6 @@ struct ReceiptWalletSettingsView: View {
             .sheet(isPresented: $information) { WalletInformationView() }
             .sheet(item: $backupMode, onDismiss: { workspace.cancelBackup() }) { mode in ReceiptBackupView(workspace: workspace, mode: mode) }
             .onChange(of: workspace.active) { _, active in if !active { backupMode = nil } }
-    }
-
-    private func preference<Value>(_ keyPath: WritableKeyPath<ReceiptWalletSettings, Value>) -> Binding<Value> {
-        Binding(get: { workspace.walletSettings[keyPath: keyPath] }, set: { value in
-            var settings = workspace.walletSettings
-            settings[keyPath: keyPath] = value
-            workspace.setWalletSettings(settings)
-        })
-    }
-
-    private func paperSwatch(_ appearance: ReceiptPaperAppearance) -> LinearGradient {
-        if appearance == .matchAppearance {
-            let light = appearance.paperColor(in: .light)
-            let dark = appearance.paperColor(in: .dark)
-            return LinearGradient(stops: [
-                .init(color: light, location: 0), .init(color: light, location: 0.5),
-                .init(color: dark, location: 0.5), .init(color: dark, location: 1)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing)
-        }
-        let color = appearance.paperColor(in: scheme)
-        return LinearGradient(colors: [color, color], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-}
-
-private struct AppearancePresetPicker<Preset: Identifiable & Hashable, Swatch: View>: View {
-    let title: String
-    let options: [Preset]
-    @Binding var selection: Preset
-    let name: (Preset) -> String
-    let swatch: (Preset) -> Swatch
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        Form {
-            Section {
-                Picker(title, selection: $selection) {
-                    ForEach(options) { preset in
-                        HStack(spacing: 14) {
-                            swatch(preset).accessibilityHidden(true)
-                            Text(name(preset))
-                        }
-                        .frame(minHeight: 44)
-                        .tag(preset)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            }
-        }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: selection) { _, _ in dismiss() }
     }
 }
 

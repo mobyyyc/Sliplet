@@ -12,12 +12,12 @@ import XCTest
         let lock = app.switches["appLockSetting"]
         let backups = app.buttons["backupSettings"]
         let info = app.buttons["walletInformationSetting"]
-        for row in [paper, wallet, feedback, ai, lock, backups] { XCTAssertTrue(row.isHittable) }
-        XCTAssertTrue(app.staticTexts["Display & feedback"].exists)
+        for row in [feedback, ai, lock, backups] { XCTAssertTrue(row.isHittable) }
+        XCTAssertTrue(app.staticTexts["Feedback"].exists)
         XCTAssertTrue(app.staticTexts["Receipt reading"].exists)
         XCTAssertTrue(app.staticTexts["Privacy & data"].exists)
-        XCTAssertLessThan(paper.frame.midY, wallet.frame.midY)
-        XCTAssertLessThan(wallet.frame.midY, feedback.frame.midY)
+        XCTAssertFalse(paper.exists)
+        XCTAssertFalse(wallet.exists)
         XCTAssertLessThan(feedback.frame.midY, ai.frame.midY)
         XCTAssertLessThan(ai.frame.midY, lock.frame.midY)
         XCTAssertLessThan(lock.frame.midY, backups.frame.midY)
@@ -36,21 +36,13 @@ import XCTest
         app.terminate()
     }
 
-    func testWalletColorCanBeSelectedAtLargeTextSize() {
+    func testFeedbackRemainsAvailableAtLargeTextSize() {
         let app = settings(flags: ["--t05-dark", "--t05-large-text", "--t05-reduce-motion"])
-        let wallet = app.buttons["walletColorSetting"]
-        reveal(wallet, in: app)
-        wallet.tap()
-        XCTAssertTrue(app.navigationBars["Wallet color"].waitForExistence(timeout: 10))
-        let ivory = app.buttons["Ivory"].firstMatch
-        XCTAssertTrue(ivory.waitForExistence(timeout: 10))
-        XCTAssertTrue(ivory.isHittable)
-        capture(app, "Wallet color with largest text")
-        ivory.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Ivory", "Ivory"), object: wallet)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
-        capture(app, "Appearance settings with largest text")
+        let feedback = app.switches["hapticFeedbackSetting"]
+        XCTAssertTrue(feedback.isHittable)
+        XCTAssertFalse(app.buttons["walletColorSetting"].exists)
+        XCTAssertFalse(app.buttons["paperAppearanceSetting"].exists)
+        capture(app, "Feedback with largest text")
         app.terminate()
     }
 

@@ -555,17 +555,9 @@ import Vision
     }
     func testPocketBackingCoversScreenBottomDuringScroll() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--t05-synthetic-preview", "elastic"]
+        app.launchArguments = ["--t05-synthetic-preview", "elastic", "--t05-dark", "--t05-white-paper"]
         app.launch()
         XCTAssertTrue(app.staticTexts["13 saved"].waitForExistence(timeout: 40))
-        app.buttons["walletSettings"].tap()
-        app.buttons["paperAppearanceSetting"].tap()
-        XCTAssertTrue(app.navigationBars["Receipt paper"].waitForExistence(timeout: 10))
-        app.buttons["White"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-        let done = app.buttons["Done"]
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: done)], timeout: 10), .completed)
-        done.tap()
         for direction in ["pull", "push"] {
             for step in 0..<4 {
                 if direction == "pull" { app.swipeUp() } else { app.swipeDown() }
@@ -586,122 +578,34 @@ import Vision
         XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 5))
         app.terminate()
     }
-    func testWalletAndPaperColorPresetsAreIndependentAndFollowTheSavedChoice() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--t05-synthetic-preview", "one", "--t05-dark", "--t05-reduce-motion"]
-        app.launch()
-        let paper = app.buttons["receipt-0"]
-        let heading = app.staticTexts["walletHeading"]
-        XCTAssertTrue(paper.waitForExistence(timeout: 40))
-        func paperColor() throws -> Double {
-            try paperBrightness(app, at: CGPoint(x: paper.frame.midX, y: paper.frame.minY + 17))
+    func testHiddenPapersIgnoreDragsBelowPocket() throws {
+        let app = launch("elastic")
+        XCTAssertTrue(app.staticTexts["13 saved"].waitForExistence(timeout: 40))
+        let pocket = app.otherElements["walletPocket"]
+        XCTAssertTrue(pocket.waitForExistence(timeout: 15))
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: .init(dx: x, dy: y))
         }
-        func leatherColor() throws -> Double {
-            try paperBrightness(app, at: CGPoint(x: heading.frame.maxX + 20, y: heading.frame.midY))
+        point(0.5, 0.28).press(forDuration: 0.05, thenDragTo: point(0.5, 0.62),
+                               withVelocity: .slow, thenHoldForDuration: 0.3)
+        let visible = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "identifier MATCHES 'receipt-[0-9]+'"))
+            .allElementsBoundByIndex.last { $0.isHittable && $0.frame.minY + 38 < pocket.frame.minY })
+        capture(app, "Before dragging below pocket")
+        let before = visible.frame.minY
+        let y = (pocket.frame.maxY + 32) / app.frame.height
+        XCTAssertLessThan(y, 0.97)
+        for (start, end) in [(0.19, 0.58), (0.81, 0.42)] {
+            point(start, y).press(forDuration: 0.05, thenDragTo: point(end, y),
+                                  withVelocity: .slow, thenHoldForDuration: 0.1)
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'swipeAction-'")).firstMatch.exists)
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            XCTAssertEqual(visible.frame.minY, before, accuracy: 2)
         }
-        func select(_ picker: String, _ title: String) {
-            let control = app.buttons[picker]
-            XCTAssertTrue(control.waitForExistence(timeout: 10))
-            control.tap()
-            let pickerTitle = picker == "paperAppearanceSetting" ? "Receipt paper" : "Wallet color"
-            XCTAssertTrue(app.navigationBars[pickerTitle].waitForExistence(timeout: 10))
-            capture(app, "Presets " + pickerTitle + " choosing " + title)
-            let option = app.buttons[title].firstMatch
-            XCTAssertTrue(option.waitForExistence(timeout: 5))
-            option.tap()
-            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", title, title), object: control)
-            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
-        }
-        let brownBrightness = try leatherColor()
-        app.buttons["walletSettings"].tap()
-        select("paperAppearanceSetting", "Cream")
-        select("walletColorSetting", "Ivory")
-        capture(app, "Appearance presets")
-        app.buttons["Done"].tap()
-        let warmBrightness = try paperColor()
-        XCTAssertGreaterThan(warmBrightness, 210)
-        XCTAssertLessThan(warmBrightness, 245)
-        XCTAssertGreaterThan(try leatherColor(), 165)
-        capture(app, "Ivory wallet and warm paper")
-
-        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
-        let merchant = app.staticTexts["receiptPaperMerchant"]
-        XCTAssertTrue(merchant.waitForExistence(timeout: 10))
-        let point = CGPoint(x: merchant.frame.midX, y: merchant.frame.minY - 12)
-        XCTAssertEqual(try paperBrightness(app, at: point), warmBrightness, accuracy: 5)
-        app.buttons["back"].tap()
-        XCTAssertTrue(paper.waitForExistence(timeout: 10))
-
-        app.buttons["walletSettings"].tap()
-        select("walletColorSetting", "Black")
-        app.buttons["Done"].tap()
-        let blackBrightness = try leatherColor()
-        XCTAssertLessThan(blackBrightness, brownBrightness - 15)
-        XCTAssertEqual(try paperColor(), warmBrightness, accuracy: 5)
-        capture(app, "Black wallet and warm paper")
-
-        app.terminate()
-        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light", "--t05-reduce-motion"]
-        app.launch()
-        XCTAssertTrue(paper.waitForExistence(timeout: 30))
-        XCTAssertEqual(try paperColor(), warmBrightness, accuracy: 5)
-        XCTAssertLessThan(try leatherColor(), 70)
-        app.buttons["walletSettings"].tap()
-        let wallet = app.buttons["walletColorSetting"]
-        XCTAssertTrue(wallet.waitForExistence(timeout: 10))
-        XCTAssertTrue(wallet.label.contains("Black") || (wallet.value as? String)?.contains("Black") == true)
-        select("paperAppearanceSetting", "Charcoal")
-        app.buttons["Done"].tap()
-        XCTAssertLessThan(try paperColor(), 90, "Fixed charcoal applies in Light Mode")
-        XCTAssertLessThan(try leatherColor(), 70)
-        capture(app, "Black wallet and charcoal paper in Light Mode")
-        app.terminate()
-    }
-
-    func testReceiptAppearanceChangesPaperOnlyAndPersistsAcrossRelaunch() throws {
-        let app = XCUIApplication(); app.launchArguments = ["--t05-synthetic-preview", "one"]; app.launch()
-        let paper = app.buttons["receipt-0"]
-        XCTAssertTrue(paper.waitForExistence(timeout: 40))
-        func previewPoint() -> CGPoint { CGPoint(x: paper.frame.midX, y: paper.frame.minY + 17) }
-        let heading = app.staticTexts["walletHeading"]
-        let leatherPoint = CGPoint(x: heading.frame.maxX + 20, y: heading.frame.midY)
-        let leatherBrightness = try paperBrightness(app, at: leatherPoint)
-        XCTAssertLessThan(try paperBrightness(app, at: previewPoint()), 90, "Default paper follows Dark Mode")
-        func choose(_ title: String) {
-            app.buttons["walletSettings"].tap()
-            let picker = app.buttons["paperAppearanceSetting"]
-            XCTAssertTrue(picker.waitForExistence(timeout: 10))
-            picker.tap()
-            XCTAssertTrue(app.navigationBars["Receipt paper"].waitForExistence(timeout: 10))
-            app.buttons[title].tap()
-            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-            let done = app.buttons["Done"]
-            let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: done)
-            XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 10), .completed)
-            capture(app, "Receipt-appearance-" + title)
-            done.tap()
-            XCTAssertTrue(paper.waitForExistence(timeout: 10))
-        }
-        choose("White")
-        XCTAssertGreaterThan(try paperBrightness(app, at: previewPoint()), 245)
-        XCTAssertEqual(try paperBrightness(app, at: leatherPoint), leatherBrightness, accuracy: 3, "Paper choice must preserve the dark wallet")
-        capture(app, "Dark-wallet-white-paper")
-        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
-        XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 15))
-        let merchant = app.staticTexts["receiptPaperMerchant"]
-        XCTAssertTrue(merchant.waitForExistence(timeout: 10))
-        XCTAssertGreaterThan(try paperBrightness(app, at: CGPoint(x: merchant.frame.midX, y: merchant.frame.minY - 12)), 245, "Expanded paper keeps the white surface")
-        capture(app, "Dark-detail-white-paper")
-        app.buttons["back"].tap(); XCTAssertTrue(paper.waitForExistence(timeout: 10))
-        app.terminate(); app.launchArguments = ["--t05-synthetic-preview", "resume"]; app.launch()
-        XCTAssertTrue(paper.waitForExistence(timeout: 30))
-        XCTAssertGreaterThan(try paperBrightness(app, at: previewPoint()), 245, "White paper survives process restart")
-        choose("Automatic")
-        XCTAssertLessThan(try paperBrightness(app, at: previewPoint()), 90)
-        app.terminate(); app.launch()
-        XCTAssertTrue(paper.waitForExistence(timeout: 30))
-        XCTAssertLessThan(try paperBrightness(app, at: previewPoint()), 90, "Matching appearance also persists")
+        point(0.19, y).press(forDuration: 0.05, thenDragTo: point(0.19, 0.48),
+                             withVelocity: .slow, thenHoldForDuration: 0.3)
+        capture(app, "After vertical drag")
+        XCTAssertTrue(visible.exists)
+        XCTAssertEqual(visible.frame.minY, before, accuracy: 2)
         app.terminate()
     }
     func testChronologicalStackExpandsAndRestoresEachPaper() {

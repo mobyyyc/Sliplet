@@ -9,7 +9,7 @@ import XCTest
     private func capture(_ app: XCUIApplication, _ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
-    func testWalletToolbarFiltersResetAndSettingsOffersPaperAppearance() {
+    func testWalletToolbarFiltersResetAndSettingsOffersFeedback() {
         let app = launch()
         XCTAssertTrue(app.buttons["walletSettings"].isHittable)
         XCTAssertTrue(app.buttons["receiptSearch"].isHittable)
@@ -26,7 +26,7 @@ import XCTest
         capture(app, "shared-wallet-empty-filter")
         app.buttons["Clear filters"].tap(); XCTAssertTrue(app.staticTexts["30 saved"].waitForExistence(timeout: 10))
         app.buttons["walletSettings"].tap()
-        XCTAssertTrue(app.buttons["paperAppearanceSetting"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.switches["hapticFeedbackSetting"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["receiptDisplayMode"].exists)
         app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["30 saved"].waitForExistence(timeout: 10))
@@ -440,8 +440,8 @@ import XCTest
         guard id == "today" else { app.terminate(); return }
         app.buttons["walletSettings"].tap()
         XCTAssertFalse(app.buttons["receiptDisplayMode"].exists)
-        XCTAssertTrue(app.buttons["paperAppearanceSetting"].isHittable)
-        XCTAssertTrue(app.staticTexts["Display & feedback"].exists)
+        XCTAssertTrue(app.switches["hapticFeedbackSetting"].isHittable)
+        XCTAssertTrue(app.staticTexts["Feedback"].exists)
         for _ in 0..<6 {
             if app.buttons["walletInformationSetting"].isHittable { break }
             app.swipeUp()
