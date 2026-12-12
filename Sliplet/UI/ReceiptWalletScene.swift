@@ -225,6 +225,9 @@ struct ReceiptWalletScene: View {
     var body: some View {
         GeometryReader { geometry in
             let viewportHeight = geometry.size.height
+            let screenBottom = viewportHeight + geometry.safeAreaInsets.bottom
+            // Only the part of the paper already inside the leather is clipped.
+            let pocketCut = viewportHeight - 20 - walletHeight / 2 + pocketMotion
             let artworkStyle: WalletPaperArtwork.Style? = records.isEmpty ? nil : .init(
                 size: paperSize(in: geometry),
                 scale: displayScale,
@@ -392,12 +395,10 @@ struct ReceiptWalletScene: View {
                         #endif
                     }
                     .walletScreenEdges(in: geometry)
+                    .clipShape(PaperViewport(bottom: records.isEmpty ? screenBottom : pocketCut,
+                                             topInset: geometry.safeAreaInsets.top))
                 }
                 if showsPocket {
-                    pocketBacking(in: geometry)
-                        .offset(y: geometry.size.height - 32 + pocketMotion)
-                        .opacity(presented == nil ? 1 : 0)
-                        .zIndex(Double(records.count) + 1.9)
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         walletPocket(in: geometry) { jumpToNewest += 1 }
@@ -415,8 +416,12 @@ struct ReceiptWalletScene: View {
                     .zIndex(Double(records.count + 2))
                 }
                 if let presented {
+                    let pocketY = walletFrame.minY + walletShift.height + (expanded && !reduceMotion ? walletTravel : 0)
+                    let movingCut = walletFrame == .zero ? screenBottom : pocketY + walletFrame.height / 2
                     liftedPaper(presented, origin: origin.offsetBy(dx: walletShift.width, dy: walletShift.height))
                         .frame(width: max(0, geometry.size.width), height: max(0, geometry.size.height))
+                        .clipShape(PaperViewport(bottom: expanded || reduceMotion ? screenBottom : movingCut,
+                                                 topInset: geometry.safeAreaInsets.top))
                         .zIndex(Double(selectedLayer))
                     // The entire live stack is hidden. Each visible neighbour has one frozen
                     // scene sibling, retaining its original depth for both directions.
@@ -430,21 +435,18 @@ struct ReceiptWalletScene: View {
                             .offset(x: paper.pose.frame.minX + walletShift.width,
                                     y: paper.pose.frame.minY + walletShift.height + (expanded && !reduceMotion ? paper.travel : 0))
                             .opacity(expanded ? 0 : 1)
+                            .frame(width: geometry.size.width, height: viewportHeight, alignment: .topLeading)
+                            .clipShape(PaperViewport(bottom: movingCut, topInset: geometry.safeAreaInsets.top))
                             .zIndex(Double(paper.index + 1))
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                     if walletFrame != .zero {
-                        let pocketY = walletFrame.minY + walletShift.height + (expanded && !reduceMotion ? walletTravel : 0)
                         let pocketX = walletFrame.minX + walletShift.width
                         walletBack(in: geometry)
                             .offset(x: pocketX, y: pocketY - 12)
                             .opacity(expanded ? 0 : 1)
                             .zIndex(-1)
                             .allowsHitTesting(false).accessibilityHidden(true)
-                        pocketBacking(in: geometry)
-                            .offset(y: pocketY + walletFrame.height - 12)
-                            .opacity(expanded ? 0 : 1)
-                            .zIndex(Double(records.count) + 1.9)
                         walletPocket(in: geometry) {}
                             .frame(width: walletFrame.width, height: walletFrame.height)
                             .offset(x: pocketX, y: pocketY)
@@ -829,26 +831,6 @@ struct ReceiptWalletScene: View {
         } else {
             crown
         }
-    }
-    private func pocketBacking(in geometry: GeometryProxy) -> some View {
-        // The top follows the pocket, but coverage must always reach the screen bottom.
-        // Upward drift and end pull otherwise lift the backing off the home-indicator area.
-        // Keep the existing feather above the fully opaque lower backing.
-        let feather: CGFloat = 32
-        let upwardTravel = max(0, -pocketMotion)
-        return AtmosphericBackground(alignedToWindow: true)
-            .frame(width: geometry.size.width, height: 32 + geometry.safeAreaInsets.bottom + feather + upwardTravel)
-            // Keep a local backing behind the texture when navigation or the keyboard changes its crop.
-            .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: [])
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: feather)
-                    Color.black
-                }
-            }
-            .offset(y: -feather)
-            .allowsHitTesting(false).accessibilityHidden(true)
     }
     private func walletBack(in geometry: GeometryProxy) -> some View {
         WalletBackPanel().frame(width: max(0, geometry.size.width - 40), height: walletHeight + 12)
@@ -1752,6 +1734,23 @@ private struct EmptyWalletArtwork: View {
                             : walletColor.leatherPalette(in: scheme).ink)
                 }
         }.accessibilityHidden(true)
+    }
+}
+
+// A scene-space clip keeps the shared background visible even between pages.
+// The edge travels with the pocket while the surrounding papers leave or return.
+private struct PaperViewport: Shape {
+    var bottom: CGFloat
+    let topInset: CGFloat
+
+    var animatableData: CGFloat {
+        get { bottom }
+        set { bottom = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - topInset,
+                    width: rect.width, height: max(0, bottom + topInset)))
     }
 }
 

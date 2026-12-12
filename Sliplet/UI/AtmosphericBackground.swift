@@ -1,14 +1,11 @@
 import SwiftUI
 
 struct AtmosphericBackground: View {
-    var alignedToWindow = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var systemOpaque
 
     var body: some View {
         GeometryReader { proxy in
-            let window = alignedToWindow ? Self.windowBounds : nil
-            let region = proxy.frame(in: .global)
             let dark = scheme == .dark
             let base = dark ? Color(red: 0.102, green: 0.083, blue: 0.072)
                 : Color(red: 0.83, green: 0.795, blue: 0.74)
@@ -18,7 +15,7 @@ struct AtmosphericBackground: View {
                 if !ReceiptAccessibility.reduceTransparency(systemOpaque) {
                     Image("WalletAtmosphere")
                         .resizable().scaledToFill()
-                        .frame(width: window?.width ?? proxy.size.width, height: window?.height ?? proxy.size.height)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
                         .blur(radius: 4, opaque: true)
                         .clipped()
                         .overlay { ambientLight.opacity(dark ? 0.70 : 0.55) }
@@ -27,15 +24,8 @@ struct AtmosphericBackground: View {
                                    startPoint: .topTrailing, endPoint: .bottomLeading)
                 }
             }
-            .frame(width: window?.width ?? proxy.size.width, height: window?.height ?? proxy.size.height)
-            // The backing beneath the pocket samples the same lighting as the wallet.
-            .offset(y: window == nil ? 0 : -region.minY)
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .clipped().allowsHitTesting(false).accessibilityHidden(true)
-    }
-
-    private static var windowBounds: CGRect? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first(where: \.isKeyWindow)?.bounds
     }
 }

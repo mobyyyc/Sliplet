@@ -6,7 +6,7 @@ final class ReceiptCustomWalletUITests: XCTestCase {
 
     func testWalletTrackCancelsAndPagesInBothDirections() {
         let app = XCUIApplication()
-        app.launchArguments = ["--t05-synthetic-preview", "search", "--t05-light"]
+        app.launchArguments = ["--t05-synthetic-preview", "search"]
         app.launch()
         let picker = app.buttons["browseTitle"]
         waitForTitle("All Receipts", picker)
