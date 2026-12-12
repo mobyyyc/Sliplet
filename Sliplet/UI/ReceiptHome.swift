@@ -1394,25 +1394,24 @@ struct ReceiptHome: View {
     private var walletPage: some View {
         GeometryReader { geometry in
             let width = max(1, geometry.size.width)
-            let x = walletPaging.dragX
-            ZStack(alignment: .bottom) {
-                if x != 0, let neighbor = walletPaging.neighbor(workspace, direction: x < 0 ? 1 : -1) {
-                    ReceiptWalletThumbnail(wallet: neighbor)
-                        .frame(height: 182)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 20)
-                        .offset(x: x + (x < 0 ? width : -width))
-                        .allowsHitTesting(false)
+            let pages = workspace.walletPages
+            let center = pages.firstIndex { $0.scope == workspace.walletScope } ?? 0
+            ZStack {
+                ForEach(Array(pages.enumerated()), id: \.element.scope) { index, page in
+                    let current = index == center
+                    ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
+                                       openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
+                                       editNote: { showingReceiptNote = true },
+                                       editTags: { showingReceiptTags = true }, requestDelete: requestBrowseDeletion,
+                                       page: page, paging: walletPaging, adjacent: workspace.adjacentPapers[page.scope])
+                        .environment(\.receiptWalletColor, page.color)
+                        .allowsHitTesting(current)
+                        .modifier(WalletPageVisibility(paging: walletPaging, current: current))
+                        .accessibilityHidden(true, isEnabled: !current)
+                        .offset(x: CGFloat(index - center) * width)
                 }
-                ReceiptWalletScene(workspace: workspace, hapticFeedbackEnabled: hapticFeedbackEnabled,
-                                   openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
-                                   editNote: { showingReceiptNote = true },
-                                   editTags: { showingReceiptTags = true }, requestDelete: requestBrowseDeletion,
-                                   page: workspace.walletSummary, paging: walletPaging)
-                    .id(workspace.walletScope)
-                    .environment(\.receiptWalletColor, workspace.walletSummary.color)
-                    .offset(x: x)
             }
+            .modifier(WalletTrackOffset(paging: walletPaging))
             .frame(width: geometry.size.width, height: geometry.size.height)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                 walletPaging.width = max(1, $0)

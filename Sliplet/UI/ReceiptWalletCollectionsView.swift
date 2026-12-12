@@ -381,10 +381,31 @@ struct ReceiptWalletThumbnail: View {
     }
 }
 
+struct WalletPageVisibility: ViewModifier {
+    let paging: ReceiptWalletPaging
+    let current: Bool
+
+    func body(content: Content) -> some View {
+        // Keep layout and scroll state warm, but hide idle neighbors from compositing and accessibility.
+        content.opacity(current || paging.tracking || paging.settling ? 1 : 0)
+    }
+}
+
+// Only this modifier observes per-frame drag changes. Keep paper layout out of the pan.
+struct WalletTrackOffset: ViewModifier {
+    let paging: ReceiptWalletPaging
+
+    func body(content: Content) -> some View {
+        content.offset(x: paging.dragX)
+    }
+}
+
 @MainActor @Observable
 final class ReceiptWalletPaging {
     private(set) var dragX: CGFloat = 0
     var width: CGFloat = 1
+    private(set) var settling = false
+    private(set) var tracking = false
 
     func neighbor(_ workspace: ReceiptWorkspace, direction: Int) -> ReceiptWalletSummary? {
         guard let index = workspace.walletSummaries.firstIndex(where: { $0.scope == workspace.walletScope }),
@@ -395,9 +416,14 @@ final class ReceiptWalletPaging {
     func gesture(workspace: ReceiptWorkspace, reduceMotion: Bool) -> WalletHorizontalPan {
         WalletHorizontalPan { [weak self] phase, translation, velocity in
             guard let self, workspace.active, !workspace.privacyCovered, !workspace.searching, workspace.flow == .wallet else {
+                self?.tracking = false
                 self?.dragX = 0
                 return
             }
+            // Never adopt the translation of a second pan halfway through its gesture.
+            if phase == .began { self.tracking = !self.settling }
+            guard self.tracking else { return }
+            if phase != .began && phase != .changed { self.tracking = false }
             let direction = translation < 0 ? 1 : -1
             let next = self.neighbor(workspace, direction: direction)
             switch phase {
@@ -406,8 +432,8 @@ final class ReceiptWalletPaging {
                 self.dragX = reduceMotion ? 0 : (next == nil ? x * 0.15 : x)
             case .ended:
                 let projected = translation + velocity * 0.14
-                let commit = abs(translation) >= self.width * 0.23 ||
-                    (abs(translation) > 21 && translation * projected > 0 && abs(projected) >= self.width * 0.40)
+                let commit = translation * projected > 0 && (abs(translation) >= self.width * 0.23 ||
+                    (abs(translation) > 21 && abs(projected) >= self.width * 0.40))
                 if let next, commit, !workspace.saving {
                     self.move(to: next.scope, workspace: workspace, direction: direction, reduceMotion: reduceMotion)
                 } else { self.settle() }
@@ -418,21 +444,37 @@ final class ReceiptWalletPaging {
     }
 
     private func move(to scope: ReceiptWalletScope, workspace: ReceiptWorkspace, direction: Int, reduceMotion: Bool) {
-        let slideIn = reduceMotion ? 0 : dragX + CGFloat(direction) * width
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
+        guard !reduceMotion else {
             workspace.selectWallet(scope)
-            dragX = slideIn
+            return
         }
-        guard !reduceMotion else { return }
-        Task { @MainActor in
-            await Task.yield()
-            if workspace.walletScope == scope && dragX == slideIn { settle() }
+        let source = workspace.walletScope
+        settling = true
+        // Finish the shared track before rebasing. The destination keeps its scroll view and artwork.
+        withAnimation(.smooth(duration: 0.24), completionCriteria: .removed) {
+            dragX = -CGFloat(direction) * width
+        } completion: {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                if workspace.walletScope == source, workspace.flow == .wallet, !workspace.searching, !workspace.saving {
+                    workspace.selectWallet(scope)
+                }
+                self.dragX = 0
+                self.settling = false
+            }
         }
     }
 
-    private func settle() { withAnimation(.smooth(duration: 0.24)) { dragX = 0 } }
+    private func settle() {
+        guard dragX != 0 else { return }
+        settling = true
+        withAnimation(.smooth(duration: 0.2), completionCriteria: .removed) {
+            dragX = 0
+        } completion: {
+            self.settling = false
+        }
+    }
 }
 
 struct WalletHorizontalPan: UIGestureRecognizerRepresentable {

@@ -69,6 +69,15 @@ final class ReceiptWorkspace {
     private(set) var walletPreviews: [UUID: ReceiptWalletPreview] = [:]
     @ObservationIgnored private var walletPreviewLocale = Locale.current
     @ObservationIgnored private var preparedWalletPreviews: (locale: Locale, previews: [UUID: ReceiptWalletPreview])?
+    struct WalletPapers {
+        let records: [ReceiptRecord]
+        let layout: ReceiptWalletLayout
+    }
+    private(set) var adjacentPapers: [ReceiptWalletScope: WalletPapers] = [:]
+    var walletPages: [ReceiptWalletSummary] {
+        guard let i = walletSummaries.firstIndex(where: { $0.scope == walletScope }) else { return [walletSummary] }
+        return Array(walletSummaries[max(0, i - 1)..<min(walletSummaries.count, i + 2)])
+    }
     private var walletGroupingDay = ReceiptBrowsingPeriod.today()
     @ObservationIgnored var walletScrollOffset: CGFloat?
     @ObservationIgnored var walletAnchorID: UUID?
@@ -416,8 +425,8 @@ final class ReceiptWorkspace {
         browseVersion += 1
     }
 
-    private func refreshWalletPapers(today: ReceiptDate = ReceiptBrowsingPeriod.today(), resetAnchor: Bool = false) {
-        let includeArchivedPapers = includeArchived || walletScope == .favorites
+    private func walletContent(for scope: ReceiptWalletScope, today: ReceiptDate) -> ([ReceiptRecord], ReceiptBrowsingPeriod.Recent) {
+        let includeArchivedPapers = includeArchived || scope == .favorites
         let candidates: [ReceiptRecord]
         if searchQuery.isEmpty && includeArchivedPapers == includeArchived {
             // An empty search has one row per receipt, already filtered and sorted.
@@ -428,24 +437,44 @@ final class ReceiptWorkspace {
                                              accepting: browsingFilter.predicate()).map(\.record)
         }
         let newestFirst: [ReceiptRecord]
-        switch walletScope {
+        switch scope {
         case .all:
             newestFirst = candidates
         case .favorites:
             newestFirst = candidates.filter(\.isStarred)
-        case .collection:
-            let membership = activeWallet.map { members(of: $0) } ?? []
+        case .collection(let id):
+            let membership = walletMemberIDs[id] ?? []
             newestFirst = candidates.filter { membership.contains($0.id) }
         }
         let recent = ReceiptBrowsingPeriod.Recent(newestFirst: newestFirst, today: today)
         // Keep the recent period at the pocket even when some purchases are future-dated.
         let chronological = newestFirst.reversed()
         let papers = chronological.filter { !recent.contains($0) } + chronological.filter { recent.contains($0) }
+        return (papers, recent)
+    }
+
+    // Prepare only the two reachable pages, never filter or group receipts during a pan.
+    private func prepareAdjacentPapers(today: ReceiptDate, reusing cached: [ReceiptWalletScope: WalletPapers] = [:]) {
+        var pages: [ReceiptWalletScope: WalletPapers] = [:]
+        for page in walletPages where page.scope != walletScope {
+            if let existing = cached[page.scope] {
+                pages[page.scope] = existing
+            } else {
+                let (records, recent) = walletContent(for: page.scope, today: today)
+                pages[page.scope] = WalletPapers(records: records, layout: ReceiptWalletLayout(records: records, recent: recent))
+            }
+        }
+        adjacentPapers = pages
+    }
+
+    private func refreshWalletPapers(today: ReceiptDate = ReceiptBrowsingPeriod.today(), resetAnchor: Bool = false) {
+        let (papers, recent) = walletContent(for: walletScope, today: today)
         if walletReceipts != papers || walletGroupingDay != today {
             walletReceipts = papers
             walletGroupingDay = today
             walletLayout = ReceiptWalletLayout(records: papers, recent: recent)
         }
+        prepareAdjacentPapers(today: today)
         guard resetAnchor else { return }
         if let target = walletAnchorID.flatMap({ walletLayout.indexByID[$0] == nil ? nil : $0 }) ?? papers.last?.id {
             walletFocus = ReceiptWalletFocus(receiptID: target, y: walletAnchorY)
@@ -502,9 +531,18 @@ final class ReceiptWorkspace {
 
     func selectWallet(_ scope: ReceiptWalletScope) {
         guard active, !privacyCovered, scope != walletScope, walletSummaries.contains(where: { $0.scope == scope }) else { return }
+        let previous = walletScope
+        let outgoing = WalletPapers(records: walletReceipts, layout: walletLayout)
         walletScope = scope
         walletAnchorID = nil; walletAnchorY = nil; walletFocus = nil; walletJumpID = nil
-        refreshWalletPapers()
+        let today = ReceiptBrowsingPeriod.today()
+        if let incoming = adjacentPapers[scope], today == walletGroupingDay {
+            walletReceipts = incoming.records
+            walletLayout = incoming.layout
+            prepareAdjacentPapers(today: today, reusing: [previous: outgoing])
+        } else {
+            refreshWalletPapers(today: today)
+        }
         walletScrollOffset = walletPositions[scope]
     }
 
@@ -521,9 +559,12 @@ final class ReceiptWorkspace {
         refreshWalletSummaries()
         if case .collection(let id) = walletScope, activeWallet == nil {
             walletPositions.removeValue(forKey: .collection(id))
+            adjacentPapers = [:]
             selectWallet(.all)
         } else if activeWallet.map({ members(of: $0) }) != previousMembership {
             refreshWalletPapers(resetAnchor: true)
+        } else {
+            prepareAdjacentPapers(today: walletGroupingDay)
         }
     }
 

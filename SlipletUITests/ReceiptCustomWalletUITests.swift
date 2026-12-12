@@ -4,6 +4,28 @@ import XCTest
 final class ReceiptCustomWalletUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testWalletTrackCancelsAndPagesInBothDirections() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "search", "--t05-light"]
+        app.launch()
+        let picker = app.buttons["browseTitle"]
+        waitForTitle("All Receipts", picker)
+        func drag(_ distance: CGFloat) {
+            let pocket = app.otherElements["walletPocket"]
+            XCTAssertTrue(pocket.waitForExistence(timeout: 5))
+            let start = pocket.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.47))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(.init(dx: distance, dy: 0)),
+                        withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        drag(-45)
+        waitForTitle("All Receipts", picker)
+        drag(-155)
+        waitForTitle("Favorites", picker)
+        drag(155)
+        waitForTitle("All Receipts", picker)
+        XCTAssertTrue(app.buttons["receipt-0"].waitForExistence(timeout: 5))
+    }
+
     func testCreateAssignRenameAndReopenWalletFromHome() throws {
         let app = launch()
         let picker = app.buttons["browseTitle"]

@@ -64,10 +64,16 @@ import XCTest
         model.receipts = [record]
         model.searchQuery = "milk"
         let version = model.browseVersion
+        let original = model.walletLayout.revision
+        let prepared = model.adjacentPapers[.favorites]?.layout.revision
+        XCTAssertNotNil(prepared)
         model.selectWallet(.favorites)
+        XCTAssertEqual(model.walletLayout.revision, prepared)
+        XCTAssertEqual(model.adjacentPapers[.all]?.layout.revision, original)
         XCTAssertTrue(model.walletReceipts.isEmpty)
         XCTAssertEqual(model.browsing.receiptCount, 1)
         model.selectWallet(.all)
+        XCTAssertEqual(model.walletLayout.revision, original)
         XCTAssertEqual(model.browseVersion, version)
         XCTAssertEqual(model.walletReceipts.map(\.id), [record.id])
         let layout = model.walletLayout.revision

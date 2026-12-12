@@ -157,6 +157,7 @@ struct ReceiptWalletScene: View {
     var requestDelete: (ReceiptRecord) -> Void
     var page: ReceiptWalletSummary?
     var paging: ReceiptWalletPaging?
+    var adjacent: ReceiptWorkspace.WalletPapers?
     #if DEBUG
     @Environment(\.syntheticWalletPocket) private var syntheticWalletPocket
     #endif
@@ -202,11 +203,11 @@ struct ReceiptWalletScene: View {
     @State private var revealedID: UUID?
     private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemMotion) }
     private var selectedID: UUID? {
-        !workspace.searching && !workspace.openedFromSavedDraftShortcut && [.detail, .review].contains(workspace.flow) ? workspace.selected?.id : nil
+        adjacent == nil && !workspace.searching && !workspace.openedFromSavedDraftShortcut && [.detail, .review].contains(workspace.flow) ? workspace.selected?.id : nil
     }
-    private var records: [ReceiptRecord] { retainedRecords ?? workspace.walletReceipts }
+    private var records: [ReceiptRecord] { retainedRecords ?? adjacent?.records ?? workspace.walletReceipts }
     private var showsPocket: Bool { !records.isEmpty || page.map { $0.scope != .all } == true }
-    private var layout: ReceiptWalletLayout { retainedLayout ?? workspace.walletLayout }
+    private var layout: ReceiptWalletLayout { retainedLayout ?? adjacent?.layout ?? workspace.walletLayout }
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.38) }
     // A bounded follow-through in both directions. Overscroll moves the leather at
     // 22% of the paper's end pull; normal scrolling adds at most 22 points of drift.
@@ -231,7 +232,7 @@ struct ReceiptWalletScene: View {
                 scheme: paperAppearance.paperScheme(in: colorScheme),
                 increasedContrast: ReceiptAccessibility.contrast(systemContrast) == .increased)
             let artwork = paperArtwork?.style == artworkStyle ? paperArtwork : nil
-            let sceneOrigin = geometry.frame(in: .global).origin
+            let sceneOrigin = presented == nil ? .zero : geometry.frame(in: .global).origin
             let walletShift = CGSize(width: walletSceneOrigin.x - sceneOrigin.x,
                                      height: walletSceneOrigin.y - sceneOrigin.y)
             ZStack(alignment: .topLeading) {
@@ -296,7 +297,7 @@ struct ReceiptWalletScene: View {
                                         var transaction = Transaction(animation: nil)
                                         transaction.disablesAnimations = true
                                         withTransaction(transaction) {
-                                            if let focus = workspace.walletFocus, layout.indexByID[focus.receiptID] != nil {
+                                            if adjacent == nil, let focus = workspace.walletFocus, layout.indexByID[focus.receiptID] != nil {
                                                 let target = focusOffset(focus, geometry: geometry, calibration: 0)
                                                 walletScroll.scrollTo(y: target); workspace.walletScrollOffset = target
                                                 workspace.walletFocus = nil
@@ -331,6 +332,7 @@ struct ReceiptWalletScene: View {
                         withAnimation(motion) { proxy.scrollTo("walletEnd", anchor: .bottom) }
                     }
                     .onChange(of: workspace.searching) { _, searching in
+                        guard adjacent == nil else { return }
                         if searching {
                             saveWalletPosition(in: geometry)
                             searchPosition = WalletSearchPosition(offset: scrollOffset, receiptIDs: layout.receiptIDs)
@@ -347,7 +349,7 @@ struct ReceiptWalletScene: View {
                         }
                     }
                     .onChange(of: workspace.walletFocus) { _, focus in
-                        guard let focus, presented == nil, positioned, layout.indexByID[focus.receiptID] != nil else { return }
+                        guard adjacent == nil, let focus, presented == nil, positioned, layout.indexByID[focus.receiptID] != nil else { return }
                         let calibration = (stackSceneY ?? stackTop(in: geometry)) + scrollOffset - stackTop(in: geometry)
                         let target = focusOffset(focus, geometry: geometry, calibration: calibration)
                         var transaction = Transaction(animation: nil); transaction.disablesAnimations = true
@@ -357,7 +359,7 @@ struct ReceiptWalletScene: View {
                         }
                     }
                     .onChange(of: workspace.walletJumpID) { _, id in
-                        guard let id, let section = layout.sections.first(where: { $0.id == id }) else { return }
+                        guard adjacent == nil, let id, let section = layout.sections.first(where: { $0.id == id }) else { return }
                         revealedID = nil
                         let curve = projection(in: geometry)
                         let readingPosition = elastic ? curve.logicalReadingY : curve.readingY
@@ -368,7 +370,7 @@ struct ReceiptWalletScene: View {
                     .opacity(presented == nil ? 1 : 0)
                     .scrollDisabled(presented != nil)
                     .allowsHitTesting(presented == nil)
-                    .accessibilityHidden(true, isEnabled: presented != nil)
+                    .accessibilityHidden(true, isEnabled: presented != nil || adjacent != nil)
                     .scrollBounceBehavior(.always)
                     .scrollPosition($walletScroll)
                     .onScrollPhaseChange { _, phase, context in
@@ -409,7 +411,7 @@ struct ReceiptWalletScene: View {
                     .offset(y: pocketMotion)
                     .opacity(presented == nil ? 1 : 0)
                     .allowsHitTesting(presented == nil)
-                    .accessibilityHidden(true, isEnabled: presented != nil)
+                    .accessibilityHidden(true, isEnabled: presented != nil || adjacent != nil)
                     .zIndex(Double(records.count + 2))
                 }
                 if let presented {
@@ -462,7 +464,7 @@ struct ReceiptWalletScene: View {
                 hapticFeedbackEnabled && scenePhase == .active ? .selection : nil
             }
             .animation(motion, value: layout.receiptIDs)
-            .onChange(of: workspace.walletLayout.receiptIDs) { _, ids in
+            .onChange(of: layout.receiptIDs) { _, ids in
                 if ids.isEmpty && presented == nil {
                     positioned = false; stackSceneY = nil; scrollOffset = 0; openingOffset = 0
                 }
@@ -812,7 +814,7 @@ struct ReceiptWalletScene: View {
 
     @ViewBuilder
     private func standardWalletPocket(in geometry: GeometryProxy, _ jump: @escaping () -> Void) -> some View {
-        let crown = WalletCrown(count: records.count, title: page?.scope == .all ? "Sliplet" : page?.title ?? "Sliplet",
+        let crown = WalletCrown(count: records.count, interactive: adjacent == nil, title: page?.scope == .all ? "Sliplet" : page?.title ?? "Sliplet",
                                filtered: workspace.hasBrowseFilters,
                     showOverview: {
                         saveWalletPosition(in: geometry)
@@ -1057,6 +1059,7 @@ private struct WalletReadingContent: View, Equatable {
 
 private struct WalletCrown: View {
     let count: Int
+    let interactive: Bool
     var title = "Sliplet"
     var filtered = false
     var showOverview: () -> Void
@@ -1122,8 +1125,9 @@ private struct WalletCrown: View {
         .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 26)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { LeatherWalletSurface() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("walletPocket")
+        .accessibilityElement(children: interactive ? .contain : .ignore)
+        .accessibilityHidden(!interactive)
+        .accessibilityIdentifier("walletPocket", isEnabled: interactive)
         .accessibilityLabel(filtered ? "\(title), \(count) matching receipts" : "\(title), \(count) saved receipts")
     }
 
