@@ -58,6 +58,37 @@ final class ReceiptCustomWalletUITests: XCTestCase {
         capture("Accessible shelf", app: app)
     }
 
+    func testMaterialPreviewInDarkModeAndLargeText() {
+        let app = XCUIApplication()
+        for large in [false, true] {
+            app.launchArguments = ["--t05-synthetic-preview", "search", "--t05-dark"]
+                + (large ? ["--t05-large-text", "--t05-reduce-motion"] : [])
+            app.launch()
+            let picker = app.buttons["browseTitle"]
+            waitForTitle("All Receipts", picker)
+            picker.tap()
+            app.buttons["walletOptions-all"].tap()
+            app.buttons["Customize"].tap()
+            let save = app.buttons["saveWalletAppearance"]
+            XCTAssertTrue(save.waitForExistence(timeout: 5))
+            XCTAssertFalse(save.isEnabled)
+            if large {
+                capture("Large material preview", app: app)
+                for _ in 0..<4 where !app.buttons["Cream"].isHittable { app.swipeUp() }
+                app.buttons["Cream"].tap()
+                XCTAssertTrue(app.buttons["Cream"].isSelected)
+            } else {
+                XCTAssertTrue(app.buttons["Automatic"].isSelected)
+                app.buttons["White"].tap()
+                XCTAssertTrue(app.buttons["White"].isSelected)
+                capture("Dark material preview", app: app)
+            }
+            XCTAssertTrue(save.isEnabled)
+            app.buttons["Cancel"].tap()
+            app.terminate()
+        }
+    }
+
     func testIndependentWalletAppearance() {
         let app = launch()
         let picker = app.buttons["browseTitle"]

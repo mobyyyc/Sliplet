@@ -86,6 +86,7 @@ struct ReceiptWalletOverview: View {
             }
             .sheet(item: $customizing) { wallet in
                 WalletCustomizer(workspace: workspace, wallet: wallet)
+                    .dynamicTypeSize(typeSize)
             }
             .navigationDestination(item: $editor) { wallet in
                 ReceiptWalletEditor(workspace: workspace, editing: wallet)
@@ -382,7 +383,7 @@ private struct WalletCustomizer: View {
     let workspace: ReceiptWorkspace
     let wallet: ReceiptWalletSummary
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var color: ReceiptWalletColor
     @State private var paper: ReceiptPaperAppearance
@@ -398,33 +399,36 @@ private struct WalletCustomizer: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                VStack(spacing: 14) {
-                    ReceiptWalletThumbnail(wallet: ReceiptWalletSummary(
-                        scope: wallet.scope, title: wallet.title, color: color,
-                        receiptCount: 2, paperAppearance: paper))
-                        .frame(width: 218, height: 132)
-                    Text(wallet.title).font(.headline).multilineTextAlignment(.center)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    VStack(spacing: 16) {
+                        ReceiptWalletThumbnail(wallet: ReceiptWalletSummary(
+                            scope: wallet.scope, title: wallet.title, color: color,
+                            receiptCount: 2, paperAppearance: paper))
+                            .aspectRatio(1.55, contentMode: .fit)
+                            .frame(maxWidth: 268)
+                            .animation(previewAnimation, value: color)
+                            .animation(previewAnimation, value: paper)
+                        Text(wallet.title)
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                            .accessibilityValue("\(color.title) leather, \(paper.title) paper")
+                    }
+                    .frame(maxWidth: .infinity)
+                    choices("Leather", ReceiptWalletColor.allCases, selection: $color, title: \.title) {
+                        WalletLeatherSample(color: $0)
+                    }
+                    choices("Receipt paper", ReceiptPaperAppearance.allCases, selection: $paper, title: \.title) {
+                        WalletPaperSample(paper: $0)
+                    }
                 }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 24)
+                .frame(maxWidth: 500)
                 .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-                Section("Wallet") {
-                    choices(ReceiptWalletColor.allCases, selection: $color, title: \.title) { preset in
-                        Circle().fill(preset.swatch(in: scheme))
-                    }
-                }
-                Section("Receipt paper") {
-                    choices(ReceiptPaperAppearance.allCases, selection: $paper, title: \.title) { preset in
-                        if preset == .matchAppearance {
-                            Circle().fill(.white).overlay {
-                                Circle().fill(.black).mask(alignment: .trailing) { Rectangle().frame(width: 18) }
-                            }
-                        } else {
-                            Circle().fill(preset.paperColor(in: scheme))
-                        }
-                    }
-                }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Customize")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -444,35 +448,62 @@ private struct WalletCustomizer: View {
         }
     }
 
+    private var previewAnimation: Animation? {
+        ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .smooth(duration: 0.22)
+    }
+
     private func choices<T: Identifiable & Equatable, Sample: View>(
-        _ presets: [T], selection: Binding<T>, title: KeyPath<T, String>,
+        _ heading: String, _ presets: [T], selection: Binding<T>, title: KeyPath<T, String>,
         @ViewBuilder sample: @escaping (T) -> Sample
     ) -> some View {
-        let columns = typeSize.isAccessibilitySize ? 1 : (typeSize > .large ? 2 : presets.count)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 14) {
-            ForEach(presets) { preset in
-                let selected = selection.wrappedValue == preset
-                Button {
-                    selection.wrappedValue = preset
-                } label: {
-                    VStack(spacing: 9) {
-                        sample(preset)
-                            .frame(width: 36, height: 36)
-                            .overlay(Circle().strokeBorder(.primary.opacity(0.16)))
-                            .padding(4)
-                            .overlay(Circle().strokeBorder(.primary, lineWidth: selected ? 2 : 0))
-                        Text(preset[keyPath: title]).font(.caption)
-                            .foregroundStyle(selected ? .primary : .secondary)
+        let accessible = typeSize.isAccessibilitySize
+        let columns = accessible ? 1 : (typeSize > .large && presets.count > 3 ? 2 : presets.count)
+        let layout = accessible ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 6))
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(heading).font(.headline).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: columns), spacing: 14) {
+                ForEach(presets) { preset in
+                    let selected = selection.wrappedValue == preset
+                    Button {
+                        selection.wrappedValue = preset
+                    } label: {
+                        layout {
+                            sample(preset)
+                                .frame(width: accessible ? 72 : nil, height: 60)
+                                .shadow(color: .black.opacity(0.13), radius: 3, y: 2)
+                                .overlay {
+                                    if selected {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 24, height: 24)
+                                            .background(.black.opacity(0.75), in: .circle)
+                                            .overlay(Circle().strokeBorder(.white.opacity(0.6)))
+                                    }
+                                }
+                                .padding(4)
+                                .overlay {
+                                    if selected {
+                                        RoundedRectangle(cornerRadius: 17).strokeBorder(.primary, lineWidth: 2)
+                                    }
+                                }
+                                .accessibilityHidden(true)
+                            Text(preset[keyPath: title])
+                                .font(accessible ? .body : .footnote)
+                                .fontWeight(selected ? .semibold : .regular)
+                                .foregroundStyle(selected ? .primary : .secondary)
+                                .multilineTextAlignment(accessible ? .leading : .center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: accessible ? .leading : .center)
+                        .contentShape(.rect)
                     }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(.rect)
+                    .buttonStyle(SlipPress())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
+            .disabled(saving)
         }
-        .padding(.vertical, 6)
-        .disabled(saving)
     }
 
     private func save() {

@@ -1247,9 +1247,47 @@ private struct WalletLeatherPalette {
     var stampShadow: Color = .black.opacity(0.35)
 }
 
-extension ReceiptWalletColor {
-    func swatch(in scheme: ColorScheme) -> LinearGradient {
-        LinearGradient(colors: leatherPalette(in: scheme).face, startPoint: .top, endPoint: .bottom)
+struct WalletLeatherSample: View {
+    let color: ReceiptWalletColor
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = color.leatherPalette(in: scheme)
+        let patch = RoundedRectangle(cornerRadius: 13)
+        let seam = RoundedRectangle(cornerRadius: 8).inset(by: 5)
+        patch.fill(LinearGradient(colors: palette.face, startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay { patch.fill(WalletFinish.leather) }
+            .overlay { patch.strokeBorder(palette.welt.opacity(0.65), lineWidth: 1) }
+            .overlay { patch.inset(by: 1).strokeBorder(.white.opacity(0.22), lineWidth: 1) }
+            .overlay {
+                seam.stroke(.black.opacity(0.32), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 3]))
+                seam.stroke(palette.thread, style: StrokeStyle(lineWidth: 0.8, lineCap: .round, dash: [3, 3]))
+                    .offset(y: -0.5)
+            }
+    }
+}
+
+struct WalletPaperSample: View {
+    let paper: ReceiptPaperAppearance
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ReceiptPaperBackground(castsShadow: false)
+            .environment(\.receiptPaperAppearance, paper)
+            .environment(\.colorScheme, paper == .matchAppearance ? .light : scheme)
+            .overlay {
+                if paper == .matchAppearance {
+                    ReceiptPaperBackground(castsShadow: false)
+                        .environment(\.receiptPaperAppearance, paper)
+                        .environment(\.colorScheme, .dark)
+                        .mask {
+                            HStack(spacing: 0) {
+                                Color.clear
+                                Rectangle()
+                            }
+                        }
+                }
+            }
     }
 }
 
