@@ -1247,6 +1247,12 @@ private struct WalletLeatherPalette {
     var stampShadow: Color = .black.opacity(0.35)
 }
 
+extension ReceiptWalletColor {
+    func swatch(in scheme: ColorScheme) -> LinearGradient {
+        LinearGradient(colors: leatherPalette(in: scheme).face, startPoint: .top, endPoint: .bottom)
+    }
+}
+
 private extension ReceiptWalletColor {
     func controlScheme(in scheme: ColorScheme) -> ColorScheme {
         switch self {
@@ -1366,7 +1372,7 @@ extension EnvironmentValues {
         set { self[ReceiptPaperAppearanceKey.self] = newValue }
     }
 }
-private extension ReceiptPaperAppearance {
+extension ReceiptPaperAppearance {
     func paperScheme(in scheme: ColorScheme) -> ColorScheme {
         switch self {
         case .matchAppearance: scheme

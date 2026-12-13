@@ -19,6 +19,7 @@ struct ReceiptWalletSummary: Identifiable, Equatable {
     let title: String
     let color: ReceiptWalletColor
     let receiptCount: Int
+    var paperAppearance: ReceiptPaperAppearance = .matchAppearance
 
     var id: String { scope.id }
     var symbol: String? { scope == .favorites ? "star.fill" : nil }
@@ -34,6 +35,7 @@ struct ReceiptWalletCollection: Codable, Identifiable, Hashable, Sendable {
     var receipts: Set<UUID>
     var rule: ReceiptWalletRule?
     var excludedReceipts: Set<UUID>?
+    var paperAppearance: ReceiptPaperAppearance?
 
     func membership() -> (ReceiptRecord) -> Bool {
         let matches = rule?.predicate()
@@ -87,6 +89,7 @@ enum ReceiptWalletCollectionError: LocalizedError {
 enum ReceiptWalletCollectionChange: Sendable {
     case create(id: UUID, title: String, color: ReceiptWalletColor, receipts: Set<UUID>, rule: ReceiptWalletRule? = nil)
     case edit(id: UUID, title: String, color: ReceiptWalletColor, rule: ReceiptWalletRule? = nil)
+    case customize(id: UUID, color: ReceiptWalletColor, paper: ReceiptPaperAppearance)
     case delete(id: UUID)
     case assign(receipts: Set<UUID>, changes: [UUID: Bool])
 
@@ -122,6 +125,10 @@ enum ReceiptWalletCollectionChange: Sendable {
             wallets[index].title = title
             wallets[index].color = color
             wallets[index].rule = rule
+        case .customize(let id, let color, let paper):
+            guard let index = wallets.firstIndex(where: { $0.id == id }) else { throw ReceiptWalletCollectionError.walletUnavailable }
+            wallets[index].color = color
+            wallets[index].paperAppearance = paper
         case .delete(let id):
             wallets.removeAll { $0.id == id }
         case .assign(let ids, let changes):

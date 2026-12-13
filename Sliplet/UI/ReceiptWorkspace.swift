@@ -511,12 +511,15 @@ final class ReceiptWorkspace {
             return (wallet.id, Set(orderedReceipts.lazy.filter(includes).map(\.id)))
         })
         walletSummaries = [
-            ReceiptWalletSummary(scope: .all, title: "All Receipts", color: walletSettings.walletColor, receiptCount: live.count),
-            ReceiptWalletSummary(scope: .favorites, title: "Favorites", color: .black,
-                                 receiptCount: orderedReceipts.count(where: { $0.isStarred }))
+            ReceiptWalletSummary(scope: .all, title: "All Receipts", color: walletSettings.walletColor, receiptCount: live.count,
+                                 paperAppearance: walletSettings.allPaper ?? walletSettings.paperAppearance),
+            ReceiptWalletSummary(scope: .favorites, title: "Favorites", color: walletSettings.favoritesColor ?? .black,
+                                 receiptCount: orderedReceipts.count(where: { $0.isStarred }),
+                                 paperAppearance: walletSettings.favoritesPaper ?? walletSettings.paperAppearance)
         ] + customWallets.map { wallet in
             ReceiptWalletSummary(scope: .collection(wallet.id), title: wallet.title, color: wallet.color,
-                                 receiptCount: members(of: wallet).intersection(live).count)
+                                 receiptCount: members(of: wallet).intersection(live).count,
+                                 paperAppearance: wallet.paperAppearance ?? walletSettings.paperAppearance)
         }
     }
 
@@ -1886,22 +1889,30 @@ final class ReceiptWorkspace {
         return image
     }
 
-    func setWalletSettings(_ settings: ReceiptWalletSettings) {
-        guard active, !saving, let store else { return }
+    func customizeWallet(_ scope: ReceiptWalletScope, color: ReceiptWalletColor, paper: ReceiptPaperAppearance) async throws {
+        var settings = walletSettings
+        switch scope {
+        case .collection(let id):
+            try await changeCustomWallets(.customize(id: id, color: color, paper: paper))
+            return
+        case .all:
+            settings.walletColor = color
+            settings.allPaper = paper
+        case .favorites:
+            settings.favoritesColor = color
+            settings.favoritesPaper = paper
+        }
+        guard active, !privacyCovered, !saving, let store else { throw CancellationError() }
         let session = sessionID, lease = permit
         saving = true
-        task = Task { [weak self] in
-            do {
-                try await store.saveWalletSettings(settings, permit: lease)
-                try lease.check()
-                guard let self, self.isCurrent(session) else { return }
-                self.walletSettings = settings; self.refreshWalletSummaries(); self.saving = false
-            } catch {
-                guard let self, self.isCurrent(session) else { return }
-                self.saving = false; self.notice = Self.storageMessage(error)
-            }
-        }
+        defer { if sessionID == session { saving = false } }
+        try await store.saveWalletSettings(settings, permit: lease)
+        try lease.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        walletSettings = settings
+        refreshWalletSummaries()
     }
+
     private func refreshedList(_ store: ReceiptStore) async throws -> [ReceiptRecord] {
         #if DEBUG
         if failNextListRefresh { failNextListRefresh = false; throw ReceiptStoreError.injectedFailure }

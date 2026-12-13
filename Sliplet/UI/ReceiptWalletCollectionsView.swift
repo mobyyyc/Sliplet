@@ -6,6 +6,7 @@ struct ReceiptWalletOverview: View {
     let open: (ReceiptWalletScope) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var customizing: ReceiptWalletSummary?
     @State private var editor: ReceiptWalletCollection?
     @State private var deletion: ReceiptWalletCollection?
     @State private var error: String?
@@ -68,6 +69,9 @@ struct ReceiptWalletOverview: View {
                     .accessibilityIdentifier("createWallet")
                 }
             }
+            .sheet(item: $customizing) { wallet in
+                WalletCustomizer(workspace: workspace, wallet: wallet)
+            }
             .navigationDestination(item: $editor) { wallet in
                 ReceiptWalletEditor(workspace: workspace, editing: wallet)
             }
@@ -118,20 +122,21 @@ struct ReceiptWalletOverview: View {
         .accessibilityAddTraits(workspace.walletScope == wallet.scope ? [.isSelected] : [])
         .accessibilityIdentifier("walletTile-\(wallet.id)")
         .overlay(alignment: .topTrailing) {
-            if case .collection(let id) = wallet.scope,
-               let collection = workspace.customWallets.first(where: { $0.id == id }) {
-                Menu {
+            Menu {
+                Button("Customize", systemImage: "paintpalette") { customizing = wallet }
+                if case .collection(let id) = wallet.scope,
+                   let collection = workspace.customWallets.first(where: { $0.id == id }) {
                     Button("Edit wallet", systemImage: "pencil") { editor = collection }
                     Button("Delete wallet", systemImage: "trash", role: .destructive) { deletion = collection }
-                } label: {
-                    Label("Options for \(wallet.title)", systemImage: "ellipsis")
-                        .labelStyle(.iconOnly).font(.subheadline.weight(.semibold))
-                        .frame(width: 30, height: 30)
-                        .background(.regularMaterial, in: .circle)
-                        .frame(width: 44, height: 44).contentShape(.circle)
                 }
-                .accessibilityIdentifier("walletOptions-\(wallet.id)")
+            } label: {
+                Label("Options for \(wallet.title)", systemImage: "ellipsis")
+                    .labelStyle(.iconOnly).font(.subheadline.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .background(.regularMaterial, in: .circle)
+                    .frame(width: 44, height: 44).contentShape(.circle)
             }
+            .accessibilityIdentifier("walletOptions-\(wallet.id)")
         }
     }
 
@@ -271,7 +276,8 @@ struct ReceiptWalletEditor: View {
         Form {
             Section {
                 ReceiptWalletThumbnail(wallet: ReceiptWalletSummary(scope: .all, title: title, color: color,
-                                                                  receiptCount: preview?.total ?? editing?.receipts.count ?? receipts.count))
+                                                                  receiptCount: preview?.total ?? editing?.receipts.count ?? receipts.count,
+                                                                  paperAppearance: editing?.paperAppearance ?? workspace.walletSettings.paperAppearance))
                     .frame(maxWidth: 200)
                     .frame(maxWidth: .infinity)
                     .frame(height: 112)
@@ -342,7 +348,118 @@ struct ReceiptWalletEditor: View {
     }
 }
 
+private struct WalletCustomizer: View {
+    let workspace: ReceiptWorkspace
+    let wallet: ReceiptWalletSummary
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var color: ReceiptWalletColor
+    @State private var paper: ReceiptPaperAppearance
+    @State private var saving = false
+    @State private var failed = false
+
+    init(workspace: ReceiptWorkspace, wallet: ReceiptWalletSummary) {
+        self.workspace = workspace
+        self.wallet = wallet
+        _color = State(initialValue: wallet.color)
+        _paper = State(initialValue: wallet.paperAppearance)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                VStack(spacing: 14) {
+                    ReceiptWalletThumbnail(wallet: ReceiptWalletSummary(
+                        scope: wallet.scope, title: wallet.title, color: color,
+                        receiptCount: 2, paperAppearance: paper))
+                        .frame(width: 218, height: 132)
+                    Text(wallet.title).font(.headline).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                Section("Wallet") {
+                    choices(ReceiptWalletColor.allCases, selection: $color, title: \.title) { preset in
+                        Circle().fill(preset.swatch(in: scheme))
+                    }
+                }
+                Section("Receipt paper") {
+                    choices(ReceiptPaperAppearance.allCases, selection: $paper, title: \.title) { preset in
+                        if preset == .matchAppearance {
+                            Circle().fill(.white).overlay {
+                                Circle().fill(.black).mask(alignment: .trailing) { Rectangle().frame(width: 18) }
+                            }
+                        } else {
+                            Circle().fill(preset.paperColor(in: scheme))
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Customize")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(saving || (color == wallet.color && paper == wallet.paperAppearance))
+                        .accessibilityIdentifier("saveWalletAppearance")
+                }
+            }
+            .interactiveDismissDisabled(saving)
+            .alert("Couldn’t save appearance", isPresented: $failed) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("Please try again.") }
+        }
+    }
+
+    private func choices<T: Identifiable & Equatable, Sample: View>(
+        _ presets: [T], selection: Binding<T>, title: KeyPath<T, String>,
+        @ViewBuilder sample: @escaping (T) -> Sample
+    ) -> some View {
+        let columns = typeSize.isAccessibilitySize ? 1 : (typeSize > .large ? 2 : presets.count)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 14) {
+            ForEach(presets) { preset in
+                let selected = selection.wrappedValue == preset
+                Button {
+                    selection.wrappedValue = preset
+                } label: {
+                    VStack(spacing: 9) {
+                        sample(preset)
+                            .frame(width: 36, height: 36)
+                            .overlay(Circle().strokeBorder(.primary.opacity(0.16)))
+                            .padding(4)
+                            .overlay(Circle().strokeBorder(.primary, lineWidth: selected ? 2 : 0))
+                        Text(preset[keyPath: title]).font(.caption)
+                            .foregroundStyle(selected ? .primary : .secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 6)
+        .disabled(saving)
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await workspace.customizeWallet(wallet.scope, color: color, paper: paper)
+                dismiss()
+            } catch { failed = true }
+        }
+    }
+}
+
 struct ReceiptWalletThumbnail: View {
+    @Environment(\.colorScheme) private var scheme
     let wallet: ReceiptWalletSummary
 
     var body: some View {
@@ -364,7 +481,7 @@ struct ReceiptWalletThumbnail: View {
                     .overlay(alignment: .bottomTrailing) {
                         if let symbol = wallet.symbol {
                             Image(systemName: symbol).font(.caption)
-                                .foregroundStyle(.white).padding(12)
+                                .foregroundStyle(wallet.color == .ivory ? Color.black : .white).padding(12)
                         }
                     }
             }
@@ -374,12 +491,15 @@ struct ReceiptWalletThumbnail: View {
         .accessibilityHidden(true)
     }
 
+    private var ink: Color { wallet.paperAppearance.paperScheme(in: scheme) == .dark ? .white : .black }
+
     private func paper(width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.98, green: 0.95, blue: 0.90))
+            RoundedRectangle(cornerRadius: 6).fill(wallet.paperAppearance.paperColor(in: scheme))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.12)))
             VStack(alignment: .leading, spacing: 4) {
                 ForEach([0.59, 0.75, 0.66], id: \.self) { fraction in
-                    Capsule().fill(.black.opacity(0.15)).frame(width: width * fraction, height: 1)
+                    Capsule().fill(ink.opacity(0.2)).frame(width: width * fraction, height: 1)
                 }
             }
             .padding(7)

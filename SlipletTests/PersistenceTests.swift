@@ -47,6 +47,28 @@ final class PersistenceTests: XCTestCase {
         try ReceiptSQLiteDatabase(url: url.appendingPathComponent("receipts.sqlite"), create: false)
     }
 
+    func testIndependentWalletStylesSurviveReopening() async throws {
+        let url = try directory(); defer { clean(url) }
+        let store = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        var settings = ReceiptWalletSettings(paperAppearance: .warmWhite, walletColor: .black)
+        settings.allPaper = .alwaysWhite
+        settings.favoritesColor = .ivory
+        settings.favoritesPaper = .charcoal
+        try await store.saveWalletSettings(settings)
+        let id = UUID()
+        let original = try await store.changeWalletCollections(.create(id: id, title: "Work", color: .brown, receipts: []))
+        var expected = try XCTUnwrap(original.first)
+        XCTAssertNil(expected.paperAppearance)
+        expected.color = .black
+        expected.paperAppearance = .matchAppearance
+        _ = try await store.changeWalletCollections(.customize(id: id, color: .black, paper: .matchAppearance))
+        let reopened = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))
+        let saved = try await reopened.walletSettings()
+        let wallets = try await reopened.walletCollections()
+        XCTAssertEqual(saved, settings)
+        XCTAssertEqual(wallets, [expected])
+    }
+
     func testCustomWalletsPersistAndShareReceiptIdentities() async throws {
         let url = try directory(); defer { clean(url) }
         let store = try ReceiptStore(directory: url, keyProvider: FixedKey(bytes: key))

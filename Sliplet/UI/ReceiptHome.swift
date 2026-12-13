@@ -496,8 +496,8 @@ struct ReceiptHome: View {
             if !ready && workspace.aiUploadStarted && workspace.flow == .reading { workspace.stopReading() }
         }
         .tint(.primary)
-        .environment(\.receiptPaperAppearance, workspace.walletSettings.paperAppearance)
-        .environment(\.receiptWalletColor, workspace.walletSettings.walletColor)
+        .environment(\.receiptPaperAppearance, workspace.walletSummary.paperAppearance)
+        .environment(\.receiptWalletColor, workspace.walletSummary.color)
     }
 
     private func screen(isSearchRoute: Bool) -> some View {
@@ -1405,6 +1405,7 @@ struct ReceiptHome: View {
                                        editTags: { showingReceiptTags = true }, requestDelete: requestBrowseDeletion,
                                        page: page, paging: walletPaging, adjacent: workspace.adjacentPapers[page.scope])
                         .environment(\.receiptWalletColor, page.color)
+                        .environment(\.receiptPaperAppearance, page.paperAppearance)
                         .allowsHitTesting(current)
                         .modifier(WalletPageVisibility(paging: walletPaging, current: current))
                         .accessibilityHidden(true, isEnabled: !current)

@@ -4,6 +4,37 @@ import XCTest
 final class ReceiptCustomWalletUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testIndependentWalletAppearance() {
+        let app = launch()
+        let picker = app.buttons["browseTitle"]
+        waitForTitle("All Receipts", picker)
+        picker.tap()
+        func customize(_ scope: String) {
+            let options = app.buttons["walletOptions-" + scope]
+            XCTAssertTrue(options.waitForExistence(timeout: 5))
+            options.tap()
+            app.buttons["Customize"].tap()
+            XCTAssertTrue(app.buttons["saveWalletAppearance"].waitForExistence(timeout: 5))
+        }
+        customize("favorites")
+        app.buttons["Ivory"].tap()
+        app.buttons["Cream"].tap()
+        let preview = XCTAttachment(screenshot: app.screenshot())
+        preview.lifetime = .keepAlways
+        add(preview)
+        app.buttons["saveWalletAppearance"].tap()
+        customize("all")
+        XCTAssertTrue(app.buttons["Brown"].isSelected)
+        app.buttons["Charcoal"].tap()
+        app.buttons["Cancel"].tap()
+        customize("all")
+        XCTAssertFalse(app.buttons["Charcoal"].isSelected)
+        app.buttons["Cancel"].tap()
+        customize("favorites")
+        XCTAssertTrue(app.buttons["Ivory"].isSelected)
+        XCTAssertTrue(app.buttons["Cream"].isSelected)
+    }
+
     func testWalletTrackCancelsAndPagesInBothDirections() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "search"]

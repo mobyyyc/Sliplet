@@ -493,6 +493,10 @@ struct ReceiptWalletSettings: Codable, Equatable, Sendable {
     var rightSwipe: ReceiptWalletAction
     var paperAppearance: ReceiptPaperAppearance
     var walletColor: ReceiptWalletColor
+    // Keep paperAppearance as the fallback for wallets created before per-wallet styling.
+    var allPaper: ReceiptPaperAppearance?
+    var favoritesPaper: ReceiptPaperAppearance?
+    var favoritesColor: ReceiptWalletColor?
 
     init(leftSwipe: ReceiptWalletAction = .archive, rightSwipe: ReceiptWalletAction = .star,
          paperAppearance: ReceiptPaperAppearance = .matchAppearance, walletColor: ReceiptWalletColor = .brown) {
@@ -502,12 +506,15 @@ struct ReceiptWalletSettings: Codable, Equatable, Sendable {
         self.walletColor = walletColor
     }
 
-    private enum CodingKeys: String, CodingKey { case leftSwipe, rightSwipe, paperAppearance, walletColor }
+    private enum CodingKeys: String, CodingKey { case leftSwipe, rightSwipe, paperAppearance, walletColor, allPaper, favoritesPaper, favoritesColor }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         leftSwipe = try values.decode(ReceiptWalletAction.self, forKey: .leftSwipe)
         rightSwipe = try values.decode(ReceiptWalletAction.self, forKey: .rightSwipe)
         paperAppearance = try values.decodeIfPresent(ReceiptPaperAppearance.self, forKey: .paperAppearance) ?? .matchAppearance
         walletColor = try values.decodeIfPresent(ReceiptWalletColor.self, forKey: .walletColor) ?? .brown
+        allPaper = try values.decodeIfPresent(ReceiptPaperAppearance.self, forKey: .allPaper)
+        favoritesPaper = try values.decodeIfPresent(ReceiptPaperAppearance.self, forKey: .favoritesPaper)
+        favoritesColor = try values.decodeIfPresent(ReceiptWalletColor.self, forKey: .favoritesColor)
     }
 }
