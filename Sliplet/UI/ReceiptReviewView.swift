@@ -606,18 +606,21 @@ struct ReceiptPaper: View {
                 unassigned.append(discount)
             }
         }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                reviewRow(.receipt, identifier: "reviewPaperMerchant") {
-                    Text(fields.merchant ?? "Merchant missing")
-                        .font(.title2.weight(.semibold)).accessibilityIdentifier("receiptPaperMerchant")
+        return VStack(alignment: .leading, spacing: rowSpacing) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    reviewRow(.receipt, identifier: "reviewPaperMerchant") {
+                        Text(fields.merchant ?? "Merchant missing")
+                            .font(.title2.bold())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("receiptPaperMerchant")
+                    }
+                    Spacer(minLength: 0)
+                    if reviewed { ReceiptReviewedMark() }
                 }
-                Spacer(minLength: 0)
-                if reviewed { ReceiptReviewedMark() }
+                paperMetadata
             }
-            paperMetadata
             SlipPerforation()
-            Text("Items").font(.footnote.weight(.semibold)).receiptPaperSecondaryInk()
             VStack(alignment: .leading, spacing: rowSpacing) {
                 ForEach(fields.items) { item in
                     if item.id == highlightedLineID, let openMatchedPurchaseHistory {
@@ -681,12 +684,17 @@ struct ReceiptPaper: View {
             SlipPerforation()
             reviewRow(.total, identifier: "reviewPaperTotal") {
                 amountRow("Total", fields.total, raw: input?.total)
-                    .font(.title3.weight(.semibold)).accessibilityIdentifier("receiptPaperTotal")
+                    .font(.title2.bold()).accessibilityIdentifier("receiptPaperTotal")
             }
-        }.fontDesign(.monospaced).padding(24).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fontDesign(.monospaced)
+        .padding(.horizontal, typeSize.isAccessibilitySize ? 14 : 20)
+        .padding(.top, 24)
+        .padding(.bottom, 28)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     @ViewBuilder private var paperMetadata: some View {
-        let date = ExactInput.dateText(fields.purchaseDate).nilIfEmpty ?? "Date missing"
+        let date = fields.purchaseDate == nil ? "Date missing" : PurchasePresentation.date(fields.purchaseDate)
         let currency = fields.currency?.code ?? "Currency missing"
         if reviewAttention.contains(.date) || reviewAttention.contains(.currency) {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -741,12 +749,13 @@ struct ReceiptPaper: View {
                         Text(item.paperName)
                             .fontWeight(.medium)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
-                        if isTaxed { taxBadge }
-                        itemPrice(item.amount, lineID: item.id)
+                            .frame(minWidth: 48, maxWidth: .infinity, alignment: .leading)
+                        if isTaxed { taxBadge.fixedSize() }
+                        itemPrice(item.amount, lineID: item.id).fontWeight(.medium)
                     }
                     if !details.isEmpty {
                         Text(details.replacingOccurrences(of: "Quantity ", with: "Qty ", options: .anchored))
+                            .font(.footnote)
                             .accessibilityLabel(details)
                             .padding(.leading, detailIndent)
                             .receiptPaperSecondaryInk()
@@ -762,6 +771,7 @@ struct ReceiptPaper: View {
                             .padding(.leading, detailIndent)
                         itemPrice(discount.amount, lineID: discount.id)
                     }
+                    .font(.footnote)
                     .receiptPaperSecondaryInk()
                     .accessibilityElement(children: .combine)
                 }
@@ -791,8 +801,7 @@ struct ReceiptPaper: View {
     }
 
     private func itemPrice(_ amount: ReceiptMoney?, lineID: UUID) -> some View {
-        Text(money(amount, raw: input?.lines.first { $0.id == lineID }?.amount))
-            .lineLimit(1).minimumScaleFactor(0.45).layoutPriority(1)
+        ReceiptPaperAmount(text: money(amount, raw: input?.lines.first { $0.id == lineID }?.amount))
     }
 
     private func adjustmentRows(_ adjustments: [ReceiptAdjustment], title: String? = nil) -> some View {
@@ -852,13 +861,26 @@ struct ReceiptPaper: View {
     private func amountRow(_ name: String, _ value: ReceiptMoney?, raw: String? = nil, secondary: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(name)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.72 : 1)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(money(value, raw: raw))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.45).layoutPriority(1)
+            ReceiptPaperAmount(text: money(value, raw: raw))
         }
         .receiptPaperSecondaryInk(secondary)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Reserve a single trailing column before wrapping or truncating the description.
+struct ReceiptPaperAmount: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.45)
+            .layoutPriority(1)
     }
 }
 

@@ -480,6 +480,28 @@ extension ReceiptUploadUITests {
         XCTAssertLessThan(total.frame.maxY, app.buttons["edit"].frame.minY)
     }
 
+    func testWrappedPurchaseKeepsFullAmountAndRowAction() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "split", "--long-column-fixture", "--t05-light"]
+        app.launch()
+        let reader = app.scrollViews["detailScreen"]
+        let lines = reader.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'paperLine-'"))
+        let first = lines.matching(NSPredicate(format: "label CONTAINS 'ORGANIC APPLES'")).firstMatch
+        let second = lines.matching(NSPredicate(format: "label CONTAINS 'FICTIONAL TEA'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        XCTAssertTrue(first.label.contains("1240.01"))
+        XCTAssertGreaterThan(first.frame.height, second.frame.height)
+        XCTAssertEqual(first.frame.maxX, second.frame.maxX, accuracy: 1)
+        XCTAssertEqual(second.frame.minY - first.frame.maxY, 14, accuracy: 1)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Wrapped purchase and trailing price"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        first.tap()
+        XCTAssertTrue(app.buttons["editSavedLine"].waitForExistence(timeout: 5))
+    }
+
     func testSavedItemDiscountRendersDirectlyUnderItsPurchase() {
         assertReceiptHierarchy(appearance: "light", flags: ["--t05-light"])
     }

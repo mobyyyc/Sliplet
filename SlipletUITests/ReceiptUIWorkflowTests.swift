@@ -321,9 +321,15 @@ import Vision
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--t05-large-text", "--t05-reduce-motion", "--t05-opaque", "--t05-contrast"]
         app.launch()
+        let latest = app.buttons["receipt-2"]
+        XCTAssertTrue(latest.waitForExistence(timeout: 30))
+        XCTAssertGreaterThanOrEqual(latest.frame.minY, app.buttons["browseTitle"].frame.maxY)
+        let walletShot = XCTAttachment(screenshot: app.screenshot())
+        walletShot.name = "Large text wallet"; walletShot.lifetime = .keepAlways; add(walletShot)
+        // Only visible papers are mounted. Scroll back to the oldest receipt.
         let receipt = app.buttons["receipt-0"]
-        XCTAssertTrue(receipt.waitForExistence(timeout: 30))
-        if !receipt.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !receipt.exists || !receipt.isHittable { app.swipeDown() }
+        XCTAssertTrue(receipt.isHittable)
         receipt.tap(); XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 15))
         app.buttons["edit"].tap(); XCTAssertTrue(app.buttons["saveDraft"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["finishSave"].isEnabled)

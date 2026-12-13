@@ -21,6 +21,12 @@ import CryptoKit
                 .init(id: UUID(), kind: "purchase", name: "FICTIONAL TEA", quantity: "", amount: "4.99", sourceLineIDs: []),
                 .init(id: UUID(), kind: "tax", name: "FICTIONAL TAX", quantity: "", amount: "0.63", sourceLineIDs: [])]
             d.subtotal = "15.00"; d.total = "15.63"; d.sourceOpened = true; d.sourceChecked = true
+            if ProcessInfo.processInfo.arguments.contains("--long-column-fixture") {
+                d.merchant = "FICTIONAL MARKET AND HOUSEHOLD SUPPLIES"
+                d.lines[0].name = "FICTIONAL EXTRA LARGE FAMILY PACK OF ORGANIC APPLES"
+                d.lines[0].amount = "1240.01"
+                d.subtotal = "1245.00"; d.total = "1245.63"
+            }
             if ProcessInfo.processInfo.arguments.contains("--split-two-taxes") {
                 d.lines.append(.init(id: UUID(), kind: "tax", name: "SECOND FICTIONAL TAX",
                                      quantity: "", amount: "0.40", sourceLineIDs: []))

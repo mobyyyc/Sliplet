@@ -232,7 +232,11 @@ struct ReceiptWalletScene: View {
     private var pocketMotion: CGFloat { reduceMotion ? 0 : -22 * tanh(scrollOffset / 400) - endBounce * 0.22 }
     private var elastic: Bool { !reduceMotion && !typeSize.isAccessibilitySize }
 
-    private var previewHeight: CGFloat { typeSize.isAccessibilitySize ? accessiblePaperHeight : ReceiptWalletLayout.paperHeight }
+    private var previewHeight: CGFloat {
+        // The accessibility preview only contains the header. Leave the newest
+        // merchant below the toolbar even at the largest text size.
+        typeSize.isAccessibilitySize ? min(350, accessiblePaperHeight) : ReceiptWalletLayout.paperHeight
+    }
     private var headingHeight: CGFloat { typeSize.isAccessibilitySize ? accessibleHeadingHeight : ReceiptWalletLayout.headingHeight }
     private var plainLayout: ReceiptWalletPlainLayout {
         ReceiptWalletPlainLayout(grouped: layout, paperHeight: previewHeight, headingHeight: headingHeight)
@@ -1508,10 +1512,10 @@ struct ReceiptPaperEdge: Shape {
         p.addQuadCurve(to: CGPoint(x: radius, y: 0), control: .zero)
         p.addLine(to: CGPoint(x: rect.maxX - radius, y: 0))
         p.addQuadCurve(to: CGPoint(x: rect.maxX, y: radius), control: CGPoint(x: rect.maxX, y: 0))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 4))
-        let steps = max(1, Int(rect.width / 12))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 3))
+        let steps = max(2, Int(rect.width / 18) * 2)
         for step in stride(from: steps, through: 0, by: -1) {
-            p.addLine(to: CGPoint(x: rect.width * CGFloat(step) / CGFloat(steps), y: rect.maxY - (step % 2 == 0 ? 4 : 0)))
+            p.addLine(to: CGPoint(x: rect.width * CGFloat(step) / CGFloat(steps), y: rect.maxY - (step % 2 == 0 ? 3 : 0)))
         }
         p.closeSubpath(); return p
     }
@@ -1679,15 +1683,15 @@ struct ReceiptPreviewPaper: View, Equatable {
         Text(preview.merchant)
             .font(emphasized ? .title3.weight(.semibold) : .subheadline.weight(.semibold))
             .lineLimit(emphasized || typeSize.isAccessibilitySize ? 2 : 1)
+            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.72 : 0.85)
     }
     private var total: some View {
-        Text(preview.total)
-            .font(emphasized ? .subheadline.weight(.bold) : .footnote.weight(.semibold))
-            .monospacedDigit().lineLimit(1)
+        ReceiptPaperAmount(text: preview.total)
+            .font(emphasized ? .subheadline.bold() : .footnote.weight(.semibold))
     }
     private var metadata: some View {
         HStack(spacing: 7) {
-            Text(preview.date).lineLimit(1)
+            Text(preview.date).lineLimit(1).minimumScaleFactor(0.7)
             if preview.isStarred { Image(systemName: "star.fill") }
             if !preview.isComplete {
                 Label("Needs review", systemImage: "exclamationmark.circle")
@@ -1703,20 +1707,19 @@ struct ReceiptPreviewPaper: View, Equatable {
                 total
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    merchant.minimumScaleFactor(0.85)
-                    Spacer(minLength: 0)
-                    total.fixedSize(horizontal: true, vertical: false)
+                    merchant
+                        .frame(minWidth: 48, maxWidth: .infinity, alignment: .leading)
+                    total
                 }
             }
             metadata
             if !typeSize.isAccessibilitySize && !preview.items.isEmpty {
-                PaperRule().stroke(.primary.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .frame(height: 1).padding(.vertical, emphasized ? 2 : 0)
+                SlipPerforation().padding(.vertical, emphasized ? 2 : 0)
                 ForEach(preview.items) { item in
                     HStack(alignment: .firstTextBaseline) {
                         Text(item.name).lineLimit(1)
-                        Spacer(minLength: 12)
-                        Text(item.amount)
+                            .frame(minWidth: 48, maxWidth: .infinity, alignment: .leading)
+                        ReceiptPaperAmount(text: item.amount)
                     }.font(.footnote).receiptPaperSecondaryInk()
                 }
             }
@@ -1729,10 +1732,6 @@ struct ReceiptPreviewPaper: View, Equatable {
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-}
-
-struct PaperRule: Shape {
-    func path(in rect: CGRect) -> Path { var p = Path(); p.move(to: .zero); p.addLine(to: CGPoint(x: rect.width, y: 0)); return p }
 }
 
 struct ReceiptWalletSettingsView: View {
