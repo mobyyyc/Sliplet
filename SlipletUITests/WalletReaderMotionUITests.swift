@@ -9,6 +9,56 @@ import XCTest
         exerciseReader(extra: ["--t05-reduce-motion"])
     }
 
+    func testFirstAndLastPaperReturnToTheirStackInDarkMode() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "long-wallet", "--t05-dark", "--search-long-paper"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 30))
+        let pocket = app.otherElements["walletPocket"]
+        for index in [2, 0] {
+            let paper = app.buttons["receipt-\(index)"]
+            XCTAssertTrue(paper.waitForExistence(timeout: 10))
+            let start = paper.frame
+            let leather = pocket.frame
+            paper.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.1)).tap()
+            let title = app.scrollViews["detailScreen"].staticTexts["receiptPaperMerchant"]
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            XCTAssertTrue(title.isHittable)
+            app.buttons["back"].tap()
+            XCTAssertTrue(paper.waitForExistence(timeout: 10))
+            XCTAssertEqual(start.minY, paper.frame.minY, accuracy: 2)
+            XCTAssertEqual(start.midX, paper.frame.midX, accuracy: 2)
+            XCTAssertEqual(leather.minY, pocket.frame.minY, accuracy: 2)
+        }
+    }
+
+    func testScrolledStackKeepsItsAnchorAndPocket() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "many", "--t05-dark", "--t05-white-paper"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["30 saved"].waitForExistence(timeout: 40))
+        let start = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3))
+        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.43)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
+        let pocket = app.otherElements["walletPocket"]
+        let leather = pocket.frame
+        let papers = app.buttons.matching(NSPredicate(format: "identifier MATCHES 'receipt-[0-9]+'"))
+        let paper = try XCTUnwrap(papers.allElementsBoundByIndex.first {
+            $0.isHittable && $0.frame.minY > 170 && $0.frame.minY + 50 < leather.minY
+        })
+        let before = paper.frame
+        let label = paper.label
+        paper.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.07)).tap()
+        XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
+        app.buttons["back"].tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: 10))
+        XCTAssertEqual(paper.label, label)
+        XCTAssertEqual(paper.frame.minY, before.minY, accuracy: 2)
+        XCTAssertEqual(pocket.frame.minY, leather.minY, accuracy: 2)
+    }
+
     private func exerciseReader(extra: [String] = []) {
         continueAfterFailure = false
         let app = XCUIApplication()

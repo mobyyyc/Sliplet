@@ -89,6 +89,23 @@ struct ReceiptDepartureGeometry {
     }
 }
 
+/// Let the surrounding stack recede before the expanded text comes into focus.
+/// A shared progress value also reverses cleanly if Back interrupts the lift.
+private struct WalletRetreat: ViewModifier, Animatable {
+    var progress: CGFloat
+    let distance: CGFloat
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let t = min(1, max(0, progress / 0.54))
+        content.offset(y: distance * t)
+            .opacity(1 - t * t * (3 - 2 * t))
+    }
+}
+
 private struct WalletStackOrigin: Equatable {
     let revision: UUID
     let y: CGFloat
@@ -208,6 +225,7 @@ struct ReceiptWalletScene: View {
     private var records: [ReceiptRecord] { retainedRecords ?? adjacent?.records ?? workspace.walletReceipts }
     private var showsPocket: Bool { !records.isEmpty || page.map { $0.scope != .all } == true }
     private var layout: ReceiptWalletLayout { retainedLayout ?? adjacent?.layout ?? workspace.walletLayout }
+    private var paperMotion: Animation { reduceMotion ? motion : .timingCurve(0.35, 0.0, 0.44, 1.0, duration: 0.42) }
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.38) }
     // A bounded follow-through in both directions. Overscroll moves the leather at
     // 22% of the paper's end pull; normal scrolling adds at most 22 points of drift.
@@ -337,6 +355,19 @@ struct ReceiptWalletScene: View {
                             } action: { pull in
                                 endBounce = reduceMotion ? 0 : pull
                             }
+                        .opacity(presented == nil ? 1 : 0)
+                        .overlay(alignment: .topLeading) {
+                            if presented != nil {
+                                // Compensate for the changing import/detail bar heights in the
+                                // same layout pass, without waiting for scroll callbacks.
+                                GeometryReader { content in
+                                    let frame = content.frame(in: .global)
+                                    frozenStack(inFront: false, shift: CGSize(
+                                        width: walletSceneOrigin.x - frame.minX,
+                                        height: walletSceneOrigin.y - frame.minY), artwork: artwork)
+                                }
+                            }
+                        }
                     }
                     .swipeActionsContainer()
                     .onChange(of: jumpToNewest) { _, _ in
@@ -378,7 +409,8 @@ struct ReceiptWalletScene: View {
                         withAnimation(motion) { walletScroll.scrollTo(y: target) }
                         workspace.walletJumpID = nil
                     }
-                    .opacity(presented == nil ? 1 : 0)
+                    // Keep the native toolbar blur active over the frozen back stack.
+                    .modifier(WalletRetreat(progress: expanded ? 1 : 0, distance: 0))
                     .scrollDisabled(presented != nil)
                     .allowsHitTesting(presented == nil)
                     .accessibilityHidden(true, isEnabled: presented != nil || adjacent != nil)
@@ -427,41 +459,44 @@ struct ReceiptWalletScene: View {
                     .zIndex(Double(records.count + 2))
                 }
                 if let presented {
-                    let pocketY = walletFrame.minY + walletShift.height + (expanded && !reduceMotion ? walletTravel : 0)
-                    let movingCut = walletFrame == .zero ? screenBottom : pocketY + walletFrame.height / 2
+                    let pocketY = walletFrame.minY + walletShift.height
+                    let retreat = WalletRetreat(progress: expanded ? 1 : 0, distance: reduceMotion ? 0 : 38)
+                    let movingCut = walletFrame == .zero ? screenBottom : pocketY + walletFrame.height / 2 + (expanded ? walletTravel : 0)
                     liftedPaper(presented, origin: origin.offsetBy(dx: walletShift.width, dy: walletShift.height))
                         .frame(width: max(0, geometry.size.width), height: max(0, geometry.size.height))
-                        .clipShape(PaperViewport(bottom: expanded || reduceMotion ? screenBottom : movingCut,
+                        .clipShape(PaperViewport(bottom: reduceMotion ? screenBottom : movingCut,
                                                  topInset: geometry.safeAreaInsets.top))
                         .zIndex(Double(selectedLayer))
-                    // The entire live stack is hidden. Each visible neighbour has one frozen
-                    // scene sibling, retaining its original depth for both directions.
-                    ForEach(departingPapers) { paper in
-                        ReceiptPreviewSurface(preview: paper.preview, emphasized: paper.index == records.count - 1,
-                                              artwork: artwork?.style.size == paper.pose.frame.size ? artwork : nil)
-                            .equatable()
-                            .frame(width: paper.pose.frame.width, height: paper.pose.frame.height)
-                            .rotationEffect(.degrees(paper.pose.tilt))
-                            .scaleEffect(paper.pose.scale, anchor: .top)
-                            .offset(x: paper.pose.frame.minX + walletShift.width,
-                                    y: paper.pose.frame.minY + walletShift.height + (expanded && !reduceMotion ? paper.travel : 0))
-                            .opacity(expanded ? 0 : 1)
-                            .frame(width: geometry.size.width, height: viewportHeight, alignment: .topLeading)
-                            .clipShape(PaperViewport(bottom: movingCut, topInset: geometry.safeAreaInsets.top))
-                            .zIndex(Double(paper.index + 1))
+                    if selectedLayer > 0 {
+                        transitionHeading(at: selectedLayer - 1)
+                            .frame(width: origin.frame.width, alignment: .leading)
+                            .offset(x: origin.frame.minX + walletShift.width,
+                                    y: origin.frame.minY + walletShift.height)
+                            .modifier(WalletRetreat(progress: expanded ? 1 : 0,
+                                distance: reduceMotion ? 0 : -max(0, origin.frame.minY) * 0.54))
+                            .zIndex(Double(selectedLayer) - 0.5)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
+                    // Papers covering the selection must stay above it until they recede.
+                    frozenStack(inFront: true, shift: walletShift, artwork: artwork)
+                    .frame(width: geometry.size.width, height: viewportHeight, alignment: .topLeading)
+                    .clipShape(PaperViewport(bottom: pocketY + walletFrame.height / 2,
+                                             topInset: geometry.safeAreaInsets.top))
+                    .compositingGroup()
+                    .modifier(retreat)
+                    .zIndex(Double(selectedLayer + 1))
+                    .allowsHitTesting(false).accessibilityHidden(true)
                     if walletFrame != .zero {
                         let pocketX = walletFrame.minX + walletShift.width
                         walletBack(in: geometry)
                             .offset(x: pocketX, y: pocketY - 12)
-                            .opacity(expanded ? 0 : 1)
+                            .modifier(retreat)
                             .zIndex(-1)
                             .allowsHitTesting(false).accessibilityHidden(true)
                         walletPocket(in: geometry) {}
                             .frame(width: walletFrame.width, height: walletFrame.height)
                             .offset(x: pocketX, y: pocketY)
-                            .opacity(expanded ? 0 : 1)
+                            .modifier(retreat)
                             .zIndex(Double(records.count + 2))
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
@@ -506,7 +541,7 @@ struct ReceiptWalletScene: View {
                         walletScroll.scrollTo(y: openingOffset)
                         readerSettled = false
                     }
-                    withAnimation(motion, completionCriteria: .removed) { expanded = false } completion: {
+                    withAnimation(paperMotion, completionCriteria: .removed) { expanded = false } completion: {
                         guard selectedID == nil, presented?.id == returningID else { return }
                         var transaction = Transaction(animation: nil)
                         transaction.disablesAnimations = true
@@ -676,6 +711,26 @@ struct ReceiptWalletScene: View {
         }
     }
 
+    private func frozenStack(inFront: Bool, shift: CGSize, artwork: WalletPaperArtwork?) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(departingPapers) { paper in
+                if (paper.index + 1 > selectedLayer) == inFront {
+                    ReceiptPreviewSurface(preview: paper.preview, emphasized: paper.index == records.count - 1,
+                                          artwork: artwork?.style.size == paper.pose.frame.size ? artwork : nil)
+                        .equatable()
+                        .frame(width: paper.pose.frame.width, height: paper.pose.frame.height)
+                        .rotationEffect(.degrees(paper.pose.tilt))
+                        .scaleEffect(paper.pose.scale, anchor: .top)
+                        .overlay(alignment: .topLeading) { transitionHeading(at: paper.index) }
+                        .offset(x: paper.pose.frame.minX + shift.width,
+                                y: paper.pose.frame.minY + shift.height +
+                                   (expanded && !reduceMotion ? max(-48, min(96, paper.travel * 0.15)) : 0))
+                }
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
     private func paperStack(in geometry: GeometryProxy, artwork: WalletPaperArtwork?) -> some View {
         let snapshot = records
         let renderLayout = layout
@@ -751,6 +806,16 @@ struct ReceiptWalletScene: View {
         }
         return plainLayout.visibleIndices(lower: -80 - baseY, upper: curve.viewportHeight + 80 - baseY)
     }
+    @ViewBuilder private func transitionHeading(at index: Int) -> some View {
+        if layout.sectionIndices.indices.contains(index) {
+            let section = layout.sections[layout.sectionIndices[index]]
+            if section.indices.lowerBound == index {
+                monthHeading(section, month: nil, height: headingHeight)
+                    .offset(y: -headingHeight)
+            }
+        }
+    }
+
     private func monthHeading(_ section: ReceiptWalletLayout.Section, month: String?, height: CGFloat) -> some View {
         let solid = ReceiptAccessibility.reduceTransparency(systemOpaque)
             || ReceiptAccessibility.contrast(systemContrast) == .increased
@@ -858,7 +923,7 @@ struct ReceiptWalletScene: View {
                            showingReader: selectedID != nil && workspace.flow == .detail,
                            editLine: { workspace.openDetailLine($0) }, editNote: editNote, editTags: editTags) {
             guard selectedID == record.id, presented?.id == record.id, !expanded else { return }
-            withAnimation(motion, completionCriteria: .removed) { expanded = true } completion: {
+            withAnimation(paperMotion, completionCriteria: .removed) { expanded = true } completion: {
                 if expanded && selectedID == record.id { readerSettled = true }
             }
         }.id(record.id)
@@ -870,8 +935,8 @@ struct ReceiptWalletScene: View {
     var paperFrame: CGRect?
 }
 
-/// The full paper participates in native scroll layout. A scene-space copy handles
-/// the wallet transition without making the scroll extent depend on animation geometry.
+/// Both paper states live inside the same native scroll edge effects.
+/// The overlay never contributes to the scroll extent.
 private struct WalletReadingScene: View {
     let record: ReceiptRecord
     let preview: ReceiptWalletPreview
@@ -931,8 +996,19 @@ private struct WalletReadingScene: View {
                                 readerPosition.paperFrame = frame
                                 if !settled { openingFrame = frame }
                             }
-                            .padding(.horizontal, 30).padding(.top, 12)
                             .opacity(settled ? 1 : 0)
+                            .overlay(alignment: .topLeading) {
+                                WalletMorphingPaper(reviewInput: reviewInput ?? retainedInput, record: record,
+                                    preview: preview, emphasized: emphasized, taxedMarkers: taxedMarkers,
+                                    settled: settled, progress: expanded ? 1 : 0,
+                                    origin: origin, destination: destination,
+                                    viewport: CGRect(x: 0, y: -geometry.safeAreaInsets.top,
+                                        width: geometry.size.width,
+                                        height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom),
+                                    reduceMotion: reduceMotion)
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                            .padding(.horizontal, 30).padding(.top, 12)
                             .accessibilityHidden(!settled || !showingReader)
                         VStack(alignment: .leading, spacing: 18) {
                             if !record.tags.isEmpty { ReceiptTagSummary(tags: record.tags, edit: editTags) }
@@ -952,23 +1028,6 @@ private struct WalletReadingScene: View {
                 .allowsHitTesting(expanded)
                 .accessibilityIdentifier("detailScreen")
 
-                WalletMorphingPaper(reviewInput: reviewInput ?? retainedInput, record: record, preview: preview,
-                                    emphasized: emphasized, taxedMarkers: taxedMarkers,
-                                    settled: settled, progress: expanded ? 1 : 0,
-                                    origin: origin, destination: destination, reduceMotion: reduceMotion)
-                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-                    .mask(alignment: .top) {
-                        // A scrolled receipt extends through the native bars. Feather the
-                        // transition copy in the stationary screen space, like the live reader.
-                        VStack(spacing: 0) {
-                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                                .frame(height: 52)
-                            Rectangle().fill(.black)
-                        }
-                        .frame(height: geometry.size.height + 18)
-                        .offset(y: -18)
-                    }
-                    .allowsHitTesting(false).accessibilityRepresentation { EmptyView() }
             }
             .onChange(of: reviewInput, initial: true) { _, value in
                 if contentReady { retainedInput = value }
@@ -992,6 +1051,7 @@ private struct WalletMorphingPaper: View, Animatable {
     var progress: CGFloat
     let origin: ReceiptWalletPaperPose
     let destination: CGRect
+    let viewport: CGRect
     let reduceMotion: Bool
     nonisolated var animatableData: CGFloat {
         get { progress }
@@ -999,32 +1059,48 @@ private struct WalletMorphingPaper: View, Animatable {
     }
     private func blend(_ start: CGFloat, _ end: CGFloat) -> CGFloat { start + (end - start) * progress }
 
-    // The two versions of the heading occupy different baselines. Limit the overlap
-    // so they do not appear as two overprinted copies while the paper moves.
-    private var previewOpacity: CGFloat { reduceMotion ? 1 - progress : 1 - fade(from: 0.18, to: 0.52) }
-    private var detailOpacity: CGFloat { reduceMotion ? progress : fade(from: 0.40, to: 0.74) }
-    private func fade(from start: CGFloat, to end: CGFloat) -> CGFloat {
-        let value = min(1, max(0, (progress - start) / (end - start)))
-        return value * value * (3 - 2 * value)
+    @Environment(\.receiptPaperAppearance) private var paperAppearance
+    @Environment(\.colorScheme) private var scheme
+
+    // Exchange the two layouts across a narrow band of paper. Crossfading all of
+    // the ink at once superimposes unrelated prices and merchant baselines.
+    @ViewBuilder private var previewMask: some View {
+        if reduceMotion {
+            Color.black.opacity(1 - progress)
+        } else {
+            let edge = min(1, max(0, (progress - 0.18) / 0.41)) * 1.08
+            LinearGradient(colors: [.clear, .black],
+                           startPoint: UnitPoint(x: 0.5, y: edge - 0.08),
+                           endPoint: UnitPoint(x: 0.5, y: edge))
+        }
     }
 
     var body: some View {
         if !settled { transitionPaper }
     }
     private var transitionPaper: some View {
-        let start = reduceMotion ? destination : origin.frame
-        let width = max(0, blend(start.width, destination.width))
-        let height = max(0, blend(start.height, destination.height))
+        // Collapse the visible slice, never rewind hundreds of offscreen rows.
+        // Leave enough overscan to keep the torn edge and its shadow outside the screen.
+        let bounds = viewport.insetBy(dx: 0, dy: -36)
+        let top = min(max(destination.minY, bounds.minY), destination.maxY)
+        let bottom = max(top, min(destination.maxY, bounds.maxY))
+        let slice = CGRect(x: destination.minX, y: top, width: destination.width, height: bottom - top)
+        let start = reduceMotion ? slice : origin.frame
+        let width = max(0, blend(start.width, slice.width))
+        let height = max(0, blend(start.height, slice.height))
         let depthScale = reduceMotion ? 1 : blend(origin.scale, 1)
         return ZStack(alignment: .topLeading) {
             WalletReadingContent(fields: record.current.fields, input: reviewInput, reviewed: preview.isComplete, taxedMarkers: taxedMarkers).equatable()
                 .frame(width: destination.width).fixedSize(horizontal: false, vertical: true)
                 .scaleEffect(destination.width > 0 ? width / destination.width : 1, anchor: .topLeading)
-                .opacity(detailOpacity)
+                .offset(y: destination.minY - top)
             ReceiptPreviewPaper(preview: preview, emphasized: emphasized).equatable()
                 .frame(width: origin.frame.width, height: origin.frame.height, alignment: .topLeading)
                 .scaleEffect(origin.frame.width > 0 ? width / origin.frame.width : 1, anchor: .topLeading)
-                .opacity(previewOpacity).accessibilityHidden(true)
+                .frame(width: width, height: height, alignment: .topLeading)
+                .background(paperAppearance.paperColor(in: scheme))
+                .mask { previewMask }
+                .accessibilityHidden(true)
         }
         .frame(width: width, height: height, alignment: .topLeading)
         .clipShape(ReceiptPaperEdge())
@@ -1032,7 +1108,8 @@ private struct WalletMorphingPaper: View, Animatable {
         .receiptPaperStyle()
         .rotationEffect(.degrees(reduceMotion ? 0 : origin.tilt * Double(1 - progress)))
         .scaleEffect(depthScale, anchor: .top)
-        .offset(x: blend(start.minX, destination.minX), y: blend(start.minY, destination.minY))
+        .offset(x: blend(start.minX, slice.minX) - destination.minX,
+                y: blend(start.minY, slice.minY) - destination.minY)
     }
 }
 
