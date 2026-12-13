@@ -35,6 +35,13 @@ struct ReceiptPurchaseOverview: Sendable {
     struct Currency: Sendable {
         var all = Summary()
         var merchants: [String: Summary] = [:]
+        // A refund-only merchant can push another merchant's share above 100%.
+        // In that case keep the signed amounts, without a part-to-whole chart.
+        var merchantShares: [String: Double] {
+            guard all.net > 0, merchants.values.allSatisfy({ $0.net >= 0 }) else { return [:] }
+            return merchants.mapValues { NSDecimalNumber(decimal: $0.net / all.net).doubleValue }
+        }
+
         var merchantsBySpending: [String] {
             merchants.keys.sorted { lhs, rhs in
                 let a = merchants[lhs]?.net ?? 0

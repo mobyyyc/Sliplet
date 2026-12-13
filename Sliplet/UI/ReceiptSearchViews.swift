@@ -180,14 +180,15 @@ struct ReceiptSearchResultsView: View {
                                 resultRow(row, viewportBottom: viewportBottom)
                             }
                         } header: {
-                            VStack(alignment: .leading, spacing: 10) {
-                                if section.id == workspace.browsing.sections.first?.id {
-                                    resultCount.id("browse-top")
-                                }
-                                HStack(spacing: 12) {
+                            let first = section.id == workspace.browsing.sections.first?.id
+                            let inlineCount = workspace.browsing.sections.count == 1 && !typeSize.isAccessibilitySize
+                            VStack(alignment: .leading, spacing: 12) {
+                                if first && !inlineCount { resultCount.id("browse-top") }
+                                HStack(spacing: 10) {
                                     Text(section.title).font(.headline).foregroundStyle(Color(uiColor: .label))
                                         .layoutPriority(1)
                                     if !typeSize.isAccessibilitySize { SlipPerforation() }
+                                    if inlineCount { resultCount.fixedSize().id("browse-top") }
                                 }
                             }.textCase(nil)
                         }
@@ -276,7 +277,7 @@ struct ReceiptSearchResultsView: View {
 
     private var resultCount: some View {
         Text("\(workspace.browsing.receiptCount) \(workspace.browsing.receiptCount == 1 ? "receipt" : "receipts")")
-            .font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)).accessibilityIdentifier("searchResultCount")
+            .font(.footnote.monospacedDigit()).foregroundStyle(Color(uiColor: .secondaryLabel)).accessibilityIdentifier("searchResultCount")
             .background { scrollProbe }
     }
     private var scrollProbe: some View {
@@ -417,10 +418,7 @@ private struct SearchResultLabel: View {
                 let price = PurchasePresentation.price(amount)
                 PurchaseAmountColumns(maximumTrailingFraction: typeSize.isAccessibilitySize ? 0.44 : 0.52) {
                     merchant(merchantName)
-                    Text(price)
-                        .font(.headline.monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
+                    SpendingAmount(value: price, code: amount.currency.code)
                         .accessibilityLabel((itemMatch == nil ? "Receipt total, " : "Item total, ") + price)
                 }
             } else {
@@ -451,7 +449,16 @@ private struct SearchResultLabel: View {
                     Text("Price unavailable").font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-                date(fields.purchaseDate)
+                let metadata = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 10))
+                metadata {
+                    date(fields.purchaseDate)
+                    if record.isStarred { Label("Starred", systemImage: "star.fill").labelStyle(.iconOnly) }
+                    if !ReceiptCompletion.isComplete(record) {
+                        Label("Needs review", systemImage: "exclamationmark.circle")
+                    }
+                }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 if amount == nil { Text("Total missing").font(.caption).foregroundStyle(.secondary) }
                 if let match, match.basis == .note {
                     Label(noteExcerpt(match.matchedText), systemImage: "note.text")
@@ -459,17 +466,6 @@ private struct SearchResultLabel: View {
                         .accessibilityIdentifier("searchNoteExcerpt")
                 } else if let match, match.matchedText != fields.merchant {
                     Text("Original name: " + match.matchedText).font(.caption).foregroundStyle(.secondary)
-                }
-                if record.isStarred || !ReceiptCompletion.isComplete(record) {
-                    let layout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                        : AnyLayout(HStackLayout(spacing: 12))
-                    layout {
-                        if record.isStarred { Label("Starred", systemImage: "star.fill") }
-                        if !ReceiptCompletion.isComplete(record) {
-                            Label("Needs review", systemImage: "exclamationmark.circle")
-                        }
-                    }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }
             }
             if record.isArchived {
@@ -479,10 +475,10 @@ private struct SearchResultLabel: View {
     }
 
     private func merchant(_ name: String) -> some View {
-        Text(name)
+        highlighted(name, merchant: true)
             .font(.headline)
-            .lineLimit(2)
-            .minimumScaleFactor(0.60)
+            .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+            .minimumScaleFactor(0.75)
             .accessibilityLabel(name)
     }
 
@@ -503,15 +499,22 @@ private struct SearchResultLabel: View {
     }
 
     private func itemName(_ name: String) -> some View {
+        highlighted(name, merchant: false)
+            .font(.subheadline).foregroundStyle(.secondary).accessibilityLabel(name)
+    }
+
+    private func highlighted(_ name: String, merchant: Bool) -> Text {
+        guard !query.isEmpty else { return Text(name) }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var title = AttributedString(name)
         if !term.isEmpty,
            let range = name.range(of: term, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]),
            let span = Range(range, in: title) {
-            title[span].font = .subheadline.weight(.semibold)
+            title[span].font = merchant ? .headline : .subheadline.weight(.semibold)
+            title[span].backgroundColor = .primary.opacity(0.09)
             title[span].foregroundColor = .primary
         }
-        return Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityLabel(name)
+        return Text(title)
     }
 }
 

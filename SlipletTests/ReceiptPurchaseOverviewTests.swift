@@ -38,6 +38,21 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
         XCTAssertEqual(overview.months["2026-09"]?.currencies["CAD"]?.all.net, Decimal(string: "9.99"))
     }
 
+    func testMerchantSharesUseNetSpendingWithinOneCurrency() throws {
+        let usd = try ReceiptCurrency(code: "USD", minorUnitScale: 2)
+        let first = record(900, image: 1)
+        let second = record(200, image: 2, merchant: "DELI")
+        let refund = record(-100, image: 3)
+        let foreign = record(800, image: 4, currency: usd)
+        func shares(_ receipts: [ReceiptRecord]) throws -> [String: Double] {
+            let overview = ReceiptPurchaseOverview(records: receipts)
+            return try XCTUnwrap(overview.months["2026-10"]?.currencies["CAD"]).merchantShares
+        }
+        XCTAssertEqual(try shares([first, record(900, image: 1), second, refund, foreign]), ["FICTIONAL MARKET": 0.8, "DELI": 0.2])
+        XCTAssertTrue(try shares([second, refund]).isEmpty)
+        XCTAssertTrue(try shares([record(0, image: 5)]).isEmpty)
+    }
+
     func testCopiesCollapseOnlyWhenImageAndReviewedFieldsAgree() throws {
         let first = record(325, image: 1)
         let copy = record(325, image: 1)

@@ -360,6 +360,7 @@ import Vision
         search("creme", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "3 receipts")
         let match = matches(app).firstMatch; reveal(match, app: app); capture(app, "large-dark-search")
         XCTAssertGreaterThanOrEqual(match.frame.height, 44)
+        XCTAssertLessThan(match.frame.height, app.frame.height * 0.75, "A long merchant should leave room for the matching purchase")
         XCTAssertTrue(match.label.hasPrefix("FICTIONAL NORTHLINE"), match.label)
         XCTAssertTrue(match.label.contains("Item total"), match.label)
         XCTAssertTrue(match.label.contains("2.00"), match.label)

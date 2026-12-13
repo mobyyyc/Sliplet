@@ -108,6 +108,24 @@ import XCTest
         XCTAssertFalse(app.buttons["purchaseOverviewTotal-CAD"].exists)
     }
 
+    func testMixedCurrenciesShowIndependentMerchantShares() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "purchase-history", "--p1801-mixed-prices", "--t05-light"]
+        app.launch()
+        let entry = app.buttons["walletPurchaseOverview"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        entry.tap()
+        for code in ["CAD", "USD"] {
+            let total = app.buttons["purchaseOverviewTotal-" + code]
+            for _ in 0..<3 where !total.isHittable { app.swipeUp() }
+            XCTAssertTrue(total.label.contains(code))
+            let merchant = app.buttons["purchaseOverviewMerchant-" + code + "-FICTIONAL HISTORY STORE"]
+            XCTAssertTrue(merchant.waitForExistence(timeout: 5))
+            XCTAssertTrue(merchant.label.contains("100%"), merchant.label)
+        }
+        capture(app, "Mixed currencies")
+    }
+
     func testLongMerchantKeepsAmountBesideItsName() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--t05-dark", "--overview-long-merchant"]

@@ -36,6 +36,7 @@ struct ReceiptPurchaseOverviewView: View {
     let revision: Int
     let openReceipt: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -92,6 +93,8 @@ struct ReceiptPurchaseOverviewView: View {
         return List {
             Section {
                 monthPicker(overview.monthKeys)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                    .listRowBackground(Color.clear)
             }
 
             if month.currencies.isEmpty {
@@ -106,43 +109,51 @@ struct ReceiptPurchaseOverviewView: View {
                 if let currency = month.currencies[code] {
                     Section {
                         NavigationLink(value: ReceiptOverviewNavigation.Destination.month(code)) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Label("Net spending", systemImage: "chart.bar.fill").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                                Text(currency.all.amount(currency: code))
-                                    .font(.largeTitle.weight(.semibold).monospacedDigit())
-                                    .fixedSize(horizontal: false, vertical: true)
-                                SlipPerforation().padding(.vertical, 6)
-                                ViewThatFits(in: .horizontal) {
-                                    HStack {
-                                        Text(receiptCount(currency.all.count))
-                                        Spacer()
-                                        Text(currency.merchants.count == 1 ? "1 merchant" : "\(currency.merchants.count) merchants")
-                                    }.fixedSize(horizontal: false, vertical: true)
-                                    Text(receiptCount(currency.all.count))
-                                }.font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Net spending").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                                SpendingAmount(value: currency.all.amount(currency: code), code: code, prominent: true)
+                                SlipPerforation().padding(.vertical, 5)
+                                let stats = typeSize.isAccessibilitySize
+                                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                    : AnyLayout(HStackLayout(spacing: 18))
+                                stats {
+                                    Label(receiptCount(currency.all.count), systemImage: "receipt")
+                                    Label(currency.merchants.count == 1 ? "1 merchant" : "\(currency.merchants.count) merchants",
+                                          systemImage: "storefront")
+                                }
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
                             }
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 10)
                             .accessibilityElement(children: .combine)
                         }
                         .accessibilityHint("Shows the receipts included in this total")
                         .accessibilityIdentifier("purchaseOverviewTotal-" + code)
                     }
-                    let peak = currency.merchants.values.lazy.map(\.net).max() ?? 0
+                    let shares = currency.merchantShares
                     Section("By merchant · \(code)") {
                         ForEach(currency.merchantsBySpending, id: \.self) { name in
                             if let merchant = currency.merchants[name] {
                                 NavigationLink(value: ReceiptOverviewNavigation.Destination.merchant(code, name)) {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        PurchaseAmountColumns {
-                                            Text(name).lineLimit(2)
-                                            Text(merchant.amount(currency: code))
-                                                .font(.body.weight(.medium).monospacedDigit())
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.45)
+                                        PurchaseAmountColumns(maximumTrailingFraction: typeSize.isAccessibilitySize ? 0.44 : 0.52) {
+                                            Text(name).font(.body.weight(.medium))
+                                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                                                .minimumScaleFactor(0.75)
+                                                .accessibilityLabel(name)
+                                            SpendingAmount(value: merchant.amount(currency: code), code: code)
                                         }
-                                        if peak > 0 && merchant.net > 0 {
-                                            SlipMeter(fraction: NSDecimalNumber(decimal: merchant.net / peak).doubleValue)
+                                        HStack(spacing: 10) {
+                                            Text(receiptCount(merchant.count))
+                                            if let share = shares[name] {
+                                                if !typeSize.isAccessibilitySize { SlipMeter(fraction: share) }
+                                                else { Spacer(minLength: 0) }
+                                                Text(share, format: .percent.precision(.fractionLength(0...1)))
+                                                    .accessibilityLabel("\(share.formatted(.percent.precision(.fractionLength(0...1)))) of net spending")
+                                            }
                                         }
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
                                     }
                                     .padding(.vertical, 5)
                                     .accessibilityElement(children: .combine)
@@ -171,6 +182,7 @@ struct ReceiptPurchaseOverviewView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
     }
 
     private func monthPicker(_ months: [String]) -> some View {
@@ -182,27 +194,15 @@ struct ReceiptPurchaseOverviewView: View {
                 }
             }
         } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    Text("Month").fixedSize()
-                    Spacer(minLength: 0)
-                    HStack(spacing: 6) {
-                        Text(title)
-                        Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true)
-                    }
-                    .fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Month").font(.subheadline).foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        Text(title)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                }
+            HStack(spacing: 8) {
+                Text(title).font(.title2.bold())
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .frame(width: 26, height: 26)
+                    .background(.primary.opacity(0.08), in: .circle)
+                    .accessibilityHidden(true)
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -314,6 +314,27 @@ struct ReceiptPurchaseOverviewView: View {
 
     private func receiptCount(_ count: Int) -> String {
         count == 1 ? "1 receipt" : "\(count) receipts"
+    }
+}
+
+/// Preserve the locale's currency position, signs and grouping.
+struct SpendingAmount: View {
+    let value: String
+    let code: String
+    var prominent = false
+
+    var body: some View {
+        var content = AttributedString(value)
+        if let range = content.range(of: code) {
+            content[range].font = prominent ? .headline : .caption.weight(.medium)
+            content[range].foregroundColor = .secondary
+        }
+        return Text(content)
+            .font(prominent ? .largeTitle.bold() : .headline)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.45)
+            .accessibilityLabel(value)
     }
 }
 
