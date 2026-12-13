@@ -4,6 +4,60 @@ import XCTest
 final class ReceiptCustomWalletUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testShelfKeepsWalletOptionsSeparateFromOpening() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet-months", "--p3004-rule-wallets", "--t05-dark"]
+        app.launch()
+        let picker = app.buttons["browseTitle"]
+        waitForTitle("All Receipts", picker)
+        picker.tap()
+        let all = app.buttons["walletTile-all"]
+        let favorites = app.buttons["walletTile-favorites"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        XCTAssertTrue(all.isSelected)
+        XCTAssertEqual(all.frame.minY, favorites.frame.minY, accuracy: 1)
+        XCTAssertTrue(app.buttons["openReturnDeadlines"].isHittable)
+        capture("Dark shelf", app: app)
+        favorites.tap()
+        waitForTitle("Favorites", picker)
+        picker.tap()
+        XCTAssertTrue(favorites.waitForExistence(timeout: 10))
+        XCTAssertTrue(favorites.isSelected)
+        app.buttons["walletOptions-favorites"].tap()
+        XCTAssertTrue(app.buttons["Customize"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Delete wallet"].exists)
+    }
+
+    func testShelfWithLongNamesAndAccessibilityText() {
+        let app = launch()
+        let picker = app.buttons["browseTitle"]
+        waitForTitle("All Receipts", picker)
+        picker.tap()
+        app.buttons["createWallet"].tap()
+        let name = app.textFields["walletName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        let title = "Weekend Groceries and Household Supplies"
+        name.tap()
+        name.typeText(title)
+        app.buttons["saveWallet"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertEqual(picker.label.lowercased(), title.lowercased())
+        picker.tap()
+        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS[c] %@", "walletTile-", title)).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(tile.frame.maxY, app.buttons["openReturnDeadlines"].frame.minY)
+        capture("Long title", app: app)
+        app.terminate()
+        app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light", "--t05-large-text"]
+        app.launch()
+        waitForTitle("All Receipts", picker)
+        picker.tap()
+        let all = app.buttons["walletTile-all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(all.frame.maxY, app.buttons["walletTile-favorites"].frame.minY)
+        capture("Accessible shelf", app: app)
+    }
+
     func testIndependentWalletAppearance() {
         let app = launch()
         let picker = app.buttons["browseTitle"]

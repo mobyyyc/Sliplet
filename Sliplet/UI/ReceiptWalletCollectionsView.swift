@@ -1,6 +1,20 @@
 import SwiftUI
 import UIKit
 
+private struct WalletShelfPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let still = ReceiptAccessibility.reduceMotion(reduceMotion)
+        let lifted = configuration.isPressed && !still
+        configuration.label
+            .scaleEffect(lifted ? 1.045 : 1, anchor: .bottom)
+            .offset(y: lifted ? -3 : 0)
+            .opacity(still && configuration.isPressed ? 0.7 : 1)
+            .animation(still ? nil : .smooth(duration: lifted ? 0.12 : 0.2), value: lifted)
+    }
+}
+
 struct ReceiptWalletOverview: View {
     let workspace: ReceiptWorkspace
     let open: (ReceiptWalletScope) -> Void
@@ -14,9 +28,8 @@ struct ReceiptWalletOverview: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14),
-                                             count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 18) {
+                VStack(spacing: 32) {
+                    LazyVGrid(columns: shelfColumns, spacing: 26) {
                         ForEach(workspace.walletSummaries) { wallet in
                             tile(wallet)
                         }
@@ -52,7 +65,9 @@ struct ReceiptWalletOverview: View {
                     .buttonStyle(SlipPress())
                     .accessibilityIdentifier("openReturnDeadlines")
                 }
-                .padding(16)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .accessibilityIdentifier("walletsOverview")
@@ -97,27 +112,41 @@ struct ReceiptWalletOverview: View {
         return "\(due) · \(merchant)"
     }
 
+    private var shelfColumns: [GridItem] {
+        if typeSize.isAccessibilitySize { return [GridItem(.flexible(), alignment: .top)] }
+        return [GridItem(.adaptive(minimum: 134), spacing: 20, alignment: .top)]
+    }
+
     private func tile(_ wallet: ReceiptWalletSummary) -> some View {
-        Button { open(wallet.scope) } label: {
-            VStack(alignment: .leading, spacing: 5) {
+        let selected = workspace.walletScope == wallet.scope
+        return Button { open(wallet.scope) } label: {
+            VStack(spacing: 14) {
                 ReceiptWalletThumbnail(wallet: wallet)
-                    .frame(height: 96)
-                    .padding(.bottom, 9)
-                Text(wallet.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 5) {
-                    Text(wallet.countLabel).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    if workspace.walletScope == wallet.scope {
-                        Image(systemName: "checkmark.circle.fill").font(.subheadline).accessibilityHidden(true)
+                    .aspectRatio(1.55, contentMode: .fit)
+                    .frame(maxWidth: 214)
+                    .overlay(alignment: .bottomLeading) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .background(Color(uiColor: .systemBackground), in: .circle)
+                                .overlay(Circle().stroke(Color(uiColor: .systemGroupedBackground), lineWidth: 2))
+                                .offset(x: 3, y: 3)
+                                .accessibilityHidden(true)
+                        }
                     }
+                    .padding(.top, 10)
+                VStack(spacing: 3) {
+                    Text(wallet.title).font(.headline)
+                    Text(wallet.countLabel).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .modifier(SlipPanel(radius: 24, selected: workspace.walletScope == wallet.scope))
+            .frame(maxWidth: .infinity, alignment: .top)
             .contentShape(.rect)
         }
-        .buttonStyle(SlipPress())
+        .buttonStyle(WalletShelfPress())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(workspace.walletScope == wallet.scope ? [.isSelected] : [])
         .accessibilityIdentifier("walletTile-\(wallet.id)")
@@ -131,9 +160,10 @@ struct ReceiptWalletOverview: View {
                 }
             } label: {
                 Label("Options for \(wallet.title)", systemImage: "ellipsis")
-                    .labelStyle(.iconOnly).font(.subheadline.weight(.semibold))
-                    .frame(width: 30, height: 30)
+                    .labelStyle(.iconOnly).font(.system(size: 15, weight: .semibold))
+                    .frame(width: 28, height: 28)
                     .background(.regularMaterial, in: .circle)
+                    .overlay(Circle().strokeBorder(.primary.opacity(0.10)))
                     .frame(width: 44, height: 44).contentShape(.circle)
             }
             .accessibilityIdentifier("walletOptions-\(wallet.id)")
@@ -480,7 +510,7 @@ struct ReceiptWalletThumbnail: View {
                 LeatherWalletSurface().frame(height: height * 0.52)
                     .overlay(alignment: .bottomTrailing) {
                         if let symbol = wallet.symbol {
-                            Image(systemName: symbol).font(.caption)
+                            Image(systemName: symbol).font(.system(size: 13))
                                 .foregroundStyle(wallet.color == .ivory ? Color.black : .white).padding(12)
                         }
                     }

@@ -398,6 +398,7 @@ struct ReceiptHome: View {
                     workspace.selectWallet(scope)
                     walletPresentation = nil
                 }
+                .dynamicTypeSize(typeSize)
             case .assign(let receipts):
                 ReceiptWalletAssignment(workspace: workspace, receipts: receipts) { walletPresentation = nil }
             }
@@ -690,7 +691,9 @@ struct ReceiptHome: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { walletPresentation = .overview } label: {
                         HStack(spacing: 5) {
+                            // Keep a long wallet name from moving the entire toolbar into More.
                             Text(workspace.walletSummary.title).font(.headline).lineLimit(1)
+                                .frame(maxWidth: 116, alignment: .leading)
                             Image(systemName: "chevron.down").font(.caption.weight(.semibold))
                         }
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
