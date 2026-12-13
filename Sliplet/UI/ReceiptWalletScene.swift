@@ -1147,7 +1147,7 @@ private struct WalletCrown: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(title).font(.system(.title2, design: .serif, weight: .semibold)).lineLimit(1)
-                        .shadow(color: palette.stampShadow, radius: 0, y: 1)
+                        .shadow(color: palette.stampShadow, radius: 0, y: WalletFinish.current.textured ? -0.65 : 1)
                         .accessibilityHidden(!interactive).accessibilityIdentifier("walletHeading", isEnabled: interactive)
                     savedCount
                 }
@@ -1298,6 +1298,80 @@ private extension ReceiptWalletColor {
     }
 }
 
+// A process-wide finish keeps the paper artwork cache independent of scroll state.
+private enum WalletFinish: String {
+    case original, satin, pebble
+
+    static let current: Self = {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--t05-synthetic-preview"), let index = args.firstIndex(of: "--wallet-finish"),
+           let value = args.dropFirst(index + 1).first, let finish = Self(rawValue: value) {
+            return finish
+        }
+        #endif
+        return .original
+    }()
+
+    var textured: Bool { self != .original }
+    var seam: StrokeStyle {
+        StrokeStyle(lineWidth: self == .satin ? 0.8 : 1, lineCap: .round,
+                    dash: self == .original ? [2, 5] : [3, 3])
+    }
+
+    #if DEBUG
+    @MainActor static let leather = tile(paper: false)
+    @MainActor static let fibers = tile(paper: true)
+
+    // Draw once at native detail. Wrap marks at the tile boundaries.
+    @MainActor private static func tile(paper: Bool) -> ImagePaint {
+        let side: CGFloat = 96
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let bitmap = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
+            let context = renderer.cgContext
+            var seed: UInt64 = 937
+            func next() -> CGFloat {
+                seed = seed &* 6364136223846793005 &+ 1
+                return CGFloat(seed >> 40) / 16777216
+            }
+            let coarse = current == .pebble
+            for _ in 0..<(paper ? 4800 : 8200) {
+                let x = next() * side, y = next() * side
+                let light = next() > 0.5
+                let strength: CGFloat = paper ? (coarse ? 0.08 : 0.055) : (coarse ? 0.15 : 0.095)
+                context.setFillColor(gray: light ? 1 : 0, alpha: strength * next())
+                context.fillEllipse(in: CGRect(x: x, y: y, width: 0.35 + next() * 0.55, height: 0.5))
+            }
+            context.setLineCap(.round)
+            for _ in 0..<(paper ? 600 : 1650) {
+                let x = next() * side, y = next() * side
+                let length = (0.4 + next()) * (paper ? 2.5 : coarse ? 2.1 : 1.2)
+                let angle = (next() - 0.5) * (paper ? 2.2 : 3.14)
+                let depth = next() * (paper ? 0.045 : coarse ? 0.18 : 0.085)
+                for dx: CGFloat in x < 4 ? [0, side] : x > side - 4 ? [0, -side] : [0] {
+                    for dy: CGFloat in y < 4 ? [0, side] : y > side - 4 ? [0, -side] : [0] {
+                        context.saveGState()
+                        context.translateBy(x: x + dx, y: y + dy)
+                        context.rotate(by: angle)
+                        context.setLineWidth(paper ? 0.28 : 0.42)
+                        for edge in 0...1 {
+                            context.setStrokeColor(gray: CGFloat(edge), alpha: depth)
+                            context.move(to: .zero)
+                            context.addQuadCurve(to: CGPoint(x: length, y: 0), control: CGPoint(x: length * 0.5, y: -length * 0.45))
+                            context.strokePath()
+                            context.translateBy(x: 0, y: 0.48)
+                        }
+                        context.restoreGState()
+                    }
+                }
+            }
+        }
+        return ImagePaint(image: Image(uiImage: bitmap), scale: 1)
+    }
+    #endif
+}
+
 struct LeatherWalletSurface: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.receiptWalletColor) private var walletColor
@@ -1305,6 +1379,7 @@ struct LeatherWalletSurface: View {
     var body: some View {
         let dark = scheme == .dark
         let palette = walletColor.leatherPalette(in: scheme)
+        let finish = WalletFinish.current
         ZStack {
             // Only the front welt and face belong here. The back is a scene sibling below all papers.
             WalletPocketFace().fill(LinearGradient(colors: palette.rim, startPoint: .top, endPoint: .bottom))
@@ -1313,31 +1388,42 @@ struct LeatherWalletSurface: View {
             WalletPocketFace()
                 .fill(LinearGradient(colors: palette.face, startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay {
-                    Canvas { context, size in
-                        // Fixed, sparse grain: no image assets, randomness or moving texture.
-                        for row in 0..<Int(size.height / 3) {
-                            for column in 0..<Int(size.width / 3) {
-                                let seed = (row * 37 + column * 17) % 19
-                                let rect = CGRect(x: CGFloat(column * 3) + CGFloat(seed % 3) * 0.3,
-                                                  y: CGFloat(row * 3), width: 0.7, height: 0.9)
-                                context.fill(Path(ellipseIn: rect), with: .color(seed % 2 == 0 ? .white.opacity(0.08) : .black.opacity(0.07)))
+                    if WalletFinish.current.textured {
+                        #if DEBUG
+                        WalletPocketFace().fill(WalletFinish.leather)
+                        WalletPocketFace().fill(LinearGradient(
+                            colors: [.white.opacity(0.16), .clear, .black.opacity(0.08), .black.opacity(0.23)],
+                            startPoint: .top, endPoint: .bottom))
+                        WalletPocketFace().stroke(.white.opacity(0.28), lineWidth: 0.6).padding(1.5)
+                        #endif
+                    } else {
+                        Canvas { context, size in
+                            // Fixed, sparse grain: no image assets, randomness or moving texture.
+                            for row in 0..<Int(size.height / 3) {
+                                for column in 0..<Int(size.width / 3) {
+                                    let seed = (row * 37 + column * 17) % 19
+                                    let rect = CGRect(x: CGFloat(column * 3) + CGFloat(seed % 3) * 0.3,
+                                                      y: CGFloat(row * 3), width: 0.7, height: 0.9)
+                                    context.fill(Path(ellipseIn: rect), with: .color(seed % 2 == 0 ? .white.opacity(0.08) : .black.opacity(0.07)))
+                                }
                             }
-                        }
-                    }.clipShape(WalletPocketFace())
+                        }.clipShape(WalletPocketFace())
+                    }
                 }
                 .overlay { WalletPocketFace().stroke(.black.opacity(0.22), lineWidth: 1) }
                 .overlay { WalletPocketFace().stroke(.white.opacity(0.14), lineWidth: 0.7).padding(1) }
                 .overlay {
-                    WalletStitch().stroke(.black.opacity(0.22), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [2, 5]))
-                    WalletStitch().stroke(palette.thread.opacity(dark ? 0.56 : 0.75), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 5]))
+                    WalletStitch().stroke(.black.opacity(finish.textured ? 0.34 : 0.22),
+                                          style: StrokeStyle(lineWidth: finish.textured ? 2 : 2.5, lineCap: .round, dash: finish.seam.dash))
+                    WalletStitch().stroke(palette.thread.opacity(dark ? 0.56 : 0.75), style: finish.seam)
                         .offset(y: -0.5)
                 }
                 .padding(.horizontal, 4).padding(.bottom, 4)
         }
         .compositingGroup()
         // Contact shadow belongs to the leather mouth, so exposed paper never fades away.
-        .shadow(color: .black.opacity(dark ? 0.4 : 0.24), radius: 7, y: -5)
-        .shadow(color: .black.opacity(dark ? 0.4 : 0.2), radius: 14, y: 8)
+        .shadow(color: .black.opacity(dark ? 0.4 : 0.24), radius: finish.textured ? 4 : 7, y: finish.textured ? -2 : -5)
+        .shadow(color: .black.opacity(dark ? 0.4 : 0.2), radius: finish.textured ? 10 : 14, y: 8)
         .shadow(color: .black.opacity(0.18), radius: 2, y: 2)
         .allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -1443,13 +1529,21 @@ struct ReceiptPaperBackground: View {
 
     var body: some View {
         let highlightEdge = increasedContrast ?? (ReceiptAccessibility.contrast(systemContrast) == .increased)
+        let finish = WalletFinish.current
         let paper = ReceiptPaperEdge().fill(appearance.paperColor(in: scheme))
+            #if DEBUG
+            .overlay {
+                if finish.textured && !highlightEdge {
+                    ReceiptPaperEdge().fill(WalletFinish.fibers)
+                }
+            }
+            #endif
             .overlay { ReceiptPaperEdge().stroke(.primary.opacity(highlightEdge ? 0.6 : 0.12), lineWidth: 0.5) }
         if castsShadow {
             paper
                 .compositingGroup()
-                .shadow(color: .black.opacity(scheme == .dark ? 0.60 : 0.25), radius: walletPreview ? 14 : 12, y: 6)
-                .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.12), radius: 2, y: 2)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.60 : 0.25), radius: finish.textured ? (finish == .satin ? 8 : 11) : (walletPreview ? 14 : 12), y: 6)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.3 : (finish.textured ? 0.17 : 0.12)), radius: 2, y: 2)
         } else {
             paper
         }

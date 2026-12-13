@@ -1,6 +1,23 @@
 import XCTest
 
 @MainActor final class WalletReaderMotionUITests: XCTestCase {
+    func testWalletFinishStudy() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for mode in ["light", "dark"] {
+            for finish in ["original", "satin", "pebble"] {
+                app.launchArguments = ["--t05-synthetic-preview", "long-wallet", "--t05-\(mode)",
+                                       "--search-long-paper", "--wallet-finish", finish]
+                app.launch()
+                XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 20))
+                let paper = app.buttons["receipt-1"]
+                XCTAssertTrue(paper.waitForExistence(timeout: 10))
+                capture(app, "\(mode)-\(finish)")
+                app.terminate()
+            }
+        }
+    }
+
     func testOlderLongPaperReturnsFromTheBottom() {
         exerciseReader()
     }
