@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sliplet · A year in receipts</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#c3c1bb;color:#181918;font:15px 'Helvetica Neue',Arial,sans-serif}
+main{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;padding:32px 0}
+article{width:min(393px,100vw)}
+.caption{display:flex;align-items:baseline;justify-content:space-between;margin:0 4px 16px;font-size:20px;font-weight:600;letter-spacing:-.5px}
+small{font:11px Menlo,monospace;letter-spacing:.5px}
+section{position:relative;isolation:isolate;overflow:hidden;aspect-ratio:393/852;border-radius:11cqw;box-shadow:0 14px 28px #10090117;container-type:inline-size;background:#f4f2ec}
+article{container-type:inline-size}
+canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+header,.foot,.meta{display:flex;align-items:center;justify-content:space-between;position:absolute;left:6.6%;right:6.6%}
+header{top:6.6%;font-size:4cqw;font-weight:600}
+header span{display:flex;align-items:center;gap:2.7cqw}
+header i{font:5cqw Arial;display:grid;place-items:center;width:9cqw;height:9cqw;border-radius:50%;border:1px solid #908d875e}
+header svg{width:5.6cqw}
+h1{margin:0;font-size:28cqw;letter-spacing:-1.1cqw;line-height:1;font-weight:500;font-variant-numeric:tabular-nums}
+.hero{position:absolute;top:14.4%;left:6.6%}
+.hero b{display:block;font-size:5.2cqw;margin:1cqw 0;letter-spacing:-.14cqw}
+.hero p{font-size:3.75cqw;opacity:.73;margin:0}
+.meta{top:14.7%;align-items:flex-end;font:3cqw Menlo;letter-spacing:.08cqw}
+.foot{bottom:5%;height:12%;flex-direction:column;align-items:stretch}
+.title{display:flex;justify-content:space-between;align-items:baseline}
+.title b{font-size:5.1cqw;letter-spacing:-.13cqw}
+output{font:3.55cqw Menlo,monospace}
+.rail{height:16cqw;position:relative;cursor:ew-resize;touch-action:pan-y;display:grid;grid-template-columns:repeat(12,1fr);margin:0 -3cqw}
+.rail:focus-visible{outline:2px solid currentColor;border-radius:8px}
+.tick{font:2.95cqw Menlo,monospace;text-align:center;position:relative;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:2.2cqw;padding-bottom:1cqw}
+.tick em{height:var(--h);background:currentColor;width:1.35cqw;opacity:.34}
+.tick.selected{font-weight:bold}
+.tick.selected em{width:3cqw;opacity:1;background:var(--accent)}
+section{--accent:#f9541c}
+.signal{color:#f7f7ef;--accent:#ff6c34;background:#141518}
+.signal header{font-family:Menlo;font-size:3.45cqw;letter-spacing:.1cqw}
+.signal .hero{top:15%;width:87%;display:flex;align-items:center;gap:4cqw}
+.signal h1{font-weight:650;font-size:25cqw;letter-spacing:-1cqw}
+.signal .hero b{font:600 3.45cqw Menlo;letter-spacing:.03cqw;text-transform:uppercase}
+.signal .hero p{font:3cqw Menlo;color:#ff885c;opacity:1}
+.signal .tick em{width:1px}.signal .tick.selected em{width:3px}
+.orbit{background:#e2e4e1;--accent:#ec4e20}
+.orbit .hero{top:49.41%;transform:translateY(-50%);left:0;right:0;text-align:center}
+.orbit h1{font-size:18cqw;letter-spacing:-1cqw}
+.orbit .hero b{font-size:4.3cqw}
+.orbit .hero p{font-size:3.3cqw}
+.orbit header{font-size:4.3cqw}
+.orbit .tick em{border-radius:100px;width:1.75cqw}
+.orbit .tick.selected em{width:2cqw}
+footer{text-align:center;font:12px Menlo,monospace;padding:0 20px 24px}
+@media(max-width:420px){main{padding:18px 0}section{border-radius:0}.caption{padding:0 14px}}
+</style>
+<main></main>
+<footer>SLIPLET &nbsp; / &nbsp; P34–01 &nbsp; · &nbsp; Fictional data &nbsp; · &nbsp; Drag the month index or use the arrow keys to compare all three studies.</footer>
+<script>
+const counts=[16,20,26,15,29,21,32,14,20,41,31,19]
+const months='January February March April May June July August September October November December'.split(' ')
+const total=counts.reduce((a,b)=>a+b), tau=2*Math.PI, S=3
+const names=['Paper Archive','Signal','Orbit']
+const mark='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 4l4-2v18l-4 2zm7-1 5 2v17l-5-2zm8 2 5-3v17l-5 3z"/></svg>'
+const pages=names.map((name,i)=>{
+ const el=document.createElement('article')
+ document.querySelector('main').append(el)
+ el.innerHTML='<div class="caption">'+name+'<small>STUDY &nbsp; 0'+(i+1)+'</small></div><section class="'+['archive','signal','orbit'][i]+'"><canvas width="'+393*S+'" height="'+852*S+'"></canvas><header><span>'+mark+['Year in Receipts','ANNUAL INDEX','Year in Receipts'][i]+'</span><i aria-hidden="true">×</i></header><div class="hero"><h1>'+total+'</h1><div><b>'+['Receipts in 2026','Receipts','Receipts'][i]+'</b><p>'+['Across 58 merchants','2026 / 58 STORES','58 merchants'][i]+'</p></div></div>'+(i===2?'<div class="meta"><strong>2026</strong><span>JAN — DEC</span></div>':'')+'<div class="foot"><div class="title"><b></b><output></output></div><div class="rail" tabindex="0" role="slider" aria-label="Month for all studies" aria-valuemin="1" aria-valuemax="12">'+counts.map((v,m)=>'<div class="tick"><em style="--h:'+((i===1?3:1)+v*.15)+'cqw"></em>'+String(m+1).padStart(2,'0')+'</div>').join('')+'</div></div></section>'
+ return el
+})
+let seed,ctx
+function rand(){seed=(seed*16807)%2147483647;return seed/2147483647}
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function grad(x,y,X,Y,...colors){const g=ctx.createLinearGradient(x,y,X,Y);colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));return g}
+function line(x,y,X,Y,c,w=.5){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke()}
+function label(str,x,y,size,color,bold=''){ctx.font=bold+' '+size+'px Menlo,monospace';ctx.fillStyle=color;ctx.fillText(str,x,y)}
+function shade(blur,x,y,color){ctx.shadowBlur=S*blur;ctx.shadowOffsetX=S*x;ctx.shadowOffsetY=S*y;ctx.shadowColor=color}
+function createSheet(){
+ const t=document.createElement('canvas');t.width=480;t.height=660
+ const p=t.getContext('2d');p.scale(3,3);p.fillStyle='#2c2721';p.font='bold 14px Menlo';p.fillText('CORNER MART',14,26)
+ p.font='8px Menlo';p.fillText('JAN  03    /    2026',14,40)
+ p.fillText('---------------------------',14,54)
+ const products=['OAT MILK','BREAD','APPLES','COFFEE','TEA','BERRIES','LEMON']
+ products.forEach((v,i)=>p.fillText(v.padEnd(19,' ')+['4.30','3.20','5.35','7.05','4.30','3.90','1.20'][i],14,70+i*13))
+ p.fillText('---------------------------',14,165);p.font='bold 10px Menlo';p.fillText('TOTAL          29.30',14,179)
+ for(let j=15;j<143;j+=2+rand()*2)p.fillRect(j,190,.4+rand()*1.6,14)
+ return t
+}
+seed=172;const sheet=createSheet()
+function archive(sel){
+ const offset=Math.max(0,(4-sel)*21)-Math.max(0,(sel-9)*34)
+ rect(0,0,393,852,grad(85,70,360,800,'#f7f6f0','#efece4','#e8e4dc','#f6f5f1'))
+ ctx.save();ctx.translate(offset,-offset*.28);shade(30,5,23,'#392205ac')
+ ctx.beginPath();ctx.moveTo(-65,599);ctx.lineTo(340,375);ctx.lineTo(487,438);ctx.lineTo(85,660);ctx.fillStyle='#b5a285';ctx.fill();ctx.restore()
+ let n=0
+ for(let m=11;m>=0;m--){
+  for(let j=counts[m]-1;j>=0;j--){
+   let u=n/(total-1),x=338-386*u-(11-m)*1.8,y=272+204*u+(11-m)*1.5
+   // Slide the file just enough to keep the raised index legible at either end.
+   x+=offset
+   y-=offset*.28
+   const tab=j===0,hot=sel===m&&tab
+   const lift=hot?58:tab?27:12*rand()+Math.sin(n*.18)*3
+   const w=161+rand()*4,h=111+lift
+   ctx.save();ctx.translate(x,y-lift);ctx.transform(1,.405,-.035,1,0,0)
+   ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(65,rand()*6-3,w,0)
+   ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath()
+   ctx.fillStyle=hot?grad(0,0,0,h,'#ff692b','#ff4513','#922a12'):grad(0,-1,0,h,'#fffdf5','#f5eddf','#d9c9b6','#b8a58f')
+   ctx.fill();ctx.clip()
+   if(tab){
+    ctx.save()
+    if(hot && x<0)ctx.translate(6-x,0)
+    const col=hot?'#29180e':'#655744'
+    label(months[m].slice(0,3).toUpperCase(),8,14,8,col,'bold')
+    line(34,7,34,15,col)
+    label(String(m+1).padStart(2,'0'),40,14,8,col)
+    if(hot){
+     label(counts[m]+' RECEIPTS',8,29,7,col)
+     for(let k=0;k<16;k++)rect(112+k*2,7,.4+((k*7)%11)/11,11,col)
+    }
+    ctx.restore()
+   }else{
+    ctx.globalAlpha=.5;ctx.drawImage(sheet,0,0,w,191);ctx.globalAlpha=1
+   }
+   if(n<total-1){
+    rect(0,0,w,h,grad(0,0,2,tab?43:13,'#fff1','#8d6e471d','#57381942','#29180855'))
+    rect(0,0,1.6,h,grad(0,0,0,h,'#fffceb','#e7dccc','#907b62'))
+    line(.2,0,.2,h,'#fff9',.45)
+   }
+   line(0,0,w,0,'#fffff6',.9);ctx.restore();n++
+  }
+ }
+ ctx.save()
+ ctx.translate(-70+offset,496-offset*.28);ctx.transform(1,.405,-.035,1,0,0)
+ ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(161,0);for(let x=161;x>=0;x--)ctx.lineTo(x,116-Math.abs(x%6-3)*.58);ctx.closePath();ctx.clip()
+ rect(0,0,161,117,grad(4,5,163,74,'#faf7ed','#eee7d8','#fffcf2'))
+ ctx.globalAlpha=.63;ctx.drawImage(sheet,0,0,480,450,0,0,161,114);ctx.restore()
+}
+
+function signal(sel){
+ rect(0,0,393,852,grad(0,0,120,852,'#151617','#1c1e20','#08090b','#191a1b'))
+ const xOf=t=>9+t*365
+ let n=0,mid=counts.slice(0,sel).reduce((a,b)=>a+b,0)+counts[sel]/2
+ const mx=xOf(mid/total)
+ let halo=ctx.createRadialGradient(mx,447,1,mx,447,201)
+ halo.addColorStop(0,'#ff5b1a66');halo.addColorStop(1,'#ff5b1a00');rect(0,190,393,500,halo)
+ for(let i=0;i<393;i+=5)for(let j=285;j<663;j+=5)rect(i,j,.7,.7,'#fff2')
+ for(let m=0;m<12;m++){
+  for(let j=0;j<counts[m];j++,n++){
+   let u=n/total,hot=m===sel, x=xOf(u), a=Math.sin(u*tau*1.52+.4), y=453+a*52-35*u
+   let height=82+counts[m]*2+rand()*24+(hot?26:0)
+   let top=y-height*.69, end=y+height*.61
+   let dx=-Math.cos(u*tau*1.52+.4)*12
+   ctx.save();ctx.translate(x,y);ctx.transform(1,.47,dx/height,1,0,0)
+   let h=top-y,l=end-y
+   let w=9+9*(a+1)
+   ctx.beginPath();ctx.moveTo(0,h);ctx.lineTo(w,h+4);ctx.bezierCurveTo(w+9,h+46,w-4,l-38,w,l);ctx.lineTo(0,l);ctx.bezierCurveTo(-4,l-38,9,h+46,0,h)
+   ctx.fillStyle=hot?grad(0,h,0,l,'#ffaa5b','#f2551d','#932408','#391207'):grad(0,h,0,l,'#f7efda','#a9a79e','#464746','#121315')
+   ctx.fill();ctx.strokeStyle=hot?'#401002':'#0d0e0e';ctx.lineWidth=.8;ctx.stroke()
+   line(0,h,w,h+4,hot?'#ffbd70':'#ffffeb',.65)
+   ctx.restore()
+  }
+ }
+ let endX=Math.max(22,Math.min(352,mx))
+ line(endX,551,endX,640,'#ff7039',.9);rect(endX-2,549,4,4,'#ff7039')
+ label('/ '+months[sel].slice(0,3).toUpperCase(),Math.min(endX+7,350),640,10,'#ff8758')
+ for(let i=0;i<57;i++)rect(26+i*6.08,672,1,i%7===0?8:3,'#b9b9b977')
+}
+function orbit(sel){
+ rect(0,0,393,852,grad(0,140,393,690,'#f3f4f1','#d5dadb','#ebecea'))
+ ctx.save();ctx.translate(196.5,421)
+ const circle=(r,c,w)=>{ctx.beginPath();ctx.arc(0,0,r,0,tau);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke()}
+ ctx.save();shade(24,5,16,'#14222987');circle(135,'#a5a39c',55);ctx.restore()
+ circle(96,'#20252a4a',.45)
+ for(let i=0;i<120;i++){ctx.rotate(tau/120);rect(0,-96,.6,i%10?2:6,'#2830357a')}
+ let n=0
+ for(let m=0;m<12;m++){
+  for(let j=0;j<counts[m];j++,n++){
+   let angle=(m+j/counts[m])*tau/12-Math.PI/2
+   let hot=sel===m,r=151+counts[m]*.71+rand()*4+(hot?7:0),base=105+rand()*2
+   ctx.save();ctx.rotate(angle)
+   ctx.beginPath();ctx.moveTo(base,0);ctx.quadraticCurveTo(140,4,r,0);ctx.lineTo(r+9,26);ctx.lineTo(base-4,17);ctx.closePath()
+   ctx.fillStyle=hot?grad(base,0,r,0,'#a92807','#f04410','#ff9962'):grad(base,0,r,0,'#777974','#fffdf5','#e0e2dc','#fffcf2')
+   ctx.fill();ctx.strokeStyle=hot?'#7d280d':'#33393795';ctx.lineWidth=.56;ctx.stroke()
+   line(base,.75,r,1,hot?'#ffc197':'#fffefa',.68)
+   ctx.restore()
+  }
+ }
+ for(let m=0;m<12;m++){
+   const t=(m+.5)*tau/12-Math.PI/2
+   ctx.save();ctx.rotate(t)
+   const hot=m===sel
+   ctx.translate(136,0);ctx.rotate(-t)
+   rect(-11,-9,22,18,hot?'#222422':'#faf9f1')
+   label(String(m+1).padStart(2,'0'),-6,3.5,10,hot?'#fff':'#16171a','bold');ctx.restore()
+ }
+ ctx.restore()
+}
+function paint(page,i,m){
+ const canvas=page.querySelector('canvas');ctx=canvas.getContext('2d')
+ ctx.setTransform(S,0,0,S,0,0);seed=176
+ ;[archive,signal,orbit][i](m)
+ page.querySelector('.title b').textContent=months[m]
+ page.querySelector('output').textContent=counts[m]+' receipts'
+ const rail=page.querySelector('.rail')
+ rail.setAttribute('aria-valuenow',m+1)
+ rail.setAttribute('aria-valuetext',months[m]+', '+counts[m]+' receipts')
+ for(let j=0;j<12;j++)rail.children[j].classList.toggle('selected',m===j)
+}
+let selected=-1
+function select(m){
+ m=Math.min(11,Math.max(0,m))
+ if(m===selected)return
+ selected=m
+ pages.forEach((el,i)=>paint(el,i,m))
+}
+pages.forEach(page=>{
+ const rail=page.querySelector('.rail')
+ function point(e){const b=rail.getBoundingClientRect();select(Math.floor((e.clientX-b.left)*12/b.width))}
+ rail.onpointerdown=e=>{rail.setPointerCapture(e.pointerId);point(e)}
+ rail.onpointermove=e=>{if(rail.hasPointerCapture(e.pointerId))point(e)}
+ rail.onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowDown')select(selected-1)
+  else if(e.key==='ArrowRight'||e.key==='ArrowUp')select(selected+1)
+  else if(e.key==='Home')select(0)
+  else if(e.key==='End')select(11)
+  else return
+  e.preventDefault()
+ }
+})
+select(9)
+</script>
+</html>
