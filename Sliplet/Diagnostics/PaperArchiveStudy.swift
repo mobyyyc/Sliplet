@@ -3,11 +3,13 @@ import MetalKit
 import SwiftUI
 
 private enum ArchiveFixture {
+    static let monthPitch: CGFloat = 46
     static let counts = [16, 20, 26, 15, 29, 21, 32, 14, 20, 41, 31, 19]
     static let months = Calendar.current.monthSymbols
 }
 
 struct PaperArchiveStudy: View {
+    @State private var dragOrigin: CGFloat?
     @State private var month = 5
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let close: () -> Void
@@ -33,9 +35,16 @@ struct PaperArchiveStudy: View {
             GeometryReader { geo in
                 PaperSurface(cursor: cursor, reduced: reduceMotion)
                     .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                        scrub(value.location.x / geo.size.width * 11)
-                    }.onEnded { _ in cursor = CGFloat(month) })
+                    .gesture(DragGesture(minimumDistance: 1).onChanged { value in
+                        // Anchor to the touch-down month, regardless of where the finger lands.
+                        let origin = dragOrigin ?? cursor
+                        dragOrigin = origin
+                        let pitch = geo.size.width / 393 * ArchiveFixture.monthPitch
+                        scrub(origin - value.translation.width / pitch)
+                    }.onEnded { _ in
+                        dragOrigin = nil
+                        cursor = CGFloat(month)
+                    })
             }
                 .aspectRatio(393 / 428, contentMode: .fit)
                 .accessibilityHidden(true)
@@ -110,8 +119,8 @@ private final class ArchiveView: MTKView {
     private var queue: MTLCommandQueue?
     private var sheets: MTLBuffer?
     private var ink: MTLTexture?
-    // Keep individual edges readable at phone width. The month rail retains exact totals.
-    private let layers = ArchiveFixture.counts.map { max(1, ($0 + 2) / 4) }
+    // Equal month spacing keeps drag speed independent of the number of receipts.
+    private let layersPerMonth = 6
     private var count = 0
     private var target: Float = 5
     private var position: Float = 5
@@ -161,7 +170,8 @@ private final class ArchiveView: MTKView {
 
         // Draw nearest first so depth testing can reject hidden paper fragments. The first sheet in each month is its divider.
         var data = [SIMD4<Float>]()
-        for (m, n) in layers.enumerated() {
+        let n = layersPerMonth
+        for m in ArchiveFixture.counts.indices {
             for i in 0..<n {
                 let phase = Float(i) / Float(n)
                 data.append([Float(data.count), Float(m) + phase, i == 0 ? Float(m) : -1, Float(n)])
@@ -203,7 +213,7 @@ private final class ArchiveView: MTKView {
               let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         let now = CACurrentMediaTime()
-        let dt = Float(min(0.05, now - (lastFrame ?? now)))
+        let dt = Float(min(0.05, now - (lastFrame ?? (now - 1.0 / 120))))
         lastFrame = now
         position += (target - position) * (1 - exp(-45 * dt))
         if abs(position - target) < 0.001 {
@@ -211,7 +221,7 @@ private final class ArchiveView: MTKView {
             isPaused = true
             lastFrame = nil
         }
-        var uniforms = SIMD2<Float>(position, Float(count))
+        var uniforms = SIMD4<Float>(position, Float(count), Float(ArchiveFixture.monthPitch), Float(layersPerMonth))
         encoder.setDepthStencilState(depth)
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(sheets, offset: 0, index: 0)
@@ -232,19 +242,21 @@ private final class ArchiveView: MTKView {
     };
 
     vertex Paper paperVertex(uint v [[vertex_id]], uint id [[instance_id]],
-                             constant float4 *sheets [[buffer(0)]], constant float2 &u [[buffer(1)]]) {
+                             constant float4 *sheets [[buffer(0)]], constant float4 &u [[buffer(1)]]) {
         float2 uv = float2(v & 1, v >> 1);
         float2 p = uv * float2(393,428);
-        float4 info = float4(-2,0,0,0);
+        // Every sheet uses the same translation, including the end months.
+        float first = (393.-154.)*.5 - u.x*u.z;
+        float4 info = float4(-2,first,first+(u.y-1)*u.z/u.w,0);
         if (id < uint(u.y)) {
             float4 s = sheets[id];
-            // Rigid orthographic projection. Only the vertical translation depends on time.
-            float x = 8 + 286*s.x/(u.y-1);
+            float x = first + s.x*u.z/u.w;
             float d = s.y-u.x;
-            float crest = exp(-1.18*d*d);
-            float hot = s.z >= 0 ? exp(-5*d*d) : 0;
-            float lift = 50*crest + 26*hot;
-            float base = 219-.33*x-(s.z >= 0 ? 13 : 1.3*sin(s.x*1.71));
+            float crest = exp(-.88*d*d);
+            float hot = s.z >= 0 ? 1.-smoothstep(.34,.62,abs(d)) : 0;
+            // The ridge follows the center continuously, independent of the label handoff.
+            float lift = 59*crest + (s.z >= 0 ? 17*exp(-.65*d*d) : 0);
+            float base = 197-.26*x-(s.z >= 0 ? 13 : 1.3*sin(s.x*1.71));
             p = float2(x, base-lift) + float2(154*uv.x, 49*uv.x+126*uv.y);
             info = float4(s.z,hot,126,s.x);
         }
@@ -256,23 +268,23 @@ private final class ArchiveView: MTKView {
         if (f.info.x == -2) {
             float x = q.x*393;
             float y = q.y*428;
-            float dist = max(max(y-446+.33*x, y-344-.318*x),
-                             max(336-.33*x-y, max(6.-x,x-447.)));
+            float dist = max(max(y-413+.26*x, y-324-.318*x+.578*f.info.y),
+                             max(317-.26*x-y, max(f.info.y-x,x-f.info.z-154.)));
             return float4(.21,.125,.05,1)*(.29*(1-smoothstep(-16.,25.,dist)));
         }
         float y = q.y*f.info.z;
-        float hot = f.info.y*(1.-smoothstep(28.,35.,y));
+        float hot = f.info.y*(1.-smoothstep(24.,30.,y));
         float3 paper = mix(float3(1,.987,.94),float3(.64,.54,.43),smoothstep(0.,115.,y));
         paper *= 1.-.12*smoothstep(0.,7.,y);
-        paper += .026*sin(f.info.w*11.);
+        paper += .012*sin(f.info.w*11.);
         paper += .095*exp(-y*1.9);
-        paper += .095*smoothstep(123.8,126.,y);
+        paper += .022*smoothstep(123.8,126.,y);
         paper = mix(paper,float3(1,.36,.095)*(1.-.46*smoothstep(0.,55.,y)),hot);
         // A narrow lit cut edge and a recessed contact shadow separate adjacent sheets.
         float edge = (1.-q.x)*154.;
-        paper *= 1.-.23*smoothstep(.4,1.6,edge)*exp(-edge*.30);
+        paper *= 1.-.075*smoothstep(.4,1.6,edge)*exp(-edge*.30);
         paper = mix(paper, mix(float3(1,.98,.90),float3(1,.54,.25),hot),
-                    .75*(1.-smoothstep(.10,1.45,edge)));
+                    .13*(1.-smoothstep(.10,2.5,edge)));
         if (f.info.x >= 0 && y < 18) {
             constexpr sampler samp(coord::normalized, filter::linear, address::clamp_to_edge);
             float a = 1.-ink.sample(samp,float2(q.x,(f.info.x+clamp((y-3.)/11.,0.,.99))/12.)).r;
