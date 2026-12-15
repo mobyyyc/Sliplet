@@ -209,7 +209,11 @@ private final class ArchiveView: MTKView {
             isPaused = true
             lastFrame = nil
         }
-        var uniforms = SIMD2<Float>(position, Float(count))
+        // Fractional sheet index keeps the spacing lens attached to the moving crest.
+        let m = Int(position)
+        let counts = ArchiveFixture.counts
+        let center = Float(counts.prefix(m).reduce(0, +)) + (position - Float(m)) * Float(counts[m])
+        var uniforms = SIMD4<Float>(position, Float(count), center, Float(count - counts[11]))
         encoder.setDepthStencilState(depth)
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(sheets, offset: 0, index: 0)
@@ -227,37 +231,43 @@ private final class ArchiveView: MTKView {
         float4 position [[position]];
         float2 uv;
         float4 info;
+        float contrast;
     };
 
     vertex Paper paperVertex(uint v [[vertex_id]], uint id [[instance_id]],
-                             constant float4 *sheets [[buffer(0)]], constant float2 &u [[buffer(1)]]) {
+                             constant float4 *sheets [[buffer(0)]], constant float4 &u [[buffer(1)]]) {
         float2 uv = float2(v & 1, v >> 1);
-        float pan = 86 - 210*smoothstep(0., 12., u.x);
+        // Open the gaps near the selected sheet while keeping distant months compressed.
+        float pan = 48 - 333*smoothstep(-1., 12., u.z*11./u.w);
         float2 p = uv * float2(393,428);
-        float4 info = float4(-2,pan,0,0);
+        float contrast = 0;
+        float4 info = float4(-2,pan-74*tanh(u.z/19.),pan+1.65*(u.y-1)+74*tanh((u.y-1-u.z)/19.),0);
         if (id < uint(u.y)) {
             float4 s = sheets[id];
-            float k = s.x / (u.y-1);
+            float delta = s.x-u.z;
+            contrast = .14+.86*smoothstep(0.,.68,exp(-.0015*delta*delta));
+            float x = pan + 1.65*s.x + 74*tanh(delta/19.);
             float d = s.y-u.x;
-            float peak = exp(-0.64*d*d);
+            float peak = exp(-.004*delta*delta);
             float hot = s.z >= 0 ? exp(-4*d*d) : 0;
-            float lift = 79*peak + (s.z >= 0 ? 19+21*hot : 2*sin(s.x*1.71));
-            float height = 109+lift;
-            p = float2(-44+388*k+pan, 225-121*k-pan*.23-lift)
-              + float2(170*uv.x-4*uv.y, 55*uv.x+height*uv.y);
+            float lift = 79*peak + (s.z >= 0 ? 19+21*hot : 3*sin(s.x*1.71));
+            // Let the bottom edges follow part of the lift instead of stretching to a flat base.
+            float height = 105+.78*lift+2.2*sin(s.x*2.37);
+            p = float2(x, 216-.24*x-lift)
+              + float2(170*uv.x, 55*uv.x+height*uv.y);
             info = float4(s.z,hot,height,s.x);
         }
-        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info};
+        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, contrast};
     }
 
     fragment float4 paperColor(Paper f [[stage_in]], texture2d<float> ink [[texture(0)]]) {
         float2 q = f.uv;
         if (f.info.x == -2) {
-            float x = q.x*393-f.info.y;
-            float y = q.y*428+f.info.y*.23;
-            float dist = max(max(y-431+.312*x, y-356-.324*x),
-                             max(300-.312*x-y, max(-45.-x,x-505.)));
-            return float4(.21,.125,.05,1)*(.43*(1-smoothstep(-12.,29.,dist)));
+            float x = q.x*393;
+            float y = q.y*428;
+            float dist = max(max(y-417+.24*x, y-329-.324*x+.564*f.info.y),
+                             max(312-.24*x-y, max(f.info.y-5-x,x-f.info.z-167)));
+            return float4(.21,.125,.05,1)*(.34*(1-smoothstep(-15.,34.,dist)));
         }
         float y = q.y*f.info.z;
         float hot = f.info.y;
@@ -266,6 +276,11 @@ private final class ArchiveView: MTKView {
         paper += .026*sin(f.info.w*11.);
         paper += .095*exp(-y*1.9);
         paper = mix(paper,float3(1,.36,.095)*(1.-.46*smoothstep(0.,55.,y)),hot);
+        // A narrow lit cut edge and a recessed contact shadow separate adjacent sheets.
+        float edge = (1.-q.x)*170.;
+        paper *= 1.-f.contrast*.23*smoothstep(.4,1.6,edge)*exp(-edge*.30);
+        paper = mix(paper, mix(float3(1,.98,.90),float3(1,.54,.25),hot),
+                    .75*f.contrast*(1.-smoothstep(.10,1.45,edge)));
         if (f.info.x >= 0 && y < 18) {
             constexpr sampler samp(coord::normalized, filter::linear, address::clamp_to_edge);
             float a = 1.-ink.sample(samp,float2(q.x,(f.info.x+clamp((y-3.)/11.,0.,.99))/12.)).r;
