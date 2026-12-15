@@ -17,3 +17,5 @@ Start the native prototype with Paper Archive. Check that a small collection sti
 Launch a Debug build with `--paper-archive`. Drag across the paper or the month index. Release to settle on a divider. Add `--archive-sweep` for one scripted sweep from June through December and January back to June. Reduce Motion skips the sweep and uses discrete selection.
 
 The prototype projects paper quads with one instanced Metal draw, front-to-back depth testing and a shared label texture. A continuous month coordinate controls a broad lift across neighboring sheets and a narrower divider accent. Rendering pauses at rest. The shader compiles at runtime for this study. The fixture is isolated from the wallet. Simulator capture does not establish device frame rate.
+
+The camera, paper dimensions and sheet spacing remain fixed during scrubbing. Each layer represents roughly four fictional receipts so the entire year fits in a stationary frame. The crest translates each sheet vertically and the warm accent stays on the divider header. Use the month rail for exact counts.
