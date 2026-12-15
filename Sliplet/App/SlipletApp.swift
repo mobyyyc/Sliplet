@@ -3,8 +3,21 @@ import SwiftUI
 @main
 struct SlipletApp: App {
     @UIApplicationDelegateAdaptor(ReceiptPrivacyDelegate.self) private var privacyDelegate
+    #if DEBUG
+    @State private var archiveStudy = ProcessInfo.processInfo.arguments.contains("--paper-archive")
+    #endif
     var body: some Scene {
-        WindowGroup { ReceiptSessionView(returnReminderRoute: privacyDelegate.returnReminderRoute) }
+        WindowGroup {
+            #if DEBUG
+            if archiveStudy {
+                PaperArchiveStudy { archiveStudy = false }
+            } else {
+                ReceiptSessionView(returnReminderRoute: privacyDelegate.returnReminderRoute)
+            }
+            #else
+            ReceiptSessionView(returnReminderRoute: privacyDelegate.returnReminderRoute)
+            #endif
+        }
     }
 }
 

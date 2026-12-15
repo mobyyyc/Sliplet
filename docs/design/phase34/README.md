@@ -11,3 +11,9 @@ The fictional year contains 284 receipts across 58 merchants. The monthly bars s
 - **Orbit** frames the total with twelve sectors for a compact calendar view.
 
 Start the native prototype with Paper Archive. Check that a small collection still feels intentional and a dense year stays responsive. This standalone Canvas study uses no wallet data and does not measure iOS performance.
+
+## P34-02 · Moving paper crest
+
+Launch a Debug build with `--paper-archive`. Drag across the paper or the month index. Release to settle on a divider. Add `--archive-sweep` for one scripted sweep from June through December and January back to June. Reduce Motion skips the sweep and uses discrete selection.
+
+The prototype projects paper quads with one instanced Metal draw, front-to-back depth testing and a shared label texture. A continuous month coordinate controls a broad lift across neighboring sheets and a narrower divider accent. Rendering pauses at rest. The shader compiles at runtime for this study. The fixture is isolated from the wallet. Simulator capture does not establish device frame rate.
