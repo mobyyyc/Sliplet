@@ -3,14 +3,20 @@ import MetalKit
 import SwiftUI
 
 private enum ArchiveFixture {
+    static let current = Calendar(identifier: .gregorian).component(.month, from: Date()) - 1
+    static let lead = current == 0 ? 1 : max(0, current - 2)
+    static let indexIntro = ProcessInfo.processInfo.arguments.contains("--archive-index")
     static let monthPitch: CGFloat = 46
     static let counts = [16, 20, 26, 15, 29, 21, 32, 14, 20, 41, 31, 19]
     static let months = Calendar.current.monthSymbols
 }
 
 struct PaperArchiveStudy: View {
+    // Keep sub-month motion in Metal. Only a changed month redraws the SwiftUI rail.
+    private final class Playhead { var value = CGFloat(ArchiveFixture.current) }
+    @State private var playhead = Playhead()
     @State private var dragOrigin: CGFloat?
-    @State private var month = 5
+    @State private var month = ArchiveFixture.current
     @State private var revealed = false
     @State private var interacted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -38,13 +44,19 @@ struct PaperArchiveStudy: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.48), value: revealed)
             Spacer(minLength: 0)
             GeometryReader { geo in
-                PaperSurface(cursor: cursor, reduced: reduceMotion, interacted: interacted)
+                PaperSurface(cursor: cursor, reduced: reduceMotion, interacted: interacted) { preview, show in
+                    guard !interacted && !reduceMotion else { return }
+                    playhead.value = preview
+                    let next = Int(preview.rounded())
+                    if month != next { month = next }
+                    if show { revealed = true }
+                }
                     .background { ArchiveWindow().padding(.vertical, -geo.size.width * 0.62) }
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 1).onChanged { value in
                         // Anchor to the touch-down month, regardless of where the finger lands.
+                        let origin = dragOrigin ?? (interacted ? cursor : playhead.value)
                         interacted = true
-                        let origin = dragOrigin ?? cursor
                         dragOrigin = origin
                         let pitch = geo.size.width / 393 * ArchiveFixture.monthPitch
                         scrub(origin - value.translation.width / pitch)
@@ -57,63 +69,70 @@ struct PaperArchiveStudy: View {
                 .zIndex(-1)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
-            HStack {
-                Text(ArchiveFixture.months[month]).font(.title3.bold())
-                Spacer()
-                Text("\(ArchiveFixture.counts[month]) receipts").font(.system(.subheadline, design: .monospaced))
-            }
-            .padding(.horizontal, 24)
-            GeometryReader { geo in
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(0..<12) { i in
-                        VStack(spacing: 8) {
-                            Rectangle().fill(i == month ? Color.orange : .black.opacity(0.3))
-                                .frame(width: i == month ? 10 : 5, height: CGFloat(ArchiveFixture.counts[i]) * 0.7)
-                            Text(String(format: "%02d", i + 1)).font(.system(size: 11, design: .monospaced))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
+            Group {
+                HStack {
+                    Text(ArchiveFixture.months[month]).font(.title3.bold())
+                    Spacer()
+                    Text("\(ArchiveFixture.counts[month]) receipts").font(.system(.subheadline, design: .monospaced))
                 }
-                .frame(height: 62, alignment: .bottom)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                .padding(.horizontal, 24)
+                GeometryReader { geo in
+                    HStack(alignment: .bottom, spacing: 0) {
+                        ForEach(0..<12) { i in
+                            VStack(spacing: 8) {
+                                Rectangle().fill(i == month ? Color.orange : .black.opacity(0.3))
+                                    .frame(width: i == month ? 10 : 5, height: CGFloat(ArchiveFixture.counts[i]) * 0.7)
+                                Text(String(format: "%02d", i + 1)).font(.system(size: 11, design: .monospaced))
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(height: 62, alignment: .bottom)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                        interacted = true
+                        scrub(value.location.x / geo.size.width * 12 - 0.5)
+                    }.onEnded { _ in cursor = CGFloat(month) })
+                }
+                .frame(height: 72)
+                .padding(.horizontal, 14)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Month")
+                .accessibilityValue("\(ArchiveFixture.months[month]), \(ArchiveFixture.counts[month]) receipts")
+                .accessibilityAdjustableAction { direction in
                     interacted = true
-                    scrub(value.location.x / geo.size.width * 12 - 0.5)
-                }.onEnded { _ in cursor = CGFloat(month) })
+                    month = min(11, max(0, month + (direction == .increment ? 1 : -1)))
+                    cursor = CGFloat(month)
+                }
             }
-            .frame(height: 72)
-            .padding(.horizontal, 14)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Month")
-            .accessibilityValue("\(ArchiveFixture.months[month]), \(ArchiveFixture.counts[month]) receipts")
-            .accessibilityAdjustableAction { direction in
-                interacted = true
-                month = min(11, max(0, month + (direction == .increment ? 1 : -1)))
-                cursor = CGFloat(month)
-            }
+            .opacity(revealed || reduceMotion ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: revealed)
         }
         .background { ArchiveWindow.plaster.ignoresSafeArea() }
         .preferredColorScheme(.light)
-        .task(id: interacted) {
-            if !reduceMotion && !interacted { try? await Task.sleep(for: .milliseconds(620)) }
-            if !Task.isCancelled { revealed = true }
+        .onChange(of: interacted) { _, _ in revealed = true }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced && !interacted { scrub(CGFloat(ArchiveFixture.current)) }
+            if reduced { revealed = true }
         }
         .task {
             guard !reduceMotion, ProcessInfo.processInfo.arguments.contains("--archive-sweep") else { return }
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(3.5))
             let start = CACurrentMediaTime()
             while !Task.isCancelled && !interacted {
                 let t = min(1, (CACurrentMediaTime() - start) / 6)
-                scrub(5 + 5.5 * sin(2 * .pi * t) + 0.5 * pow(sin(2 * .pi * t), 2))
+                let startAngle = acos(Double(ArchiveFixture.current) / 5.5 - 1)
+                scrub(5.5 + 5.5 * cos(startAngle + 2 * .pi * t))
                 if t == 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))
             }
         }
     }
-    @State private var cursor: CGFloat = 5
+    @State private var cursor = CGFloat(ArchiveFixture.current)
 
     private func scrub(_ value: CGFloat) {
         cursor = min(11, max(0, value))
+        playhead.value = cursor
         month = Int(cursor.rounded())
     }
 }
@@ -169,8 +188,11 @@ private struct PaperSurface: UIViewRepresentable {
     let reduced: Bool
     let interacted: Bool
 
+    let preview: (CGFloat, Bool) -> Void
+
     func makeUIView(context: Context) -> ArchiveView { ArchiveView() }
     func updateUIView(_ view: ArchiveView, context: Context) {
+        view.preview = preview
         view.move(to: Float(cursor), reduced: reduced, interacted: interacted)
     }
 }
@@ -184,8 +206,11 @@ private final class ArchiveView: MTKView {
     // Equal month spacing keeps drag speed independent of the number of receipts.
     private let layersPerMonth = 6
     private var count = 0
-    private var target: Float = 5
-    private var position: Float = 5
+    var preview: ((CGFloat, Bool) -> Void)?
+    private var target = Float(ArchiveFixture.current)
+    private var position = Float(ArchiveFixture.lead)
+    private var lastPreview: Float?
+    private var didReveal = false
     private var entrance: Float = 0
     private var speed: Float = 1
     private var fastFinish = false
@@ -247,7 +272,8 @@ private final class ArchiveView: MTKView {
         guard sheets != nil else { throw CocoaError(.featureUnsupported) }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
-        let atlas = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480), format: format).image { _ in
+        let atlas = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 800), format: format).image { _ in
+            Self.printIndex()
             for i in 0..<12 {
                 let title = String(ArchiveFixture.months[i].prefix(3)).uppercased() + String(format: "   /   %02d", i + 1)
                 // Rasterize the registration bars once so they filter with the label during motion.
@@ -301,6 +327,20 @@ private final class ArchiveView: MTKView {
         grain = grainTexture
     }
 
+    // The title shares the label atlas. Each paper carries one vertical slice.
+    private static func printIndex() {
+        func printLine(_ value: String, x: CGFloat, y: CGFloat, font: UIFont, spacing: CGFloat = 0) {
+            (value as NSString).draw(at: CGPoint(x: x, y: y + 480), withAttributes: [
+                .font: font, .kern: spacing, .foregroundColor: UIColor.black
+            ])
+        }
+        printLine("2026", x: 18, y: 8, font: .systemFont(ofSize: 242, weight: .black), spacing: -12)
+        printLine("SLIPLET    /    ANNUAL INDEX", x: 23, y: 5,
+                  font: .monospacedSystemFont(ofSize: 16, weight: .semibold), spacing: 1.4)
+        printLine("01    02    03    04    05    06    07    08    09    10    11    12",
+                  x: 24, y: 294, font: .monospacedSystemFont(ofSize: 13, weight: .medium), spacing: 0.8)
+    }
+
     func move(to value: Float, reduced: Bool, interacted: Bool) {
         fastFinish = interacted
         if reduced {
@@ -320,11 +360,27 @@ private final class ArchiveView: MTKView {
         lastFrame = now
         // A touch can steer the stack immediately. Accelerate the same shot to
         // its resting pose without cancelling it or snapping the projection.
-        if entrance < 1 {
-            if fastFinish { speed += (6 - speed) * (1 - exp(-18 * dt)) }
-            entrance = min(1, entrance + dt * speed / 1.65)
+        let playing = entrance < 1
+        if playing {
+            if fastFinish { speed += (7 - speed) * (1 - exp(-16 * dt)) }
+            entrance = min(1, entrance + dt * speed / 3.1)
         }
-        position += (target - position) * (1 - exp(-45 * dt))
+        let time = entrance * 3.1
+        if playing && !fastFinish {
+            // Drive the actual stack and month rail together. A drag takes ownership permanently.
+            let t = min(1, max(0, (time - 1.76) / 1.30))
+            let glide = t * t * t * (10 + t * (6 * t - 15))
+            position = Float(ArchiveFixture.lead) + Float(ArchiveFixture.current - ArchiveFixture.lead) * glide
+            target = position
+            let show = time >= 1.27
+            if lastPreview != position || show != didReveal {
+                lastPreview = position
+                didReveal = show
+                preview?(CGFloat(position), show)
+            }
+        } else {
+            position += (target - position) * (1 - exp(-45 * dt))
+        }
         if entrance == 1 && abs(position - target) < 0.001 {
             position = target
             isPaused = true
@@ -335,10 +391,10 @@ private final class ArchiveView: MTKView {
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(sheets, offset: 0, index: 0)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
-        // Smoothly decelerate in log magnification space.
-        let remaining = 1 - entrance
-        let close = remaining * remaining * remaining * (1 + 3 * entrance)
-        var camera = SIMD2<Float>(close, pow(4.4, close))
+        let progress = min(1, time / 2.05)
+        let close = 1 - progress * progress * (3 - 2 * progress)
+        let index = ArchiveFixture.indexIntro
+        var camera = SIMD4<Float>(close, pow(index ? 1.52 : 3.65, close), time, index ? 1 : 0)
         encoder.setVertexBytes(&camera, length: MemoryLayout.size(ofValue: camera), index: 2)
         encoder.setFragmentTexture(ink, index: 0)
         encoder.setFragmentTexture(grain, index: 1)
@@ -359,32 +415,34 @@ private final class ArchiveView: MTKView {
         float3 light;
         float beam;
         float2 framing;
+        float4 index;
     };
 
-    float elevation(float4 s, float cursor) {
-        float d = s.y-cursor;
+    float elevation(float4 s, float cursor, float wave) {
+        float d = s.y-cursor+wave;
         float lift = 59*exp(-.88*d*d) + (s.z >= 0 ? 17*exp(-.65*d*d) : 0);
         return lift + (s.z >= 0 ? 13 : 1.3*sin(s.x*1.71));
     }
 
     vertex Paper paperVertex(uint v [[vertex_id]], uint id [[instance_id]],
                              constant float4 *sheets [[buffer(0)]], constant float4 &u [[buffer(1)]],
-                             constant float2 &camera [[buffer(2)]]) {
+                             constant float4 &camera [[buffer(2)]]) {
         float2 uv = float2(v & 1, v >> 1);
         float2 p = uv * float2(393,428);
         // Every sheet uses the same translation, including the end months.
         float first = (393.-154.)*.5 - u.x*u.z;
         float4 info = float4(-2,first,first+(u.y-1)*u.z/u.w,0);
         float3 light = 0;
+        float wave = camera.w > 0 ? 0. : min(2.,u.x)*(1.-smoothstep(.12,1.5,camera.z));
         if (id < uint(u.y)) {
             float4 s = sheets[id];
             float x = first + s.x*u.z/u.w;
-            float d = s.y-u.x;
+            float d = s.y-u.x+wave;
             float hot = s.z >= 0 ? 1.-smoothstep(.34,.62,abs(d)) : 0;
-            float rise = elevation(s,u.x);
+            float rise = elevation(s,u.x,wave);
             p = float2(x, 197-.26*x-rise) + float2(154*uv.x, 49*uv.x+126*uv.y);
             // Project the previous edge onto this sheet once per vertex, not per pixel.
-            float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x)+.578*u.z/u.w;
+            float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x,wave)+.578*u.z/u.w;
             light = float3(exposed, rise/89., smoothstep(1.2,5.,abs(d)));
             info = float4(s.z,hot,126,s.x);
         }
@@ -393,15 +451,27 @@ private final class ArchiveView: MTKView {
         // Follow the printed divider from an oblique close-up. Near layers
         // travel faster than far ones. At rest this is the original projection.
         float close = camera.x;
-        float2 pivot = float2(157.,100.);
+        float2 pivot = float2(157.,100.) + float2(-1.,.26)*wave*u.z;
         float2 vPaper = p-pivot;
         float depth = id < uint(u.y) ? (float(id)/u.w-u.x) : 0.;
         float perspective = 1. + close * clamp(depth*.068,-.35,.45);
-        float angle = -.20*close;
+        float angle = -.235*close;
         float2 axis = float2(cos(angle),sin(angle));
         float2 rotated = vPaper.x*axis + vPaper.y*float2(-axis.y,axis.x);
-        p = pivot + float2(72.,-3.)*close + rotated*camera.y/perspective;
-        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light, beam, float2(p.y,close)};
+        float2 travel = camera.w > 0 ? float2(42.,34.) : float2(51.,17.)-float2(-1.,.26)*wave*u.z;
+        p = pivot + travel*close + rotated*camera.y/perspective;
+        // A flat annual print splits along its registration marks. The strips
+        // separate in depth, then unfold into the same quads used for browsing.
+        float strip = (float(id)+uv.x)/u.y;
+        float turn = camera.w > 0 ? smoothstep(.53+.46*float(id)/u.y,1.37+.46*float(id)/u.y,camera.z) : 1.;
+        if (turn < 1. && id < uint(u.y)) {
+            float2 page = float2(18.+357.*strip,108.+178.5*uv.y);
+            float arc = sin(turn*3.14159265);
+            page.y += arc*(float(id%6)*1.25-40.);
+            p = mix(page,p,turn);
+        }
+        float4 index = float4(strip,turn,camera.z,wave);
+        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light, beam, float2(p.y,close),index};
     }
 
     float footprint(float2 p, float2 ends) {
@@ -426,6 +496,8 @@ private final class ArchiveView: MTKView {
             shade *= (1.-smoothstep(.0,.19,f.framing.y))*(1.-smoothstep(385.,427.,f.framing.x));
             return float4(.32,.26,.20,1)*(shade*(1.-smoothstep(381.,428.,y)));
         }
+        constexpr sampler samp(coord::normalized, filter::linear, mip_filter::linear, address::clamp_to_edge);
+        float turn = f.index.y;
         float y = q.y*f.info.z;
         float edge = (1.-q.x)*154.;
         float seam = smoothstep(f.light.x-6.,f.light.x+11.,y)*smoothstep(3.,13.,edge);
@@ -449,8 +521,7 @@ private final class ArchiveView: MTKView {
         float fiber = grain.sample(fiberSampler,q*float2(2.1,2.6)+f.info.w*.13).r;
         paper += (fiber-.5)*.028;
         if (f.info.x >= 0 && y < 18) {
-            constexpr sampler samp(coord::normalized, filter::linear, mip_filter::linear, address::clamp_to_edge);
-            float a = 1.-ink.sample(samp,float2(q.x,(f.info.x+clamp((y-3.)/11.,0.,.99))/12.)).r;
+            float a = 1.-ink.sample(samp,float2(q.x,(f.info.x+clamp((y-3.)/11.,0.,.99))/20.)).r;
             paper *= 1.-mix(q.x>.65 ? .23 : .62,.91,f.info.y)*a;
         }
         if (f.info.w == 0 && y > 38) {
@@ -464,6 +535,26 @@ private final class ArchiveView: MTKView {
         float pool = smoothstep(-146.,-59.,f.beam)*(1.-smoothstep(59.,109.,f.beam));
         paper *= mix(float3(.842,.853,.878),float3(1.03,1.023,1.005),pool);
         paper = mix(paper,float3(.935,.925,.903),.42*f.light.z);
+        if (f.index.w > 0.) {
+            float sweep = (f.beam+f.index.w*49.)/64.;
+            paper = mix(paper,float3(1.,.97,.87),.36*exp(-sweep*sweep)*min(1.,f.index.w*3.));
+            paper *= 1.-.16*smoothstep(.1,1.8,f.index.w)*smoothstep(.15,.76,abs(sweep));
+        }
+        if (turn < 1.) {
+            float2 printUV = float2(f.index.x,.60+.40*q.y);
+            float mask = 1.-ink.sample(samp,printUV).r;
+            float scan = smoothstep(.06,.65,f.index.z);
+            float band = abs(f.index.x-scan);
+            float trace = (1.-smoothstep(.002,.004,band))*(1.-smoothstep(.95,1.,scan));
+            float3 color = mix(float3(.12,.115,.095),float3(.97,.36,.09),
+                               (1.-smoothstep(.015,.033,band))*(1.-smoothstep(.95,1.,scan)));
+            mask = max(mask,trace);
+            if (q.y>.88 && q.y<.889) mask = 1.;
+            float unfold = smoothstep(.016,.30,turn);
+            float alpha = mix(mask,1.,unfold);
+            alpha *= 1.-smoothstep(304.,427.,f.framing.x);
+            return float4(mix(color,paper,unfold)*alpha,alpha);
+        }
         // Dissolve only the overscan into the plaster while the camera is close.
         float fadeStart = mix(406.,304.,smoothstep(0.,.08,f.framing.y));
         float coverage = 1.-smoothstep(fadeStart,427.,f.framing.x);

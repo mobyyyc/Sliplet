@@ -14,7 +14,7 @@ Start the native prototype with Paper Archive. Check that a small collection sti
 
 ## P34-02 · Moving paper crest
 
-Launch a Debug build with `--paper-archive`. Drag across the paper or the month index. Release to settle on a divider. Add `--archive-sweep` for one scripted sweep from June through December and January back to June. Reduce Motion skips the sweep and uses discrete selection.
+Launch a Debug build with `--paper-archive`. Drag across the paper or the month index. Release to settle on a divider. Add `--archive-sweep` for one scripted sweep beginning and ending in the current month. Reduce Motion skips the sweep and uses discrete selection.
 
 The prototype projects paper quads with one instanced Metal draw, front-to-back depth testing and a shared label texture. A continuous month coordinate controls a broad lift across neighboring sheets and a narrower divider accent. Rendering pauses at rest. The shader compiles at runtime for this study. The fixture is isolated from the wallet. Simulator capture does not establish device frame rate.
 
@@ -26,8 +26,13 @@ The archive uses a 128 × 128 single-channel grain tile anchored to the paper. E
 
 Compare the same scripted sweep with P34-02. Check label readability at both ends, edge shimmer during reversal, and the gap beneath the raised January divider. Video timestamps describe capture cadence only.
 
-## P34-04 · Archive entrance
+## P34-04 · Archive entrance studies
 
-The debug study opens on the month divider and pulls back over 1.65 seconds. The Metal vertex stage applies a depth-dependent camera transform to the same sheets used for browsing. The final transform is identity. Labels use a mipmapped atlas. Dragging the paper or using the month rail steers the stack immediately and speeds up the remaining camera travel. Reduce Motion starts at the overview.
+Both Debug studies use the same fictional 2026 archive. Launch with the following arguments.
 
-Check a cold launch, an early direction change and the first and last dividers. Inspect the lower edge as the camera settles. The scripted sweep starts after the reveal. A recording of the simulator is useful for checking framing, but cannot establish touch latency or device refresh rate.
+- **A · Archive Awakening** — `--paper-archive`. A moving crest leads the camera back from a close-up under the window light.
+- **D · Annual Index** — `--paper-archive --archive-index`. A scan crosses the year. Individual strips of that print unfold into the browsing stack.
+
+The 3.1-second sequence includes a 1.3-second glide on the actual month axis. It starts up to two months earlier and lands on the device's current month. In January it moves back from February. The month rail tracks the selection. Dragging takes over the stack and accelerates the remaining reveal. Reduce Motion opens directly on the current month.
+
+Check the opening, strip edges, lower boundary and final selection. Interrupt the glide and confirm the archive stays on the user's choice. The optional sweep starts after the reveal. Simulator video timestamps do not measure device refresh rate or touch latency.
