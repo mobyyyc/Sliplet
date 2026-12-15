@@ -5,7 +5,6 @@ import SwiftUI
 private enum ArchiveFixture {
     static let current = Calendar(identifier: .gregorian).component(.month, from: Date()) - 1
     static let lead = current == 0 ? 1 : max(0, current - 2)
-    static let indexIntro = ProcessInfo.processInfo.arguments.contains("--archive-index")
     static let monthPitch: CGFloat = 46
     static let counts = [16, 20, 26, 15, 29, 21, 32, 14, 20, 41, 31, 19]
     static let months = Calendar.current.monthSymbols
@@ -393,8 +392,8 @@ private final class ArchiveView: MTKView {
         encoder.setVertexBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
         let progress = min(1, time / 2.05)
         let close = 1 - progress * progress * (3 - 2 * progress)
-        let index = ArchiveFixture.indexIntro
-        var camera = SIMD4<Float>(close, pow(index ? 1.52 : 3.65, close), time, index ? 1 : 0)
+        let scan = min(1, max(0, (time - 0.06) / 0.59))
+        var camera = SIMD4<Float>(close, pow(1.52, close), time, scan * scan * (3 - 2 * scan))
         encoder.setVertexBytes(&camera, length: MemoryLayout.size(ofValue: camera), index: 2)
         encoder.setFragmentTexture(ink, index: 0)
         encoder.setFragmentTexture(grain, index: 1)
@@ -415,11 +414,11 @@ private final class ArchiveView: MTKView {
         float3 light;
         float beam;
         float2 framing;
-        float4 index;
+        float3 index;
     };
 
-    float elevation(float4 s, float cursor, float wave) {
-        float d = s.y-cursor+wave;
+    float elevation(float4 s, float cursor) {
+        float d = s.y-cursor;
         float lift = 59*exp(-.88*d*d) + (s.z >= 0 ? 17*exp(-.65*d*d) : 0);
         return lift + (s.z >= 0 ? 13 : 1.3*sin(s.x*1.71));
     }
@@ -433,16 +432,15 @@ private final class ArchiveView: MTKView {
         float first = (393.-154.)*.5 - u.x*u.z;
         float4 info = float4(-2,first,first+(u.y-1)*u.z/u.w,0);
         float3 light = 0;
-        float wave = camera.w > 0 ? 0. : min(2.,u.x)*(1.-smoothstep(.12,1.5,camera.z));
         if (id < uint(u.y)) {
             float4 s = sheets[id];
             float x = first + s.x*u.z/u.w;
-            float d = s.y-u.x+wave;
+            float d = s.y-u.x;
             float hot = s.z >= 0 ? 1.-smoothstep(.34,.62,abs(d)) : 0;
-            float rise = elevation(s,u.x,wave);
+            float rise = elevation(s,u.x);
             p = float2(x, 197-.26*x-rise) + float2(154*uv.x, 49*uv.x+126*uv.y);
             // Project the previous edge onto this sheet once per vertex, not per pixel.
-            float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x,wave)+.578*u.z/u.w;
+            float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x)+.578*u.z/u.w;
             light = float3(exposed, rise/89., smoothstep(1.2,5.,abs(d)));
             info = float4(s.z,hot,126,s.x);
         }
@@ -451,26 +449,26 @@ private final class ArchiveView: MTKView {
         // Follow the printed divider from an oblique close-up. Near layers
         // travel faster than far ones. At rest this is the original projection.
         float close = camera.x;
-        float2 pivot = float2(157.,100.) + float2(-1.,.26)*wave*u.z;
+        float2 pivot = float2(157.,100.);
         float2 vPaper = p-pivot;
         float depth = id < uint(u.y) ? (float(id)/u.w-u.x) : 0.;
         float perspective = 1. + close * clamp(depth*.068,-.35,.45);
         float angle = -.235*close;
         float2 axis = float2(cos(angle),sin(angle));
         float2 rotated = vPaper.x*axis + vPaper.y*float2(-axis.y,axis.x);
-        float2 travel = camera.w > 0 ? float2(42.,34.) : float2(51.,17.)-float2(-1.,.26)*wave*u.z;
-        p = pivot + travel*close + rotated*camera.y/perspective;
+        p = pivot + float2(42.,34.)*close + rotated*camera.y/perspective;
         // A flat annual print splits along its registration marks. The strips
         // separate in depth, then unfold into the same quads used for browsing.
         float strip = (float(id)+uv.x)/u.y;
-        float turn = camera.w > 0 ? smoothstep(.53+.46*float(id)/u.y,1.37+.46*float(id)/u.y,camera.z) : 1.;
+        float phase = .46*float(id)/u.y;
+        float turn = smoothstep(.53+phase,1.37+phase,camera.z);
         if (turn < 1. && id < uint(u.y)) {
             float2 page = float2(18.+357.*strip,108.+178.5*uv.y);
             float arc = sin(turn*3.14159265);
-            page.y += arc*(float(id%6)*1.25-40.);
+            page.y += arc*(float(id%uint(u.w))*1.25-40.);
             p = mix(page,p,turn);
         }
-        float4 index = float4(strip,turn,camera.z,wave);
+        float3 index = float3(strip,turn,camera.w);
         return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light, beam, float2(p.y,close),index};
     }
 
@@ -535,29 +533,24 @@ private final class ArchiveView: MTKView {
         float pool = smoothstep(-146.,-59.,f.beam)*(1.-smoothstep(59.,109.,f.beam));
         paper *= mix(float3(.842,.853,.878),float3(1.03,1.023,1.005),pool);
         paper = mix(paper,float3(.935,.925,.903),.42*f.light.z);
-        if (f.index.w > 0.) {
-            float sweep = (f.beam+f.index.w*49.)/64.;
-            paper = mix(paper,float3(1.,.97,.87),.36*exp(-sweep*sweep)*min(1.,f.index.w*3.));
-            paper *= 1.-.16*smoothstep(.1,1.8,f.index.w)*smoothstep(.15,.76,abs(sweep));
-        }
-        if (turn < 1.) {
+        // Share edge coverage through the handoff so the bottom never pops.
+        float fadeStart = mix(406.,304.,smoothstep(0.,.08,f.framing.y));
+        float coverage = 1.-smoothstep(fadeStart,427.,f.framing.x);
+        if (turn < .30) {
             float2 printUV = float2(f.index.x,.60+.40*q.y);
             float mask = 1.-ink.sample(samp,printUV).r;
-            float scan = smoothstep(.06,.65,f.index.z);
+            float scan = f.index.z;
             float band = abs(f.index.x-scan);
             float trace = (1.-smoothstep(.002,.004,band))*(1.-smoothstep(.95,1.,scan));
             float3 color = mix(float3(.12,.115,.095),float3(.97,.36,.09),
                                (1.-smoothstep(.015,.033,band))*(1.-smoothstep(.95,1.,scan)));
             mask = max(mask,trace);
             if (q.y>.88 && q.y<.889) mask = 1.;
-            float unfold = smoothstep(.016,.30,turn);
+            float unfold = smoothstep(.016,.24,turn);
             float alpha = mix(mask,1.,unfold);
-            alpha *= 1.-smoothstep(304.,427.,f.framing.x);
+            alpha *= coverage;
             return float4(mix(color,paper,unfold)*alpha,alpha);
         }
-        // Dissolve only the overscan into the plaster while the camera is close.
-        float fadeStart = mix(406.,304.,smoothstep(0.,.08,f.framing.y));
-        float coverage = 1.-smoothstep(fadeStart,427.,f.framing.x);
         return float4(paper,1)*coverage;
     }
     """

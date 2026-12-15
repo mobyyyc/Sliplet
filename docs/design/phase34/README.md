@@ -26,12 +26,9 @@ The archive uses a 128 × 128 single-channel grain tile anchored to the paper. E
 
 Compare the same scripted sweep with P34-02. Check label readability at both ends, edge shimmer during reversal, and the gap beneath the raised January divider. Video timestamps describe capture cadence only.
 
-## P34-04 · Archive entrance studies
+## P34-04 · Annual Index
 
-Both Debug studies use the same fictional 2026 archive. Launch with the following arguments.
-
-- **A · Archive Awakening** — `--paper-archive`. A moving crest leads the camera back from a close-up under the window light.
-- **D · Annual Index** — `--paper-archive --archive-index`. A scan crosses the year. Individual strips of that print unfold into the browsing stack.
+Direction D is the selected entrance. Launch the Debug study with `--paper-archive`. A scan crosses the year and the vertical strips unfold directly into the browsing stack. The study uses fictional 2026 data.
 
 The 3.1-second sequence includes a 1.3-second glide on the actual month axis. It starts up to two months earlier and lands on the device's current month. In January it moves back from February. The month rail tracks the selection. Dragging takes over the stack and accelerates the remaining reveal. Reduce Motion opens directly on the current month.
 
