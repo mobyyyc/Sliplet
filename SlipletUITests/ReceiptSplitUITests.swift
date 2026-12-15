@@ -14,7 +14,9 @@ import XCTest
         let lower = shortScrolls ? 0.60 : 0.70
         for _ in 0..<(shortScrolls ? 24 : 10) {
             let editor = app.navigationBars["Item owners"].exists || app.navigationBars["Allocation policy"].exists
-            let bottom = app.frame.height - (editor ? 60 : 140)
+            let bottom = app.navigationBars["Share tax"].exists
+                ? app.buttons["splitApplyTax"].frame.minY - 12
+                : app.frame.height - (editor ? 60 : 140)
             if element.exists && element.isHittable && element.frame.minY > 130 && element.frame.midY < bottom { return }
             let above = element.exists && element.frame.midY < 130
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? upper : lower))
@@ -62,7 +64,9 @@ import XCTest
     private func chooseTax(_ app: XCUIApplication, option: String = "By purchase share") {
         XCTAssertTrue(app.navigationBars["Share tax"].waitForExistence(timeout: 5))
         let choice = app.buttons["splitTaxChoice-" + option]
-        reveal(choice, app: app, shortScrolls: true); choice.tap()
+        reveal(choice, app: app, shortScrolls: true)
+        capture(app, "Tax choices")
+        choice.tap()
         let apply = app.buttons["splitApplyTax"]
         XCTAssertTrue(apply.isEnabled); apply.tap()
         XCTAssertTrue(app.buttons["splitDone"].waitForExistence(timeout: 5))
@@ -343,13 +347,14 @@ import XCTest
         app.buttons["splitBatchApply"].tap()
         XCTAssertTrue(app.navigationBars["Share tax"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["splitApplyTax"].isEnabled)
-        XCTAssertTrue(app.staticTexts["No clear tax markers were found. Who should cover this tax?"].exists)
+        XCTAssertTrue(app.staticTexts["No clear tax markers were found."].exists)
         capture(app, "Tax question after all purchases are assigned")
         app.navigationBars["Share tax"].buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["splitReviewTax"].isEnabled)
         app.buttons["splitReviewTax"].tap()
         let choice = app.buttons["splitTaxChoice-Choose who pays"]
-        reveal(choice, app: app, shortScrolls: true); choice.tap()
+        reveal(choice, app: app, shortScrolls: true)
+        choice.tap()
         XCTAssertFalse(app.buttons["splitApplyTax"].isEnabled)
         let payer = app.buttons["splitTaxPayer-Blair"]
         reveal(payer, app: app, shortScrolls: true); payer.tap()

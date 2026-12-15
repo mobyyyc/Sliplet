@@ -317,27 +317,6 @@ struct ReceiptPurchaseOverviewView: View {
     }
 }
 
-/// Preserve the locale's currency position, signs and grouping.
-struct SpendingAmount: View {
-    let value: String
-    let code: String
-    var prominent = false
-
-    var body: some View {
-        var content = AttributedString(value)
-        if let range = content.range(of: code) {
-            content[range].font = prominent ? .headline : .caption.weight(.medium)
-            content[range].foregroundColor = .secondary
-        }
-        return Text(content)
-            .font(prominent ? .largeTitle.bold() : .headline)
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.45)
-            .accessibilityLabel(value)
-    }
-}
-
 /// Keeps the full amount on one line while leaving room to identify the merchant at large text sizes.
 struct PurchaseAmountColumns: Layout {
     var maximumTrailingFraction: CGFloat = 0.52

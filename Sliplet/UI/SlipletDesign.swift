@@ -30,6 +30,27 @@ struct SlipGlyph: View {
     }
 }
 
+struct SlipSettingsRow: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let detail: LocalizedStringKey
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SlipGlyph(symbol: symbol)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct SlipSettingsLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
@@ -84,5 +105,27 @@ struct SlipPress: ButtonStyle {
             .scaleEffect(configuration.isPressed && !still ? 0.977 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(still ? nil : .smooth(duration: configuration.isPressed ? 0.1 : 0.2), value: configuration.isPressed)
+    }
+}
+
+/// Preserve the locale's currency position, signs and grouping.
+struct SpendingAmount: View {
+    let value: String
+    let code: String
+    var prominent = false
+    var amountFont: Font = .headline
+
+    var body: some View {
+        var content = AttributedString(value)
+        if let range = content.range(of: code) {
+            content[range].font = prominent ? .headline : .caption.weight(.medium)
+            content[range].foregroundColor = .secondary
+        }
+        return Text(content)
+            .font(prominent ? .largeTitle.bold() : amountFont)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.45)
+            .accessibilityLabel(value)
     }
 }

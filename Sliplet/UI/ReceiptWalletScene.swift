@@ -1768,17 +1768,13 @@ struct ReceiptWalletSettingsView: View {
                         }
                     }.accessibilityIdentifier("aiRecognitionSettings")
                 }
-                Section {
+                Section("Privacy & data") {
                     ReceiptAppLockControls()
                     NavigationLink {
                         ReceiptBackupSettingsView(mode: $backupMode)
                     } label: {
                         Label("Encrypted backups", systemImage: "lock.doc").labelStyle(SlipSettingsLabel())
                     }.accessibilityIdentifier("backupSettings")
-                } header: {
-                    Text("Privacy & data")
-                } footer: {
-                    Text("Your iPhone passcode is available as a fallback for Face ID.")
                 }
                 Section("About") {
                     Button("Wallet information", systemImage: "info.circle") { information = true }

@@ -162,7 +162,9 @@ struct ReceiptAppLockControls: View {
         Group {
             Toggle(isOn: Binding(get: { lock.enabled }, set: { value in
                 Task { await lock.setEnabled(value) }
-            })) { Label("Require Face ID", systemImage: "faceid").labelStyle(SlipSettingsLabel()) }.tint(.green).accessibilityIdentifier("appLockSetting")
+            })) {
+                SlipSettingsRow(title: "Require Face ID", symbol: "faceid", detail: "Or use your iPhone passcode.")
+            }.tint(.green).accessibilityIdentifier("appLockSetting")
             if lock.enabled {
                 Picker("Lock on return", selection: Binding(get: { lock.delay }, set: { value in
                     Task { await lock.setDelay(value) }

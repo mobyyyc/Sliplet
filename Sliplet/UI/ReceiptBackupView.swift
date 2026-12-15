@@ -9,15 +9,18 @@ struct ReceiptBackupSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Button("Export backup", systemImage: "square.and.arrow.up") { mode = .export }
-                    .accessibilityIdentifier("exportBackup")
-                Button("Restore from backup", systemImage: "square.and.arrow.down") { mode = .restore }
-                    .accessibilityIdentifier("restoreBackup")
+                Button { mode = .export } label: {
+                    SlipSettingsRow(title: "Export backup", symbol: "square.and.arrow.up",
+                                    detail: "Save a password-protected copy to Files.")
+                }.accessibilityIdentifier("exportBackup")
+                Button { mode = .restore } label: {
+                    SlipSettingsRow(title: "Restore from backup", symbol: "square.and.arrow.down",
+                                    detail: "Preview missing data and add it without replacing existing records.")
+                }.accessibilityIdentifier("restoreBackup")
             } footer: {
-                Text("Save a password-encrypted copy in Files. Keep a backup before deleting Sliplet or changing devices.")
+                Text("Export before changing devices or deleting Sliplet. Keep your password safe. You’ll need it to restore.")
             }
         }
-        .labelStyle(SlipSettingsLabel())
         .navigationTitle("Encrypted backups")
         .navigationBarTitleDisplayMode(.inline)
     }

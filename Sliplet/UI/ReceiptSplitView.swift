@@ -51,8 +51,8 @@ struct ReceiptSplitView: View {
     private func change(_ edit: (inout ReceiptSplitPlan) -> Void) {
         edit(&plan); plan.finalizedRevision = nil; copied = false; undoPlan = nil
     }
+    private var currency: ReceiptCurrency { record?.current.fields.currency ?? .cad }
     private func money(_ value: Int64) -> String {
-        let currency = record?.current.fields.currency ?? .cad
         return "\(currency.code) \(ExactInput.format(value, scale: currency.minorUnitScale))"
     }
     var body: some View {
@@ -181,8 +181,8 @@ struct ReceiptSplitView: View {
             $0.taxMarker.map { knownMarkers.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) } ?? false
         }
         return identified
-            ? "Some tax markers were found, but this tax couldn’t be matched to specific items. Choose how to share it."
-            : "No clear tax markers were found. Who should cover this tax?"
+            ? "This tax couldn’t be matched to specific items."
+            : "No clear tax markers were found."
     }
 
     private func reviewTaxButton(_ tax: ReceiptAdjustment) -> some View {
@@ -212,11 +212,7 @@ struct ReceiptSplitView: View {
                         settledPerson(person, amount: result.totals[person.id] ?? 0)
                         if person.id == plan.participants.last?.id { SlipPerforation() } else { Divider() }
                     }
-                    Text("Receipt total " + money(result.total))
-                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 14)
-                        .accessibilityIdentifier("splitExactTotal")
+                    receiptTotal(result.total).padding(.vertical, 16)
                 }
                 .padding(.horizontal, 16)
                 .modifier(SlipPanel(radius: 24))
@@ -255,6 +251,18 @@ struct ReceiptSplitView: View {
         }
     }
 
+    private func receiptTotal(_ amount: Int64) -> some View {
+        LabeledContent {
+            SpendingAmount(value: money(amount), code: currency.code)
+        } label: {
+            Text("Receipt total").font(.subheadline).foregroundStyle(.secondary)
+        }
+        .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Receipt total " + money(amount))
+        .accessibilityIdentifier("splitExactTotal")
+    }
+
     private func settledPerson(_ person: SplitParticipant, amount: Int64) -> some View {
         let amountText = money(amount)
         let layout = effectiveTypeSize.isAccessibilitySize
@@ -267,10 +275,8 @@ struct ReceiptSplitView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(amountText)
-                .font(.title2.weight(.semibold).monospacedDigit())
-                .lineLimit(effectiveTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(0.7).layoutPriority(1)
+            SpendingAmount(value: amountText, code: currency.code, amountFont: .title2.weight(.semibold))
+                .layoutPriority(1)
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .padding(.vertical, 6)
@@ -293,10 +299,7 @@ struct ReceiptSplitView: View {
                         settledPerson(person, amount: result.totals[person.id] ?? 0)
                             .id(SectionAnchor.amount(person.id))
                     }
-                    LabeledContent("Receipt total", value: money(result.total))
-                        .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("splitExactTotal")
+                    receiptTotal(result.total)
                 }
             }
             if let person = plan.participants.first(where: { $0.id == activePerson }) {
@@ -317,8 +320,7 @@ struct ReceiptSplitView: View {
                 Section {
                     Text(record?.current.fields.merchant ?? "Receipt").font(.headline)
                     if let total = record?.current.fields.total {
-                        LabeledContent("Receipt total", value: money(total.minorUnits))
-                            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+                        receiptTotal(total.minorUnits)
                     }
                     splitProgress(error: error, policies: policies, proxy: proxy)
                 }
@@ -675,9 +677,8 @@ struct ReceiptSplitView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let amount {
-                        Text(amount).font(.subheadline.monospacedDigit())
-                            .lineLimit(effectiveTypeSize.isAccessibilitySize ? nil : 1)
-                            .minimumScaleFactor(0.7).layoutPriority(1)
+                        SpendingAmount(value: amount, code: currency.code, amountFont: .subheadline.weight(.medium))
+                            .layoutPriority(1)
                     }
                 }
                 HStack(spacing: 5) {
@@ -810,9 +811,9 @@ private struct ReceiptTaxAllocationView: View {
 
         var detail: String {
             switch self {
-            case .proportional: "Based on each person’s assigned purchases"
-            case .equal: "Same share for everyone"
-            case .people: "One person or a group you select"
+            case .proportional: "In proportion to item totals"
+            case .equal: "Same amount per person"
+            case .people: "One or more people"
             }
         }
     }
@@ -878,8 +879,9 @@ private struct ReceiptTaxAllocationView: View {
             }
         }
         .navigationTitle("Share tax").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button("Apply tax split") {
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            Button("Apply") {
                 guard let choice, validChoice else { return }
                 let policy = SplitAdjustmentPolicy(id: adjustment.id,
                     method: choice == .proportional ? .proportional : .equal,
@@ -889,9 +891,9 @@ private struct ReceiptTaxAllocationView: View {
                 apply(policy)
             }
             .buttonStyle(ReceiptProminentStyle()).disabled(!validChoice)
+            .accessibilityLabel("Apply tax split")
             .accessibilityIdentifier("splitApplyTax")
             .modifier(ReceiptActionBarLayout()).frame(maxWidth: .infinity)
-            .background(Color(uiColor: .systemGroupedBackground))
         }
         .onAppear {
             guard current.accepted, current.target != .selectedPurchases else { return }

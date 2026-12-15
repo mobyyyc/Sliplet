@@ -64,7 +64,11 @@ import XCTest
         app.terminate()
     }
     func testExplicitRestoreFilesPickerCancelAndDarkForm() {
-        let app = launch(light: false); app.buttons["restoreBackup"].tap()
+        let app = launch(light: false)
+        XCTAssertTrue(app.buttons["exportBackup"].label.contains("Files"))
+        XCTAssertTrue(app.buttons["restoreBackup"].label.contains("without replacing"))
+        capture(app, "Backup choices")
+        app.buttons["restoreBackup"].tap()
         let choose = app.buttons["chooseBackupFile"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5)); XCTAssertFalse(choose.isEnabled)
         type(app.secureTextFields["backupPassword"], "fictional-backup-password")

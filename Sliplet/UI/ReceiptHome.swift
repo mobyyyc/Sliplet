@@ -1445,11 +1445,10 @@ struct WalletInformationView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Private by default", systemImage: "lock")
-                    Text("On-device recognition is always available. Optional AI sends only the image you preview and approve. Receipt storage stays on this device.")
-                }
-                Section("Storage") {
-                    Text("Receipts stay on this device. Export a password-encrypted backup in Settings so you can restore them later. Automatic backup is excluded.")
+                    SlipSettingsRow(title: "Private by default", symbol: "lock",
+                                    detail: "Read receipts on your device or choose AI. Only the image you preview and approve is sent for AI reading.")
+                    SlipSettingsRow(title: "Storage", symbol: "internaldrive",
+                                    detail: "Receipts stay on this device. Backups are manual. Go to Settings → Encrypted backups to save a copy.")
                 }
                 Section("Receipt gestures") {
                     LabeledContent("Swipe left", value: "Delete")
@@ -1459,8 +1458,9 @@ struct WalletInformationView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("walletSwipeRightInfo")
                 }
-                Section("Unfinished work") {
-                    Text("Continue an unfinished receipt from the wallet. If several are waiting, tap To review to choose one.")
+                Section {
+                    SlipSettingsRow(title: "Unfinished work", symbol: "doc.text",
+                                    detail: "Resume a receipt in your wallet. If several are waiting, tap To review to choose one.")
                 }
                 #if DEBUG
                 if !SyntheticNativePreview.enabled {
