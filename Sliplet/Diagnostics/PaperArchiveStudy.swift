@@ -27,13 +27,14 @@ struct PaperArchiveStudy: View {
                 Text("\(ArchiveFixture.counts.reduce(0, +))")
                     .font(.system(size: 100, weight: .bold)).tracking(-6)
                 Text("Receipts in 2026").font(.title3.bold())
-                Text("Across 58 merchants").foregroundStyle(.secondary)
+                Text("Across 58 merchants").foregroundStyle(.black.opacity(0.63))
             }
             .padding(.horizontal, 24)
             .padding(.top, 12)
             Spacer(minLength: 0)
             GeometryReader { geo in
                 PaperSurface(cursor: cursor, reduced: reduceMotion)
+                    .background { ArchiveWindow().padding(.vertical, -geo.size.width * 0.62) }
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 1).onChanged { value in
                         // Anchor to the touch-down month, regardless of where the finger lands.
@@ -47,6 +48,7 @@ struct PaperArchiveStudy: View {
                     })
             }
                 .aspectRatio(393 / 428, contentMode: .fit)
+                .zIndex(-1)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
             HStack {
@@ -82,7 +84,7 @@ struct PaperArchiveStudy: View {
                 cursor = CGFloat(month)
             }
         }
-        .background { ArchiveSkylight().ignoresSafeArea() }
+        .background { ArchiveWindow.plaster.ignoresSafeArea() }
         .preferredColorScheme(.light)
         .task {
             guard !reduceMotion, ProcessInfo.processInfo.arguments.contains("--archive-sweep") else { return }
@@ -104,77 +106,45 @@ struct PaperArchiveStudy: View {
     }
 }
 
-// Static relief behind the moving Metal surface. It has no frame or gesture state.
-private struct ArchiveSkylight: View {
+// Anchor the window to the raised tab, including when the header changes height.
+private struct ArchiveWindow: View {
+    static let slope: CGFloat = 0.82
+    static let plaster = Color(red: 0.959, green: 0.953, blue: 0.94)
+
     var body: some View {
         Canvas(opaque: true) { context, size in
-            let w = size.width
-            let h = size.height
-            let bounds = Path(CGRect(origin: .zero, size: size))
-            let chalk = Color(red: 0.965, green: 0.959, blue: 0.945)
-            let stone = Color(red: 0.818, green: 0.813, blue: 0.80)
-            context.fill(bounds, with: .linearGradient(
-                Gradient(colors: [chalk, stone, chalk]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)
+            let plane = Path(CGRect(origin: .zero, size: size))
+            let unit = size.width / 393
+            let tab = CGPoint(x: size.width / 2, y: size.height / 2 - 107 * unit)
+            let shade = Color(red: 0.837, green: 0.835, blue: 0.829)
+            let sun = Color(red: 1, green: 0.993, blue: 0.965)
+            // The gradient crosses the light path at right angles. The window
+            // projects down and right, matching the Metal surface and cast shadow.
+            let dx = 125 * unit
+            let dy = dx * Self.slope
+            context.fill(plane, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: shade, location: 0),
+                    .init(color: shade, location: 0.15),
+                    .init(color: sun, location: 0.36),
+                    .init(color: sun, location: 0.64),
+                    .init(color: shade, location: 0.76),
+                    .init(color: shade, location: 0.81),
+                    .init(color: Color(white: 0.889), location: 0.86),
+                    .init(color: shade, location: 0.94)
+                ]),
+                startPoint: CGPoint(x: tab.x - dx, y: tab.y + dy),
+                endPoint: CGPoint(x: tab.x + dx, y: tab.y - dy)
             ))
-
-            // Stepped planes recede to the right along the archive's axis.
-            for i in 0..<4 {
-                let x = w * (0.59 + CGFloat(i) * 0.132)
-                let y = h * 0.383 - (x - w * 0.59) * 0.26
-                let corner = CGPoint(x: x, y: y)
-                let foot = CGPoint(x: x - w * 0.045, y: y - w * 0.015)
-                var shade = Path()
-                shade.move(to: corner)
-                shade.addLine(to: foot)
-                shade.addLine(to: CGPoint(x: foot.x - w * 0.47, y: foot.y + w * 0.25))
-                shade.addLine(to: CGPoint(x: x - w * 0.38, y: y + w * 0.28))
-                shade.closeSubpath()
-                context.fill(shade, with: .linearGradient(
-                    Gradient(colors: [.black.opacity(0.095), .clear]),
-                    startPoint: corner, endPoint: CGPoint(x: x - w * 0.28, y: y + w * 0.20)
-                ))
-                var facet = Path()
-                facet.move(to: corner)
-                facet.addLine(to: CGPoint(x: x, y: 0))
-                facet.addLine(to: CGPoint(x: w, y: 0))
-                facet.addLine(to: CGPoint(x: w, y: y - (w - x) * 0.26))
-                facet.closeSubpath()
-                context.fill(facet, with: .linearGradient(
-                    Gradient(colors: [.white.opacity(0.69), .clear]),
-                    startPoint: corner, endPoint: CGPoint(x: x + w * 0.16, y: y)
-                ))
-                var reveal = Path()
-                reveal.move(to: corner)
-                reveal.addLine(to: CGPoint(x: x, y: 0))
-                reveal.addLine(to: CGPoint(x: x - w * 0.045, y: 0))
-                reveal.addLine(to: foot)
-                reveal.closeSubpath()
-                context.fill(reveal, with: .linearGradient(
-                    Gradient(colors: [.black.opacity(0.086), .clear]),
-                    startPoint: corner, endPoint: CGPoint(x: x, y: h * 0.12)
-                ))
-            }
-
-            // A diffuse diagonal opening lights the crest. Keep the controls on plain paper.
-            let center = CGPoint(x: w * 0.5, y: h * 0.46)
-            context.fill(bounds, with: .linearGradient(
-                Gradient(stops: [.init(color: .clear, location: 0.05),
-                                 .init(color: .white.opacity(0.16), location: 0.29),
-                                 .init(color: .white.opacity(0.60), location: 0.33),
-                                 .init(color: .white.opacity(0.76), location: 0.53),
-                                 .init(color: .white.opacity(0.32), location: 0.77),
-                                 .init(color: .clear, location: 0.91)]),
-                startPoint: CGPoint(x: center.x - w * 0.44, y: center.y - w * 0.22),
-                endPoint: CGPoint(x: center.x + w * 0.44, y: center.y + w * 0.22)
-            ))
-            context.fill(bounds, with: .radialGradient(
-                Gradient(colors: [.white.opacity(0.74), .clear]), center: center,
-                startRadius: 0, endRadius: w * 0.41
-            ))
-            context.fill(bounds, with: .linearGradient(
-                Gradient(stops: [.init(color: chalk, location: 0.10), .init(color: .clear, location: 0.36),
-                                 .init(color: .clear, location: 0.59), .init(color: chalk, location: 0.87)]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: h)
+            // Falloff into the floor and the neutral margins behind the controls.
+            context.fill(plane, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: Self.plaster, location: 0.06),
+                    .init(color: Self.plaster.opacity(0.25), location: 0.25),
+                    .init(color: .clear, location: 0.38),
+                    .init(color: Self.plaster.opacity(0.38), location: 0.57),
+                    .init(color: Self.plaster, location: 0.81)
+                ]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)
             ))
         }
         .allowsHitTesting(false)
@@ -338,6 +308,8 @@ private final class ArchiveView: MTKView {
     private static let source = """
     #include <metal_stdlib>
     using namespace metal;
+    constant float2 windowRay = float2(\(ArchiveWindow.slope), 1.);
+
     struct Paper {
         float4 position [[position]];
         float2 uv;
@@ -373,8 +345,14 @@ private final class ArchiveView: MTKView {
             info = float4(s.z,hot,126,s.x);
         }
         // Signed distance from the skylight, interpolated across each rigid sheet.
-        float beam = (p.x-196.5)+.5*(p.y-107.);
+        float beam = (p.x-196.5)-windowRay.x*(p.y-107.);
         return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light, beam};
+    }
+
+    float footprint(float2 p, float2 ends) {
+        float along = p.y+.26*p.x;
+        float front = p.y-324.-.318*p.x+.578*ends.x;
+        return max(max(along-413.,317.-along),max(front,max(ends.x-p.x,p.x-ends.y-154.)));
     }
 
     fragment float4 paperColor(Paper f [[stage_in]], texture2d<float> ink [[texture(0)]],
@@ -383,13 +361,14 @@ private final class ArchiveView: MTKView {
         if (f.info.x == -2) {
             float x = q.x*393;
             float y = q.y*428;
-            float dist = max(max(y-413+.26*x, y-324-.318*x+.578*f.info.y),
-                             max(317-.26*x-y, max(f.info.y-x,x-f.info.z-154.)));
-            // Broad skylight shadow plus a tighter contact band under resting paper.
+            // Sample the same footprint at the base and along the direction of light.
             float contact = smoothstep(15.,95.,abs(x-273.));
-            float shade = .16*(1.-smoothstep(-42.,36.,dist))
-                        + .15*contact*(1.-smoothstep(-11.,11.,dist));
-            return float4(.40,.27,.14,1)*(shade*(1.-smoothstep(382.,428.,y)));
+            float offset = mix(26.,15.,contact);
+            float dist = footprint(float2(x,y), f.info.yz);
+            float cast = footprint(float2(x,y)-windowRay*offset, f.info.yz);
+            float shade = .17*(1.-smoothstep(-offset,offset,cast))
+                        + .16*contact*(1.-smoothstep(-10.,10.,dist));
+            return float4(.32,.26,.20,1)*(shade*(1.-smoothstep(381.,428.,y)));
         }
         float y = q.y*f.info.z;
         float edge = (1.-q.x)*154.;
@@ -426,9 +405,9 @@ private final class ArchiveView: MTKView {
                 paper *= .72+.28*smoothstep(.11,.21,stripe);
         }
         // A light veil at the limits of the stack keeps distant cut edges quiet.
-        float pool = 1.-smoothstep(26.,165.,abs(f.beam));
-        paper *= mix(float3(.866,.871,.884),float3(1.03,1.023,1.005),pool);
-        paper = mix(paper,float3(.935,.925,.903),.53*f.light.z);
+        float pool = smoothstep(-146.,-59.,f.beam)*(1.-smoothstep(59.,109.,f.beam));
+        paper *= mix(float3(.842,.853,.878),float3(1.03,1.023,1.005),pool);
+        paper = mix(paper,float3(.935,.925,.903),.42*f.light.z);
         return float4(paper,1);
     }
     """
