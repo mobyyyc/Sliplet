@@ -25,3 +25,9 @@ Drag the stack left for later months and right for earlier ones. The whole stack
 The archive uses a 128 × 128 single-channel grain tile anchored to the paper. Each sheet projects the preceding edge to estimate contact shade and reflected light. The ground uses a broad soft shadow and a tighter contact band. These effects share the existing instanced draw and depth test. No blur pass or animated noise is needed.
 
 Compare the same scripted sweep with P34-02. Check label readability at both ends, edge shimmer during reversal, and the gap beneath the raised January divider. Video timestamps describe capture cadence only.
+
+## P34-04 · Archive entrance
+
+The debug study opens on the month divider and pulls back over 1.65 seconds. The Metal vertex stage applies a depth-dependent camera transform to the same sheets used for browsing. The final transform is identity. Labels use a mipmapped atlas. Dragging the paper or using the month rail steers the stack immediately and speeds up the remaining camera travel. Reduce Motion starts at the overview.
+
+Check a cold launch, an early direction change and the first and last dividers. Inspect the lower edge as the camera settles. The scripted sweep starts after the reveal. A recording of the simulator is useful for checking framing, but cannot establish touch latency or device refresh rate.
