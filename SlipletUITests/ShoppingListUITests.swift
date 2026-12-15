@@ -72,13 +72,12 @@ import XCTest
         quantity.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-        let backspace = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", "delete")).firstMatch
-        backspace.tap()
-        keyboard.keys["0"].tap()
+        // Type into the focused field even when Simulator uses a hardware keyboard.
+        quantity.typeText(XCUIKeyboardKey.delete.rawValue + "0")
         XCTAssertEqual(quantity.value as? String, "0")
         XCTAssertFalse(app.buttons["saveShoppingItem"].isEnabled)
-        backspace.tap()
-        keyboard.keys["3"].tap()
+        quantity.typeText(XCUIKeyboardKey.delete.rawValue + "3")
+        app.navigationBars["Edit Item"].swipeDown()
         XCTAssertEqual(quantity.value as? String, "3")
         app.buttons["saveShoppingItem"].tap()
         XCTAssertTrue(quantity.waitForNonExistence(timeout: 10))

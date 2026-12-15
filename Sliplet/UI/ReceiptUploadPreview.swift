@@ -34,6 +34,9 @@ struct ReceiptUploadPreview: View {
     @State private var generation = UUID()
     @State private var initialized = false
     private var step: ReceiptImportStep { workspace.importStep }
+    private var stepAnimation: Animation {
+        ReceiptAccessibility.reduceMotion(reduceMotion) ? .easeOut(duration: 0.12) : .smooth(duration: 0.26)
+    }
     private var title: String {
         switch step {
         case .photo: cropEditing ? "Crop photo" : "Check photo"
@@ -117,14 +120,14 @@ struct ReceiptUploadPreview: View {
                     insertion: .offset(x: forward ? 28 : -28).combined(with: .opacity),
                     removal: .offset(x: forward ? -28 : 28).combined(with: .opacity)))
             }
-            .animation(.easeInOut(duration: ReceiptAccessibility.reduceMotion(reduceMotion) ? 0.16 : 0.28), value: step)
+            .animation(stepAnimation, value: step)
         }
         .safeAreaBar(edge: .top, spacing: 0) {
             Text(title)
                 .font(typeSize.isAccessibilitySize ? .headline : .title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.18), value: title)
+                .animation(stepAnimation, value: title)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.top, 5).padding(.bottom, 8)
         }

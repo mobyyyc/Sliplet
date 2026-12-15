@@ -19,6 +19,9 @@ import XCTest
         let note = "Fictional reimbursement for the studio"
         editor.tap()
         editor.typeText(note)
+        app.navigationBars["Receipt note"].swipeDown()
+        XCTAssertTrue(editor.exists, "Pulling down must not discard a changed note.")
+        XCTAssertEqual(editor.value as? String, note)
         app.buttons["saveReceiptNote"].tap()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 10))
 
@@ -44,6 +47,10 @@ import XCTest
         attachment.lifetime = .keepAlways
         add(attachment)
 
+        summary.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        app.navigationBars["Receipt note"].swipeDown()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5), "Unchanged notes should still dismiss.")
         summary.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         app.buttons["clearReceiptNote"].tap()

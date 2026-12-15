@@ -24,6 +24,8 @@ import XCTest
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText(tagName)
+        app.navigationBars["Receipt tags"].swipeDown()
+        XCTAssertEqual(name.value as? String, tagName)
         app.buttons["addReceiptTag"].tap()
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 10))

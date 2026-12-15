@@ -123,6 +123,7 @@ struct ReceiptTagEditor: View {
                 }
             }
             .disabled(saving)
+            .slipEditorScrolling()
             .navigationTitle(receiptCount == nil ? "Receipt tags" : "Add tags").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -136,7 +137,7 @@ struct ReceiptTagEditor: View {
             }
         }
         .tint(.primary)
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || selected != original || !newName.isEmpty)
     }
 
     private func add() {

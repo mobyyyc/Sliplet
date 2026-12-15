@@ -785,13 +785,14 @@ struct ReceiptSplitView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             if adjustment.kind == .tax {
-                Button("Apply tax split") { applyTax(p) }
+                Button("Apply") { applyTax(p) }
+                    .accessibilityLabel("Apply tax split")
                     .buttonStyle(ReceiptProminentStyle()).disabled(!p.accepted)
                     .accessibilityIdentifier("splitApplyAdvancedTax")
                     .modifier(ReceiptActionBarLayout()).frame(maxWidth: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground))
             }
         }
         .navigationTitle("Allocation policy").modifier(SplitEditorBack())
@@ -983,6 +984,7 @@ private struct SplitPersonEditor: View {
                         .accessibilityIdentifier("splitRemovePerson")
                 } footer: { Text("Removes only this person’s assignments. Any items left without owners must be assigned again.") }
             }
+            .slipEditorScrolling()
             .navigationTitle("Person \(number)").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier("splitPersonCancel") }

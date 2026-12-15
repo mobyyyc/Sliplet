@@ -16,7 +16,7 @@ struct ShoppingListView: View {
     @State private var editor: Draft?
     @State private var removedItem: (item: ShoppingList.Item, index: Int)?
 
-    private struct Draft: Identifiable {
+    private struct Draft: Identifiable, Equatable {
         let id: UUID
         let isNew: Bool
         var name: String
@@ -199,7 +199,7 @@ struct ShoppingListView: View {
                     .background { Capsule().fill(.quaternary).padding(.vertical, 5) }
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SlipPress())
             .foregroundStyle(.secondary)
             .accessibilityLabel("Edit \(item.name)")
             .accessibilityValue("Quantity \(item.quantity.formatted())")
@@ -284,12 +284,14 @@ struct ShoppingListView: View {
 
     private struct ShoppingItemEditor: View {
         @Environment(\.dismiss) private var dismiss
+        let initial: Draft
         @State var draft: Draft
         let saving: Bool
         let saveFailed: Bool
         let save: (ShoppingList.Change) -> Void
 
         init(initial: Draft, saving: Bool, saveFailed: Bool, save: @escaping (ShoppingList.Change) -> Void) {
+            self.initial = initial
             _draft = State(initialValue: initial)
             self.saving = saving
             self.saveFailed = saveFailed
@@ -316,6 +318,7 @@ struct ShoppingListView: View {
                 }
                 .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
                 .disabled(saving)
+                .slipEditorScrolling()
                 .navigationTitle(draft.isNew ? "Add Item" : "Edit Item")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -331,7 +334,7 @@ struct ShoppingListView: View {
                     }
                 }
             }
-            .interactiveDismissDisabled(saving)
+            .interactiveDismissDisabled(saving || draft != initial)
         }
     }
 }

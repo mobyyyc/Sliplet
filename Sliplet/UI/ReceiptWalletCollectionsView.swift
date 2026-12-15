@@ -343,6 +343,7 @@ struct ReceiptWalletEditor: View {
             }
             if let error { Text(error).foregroundStyle(.secondary) }
         }
+        .slipEditorScrolling()
         .navigationTitle(editing == nil ? "New wallet" : "Edit wallet")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

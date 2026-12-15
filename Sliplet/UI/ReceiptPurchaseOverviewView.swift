@@ -306,7 +306,7 @@ struct ReceiptPurchaseOverviewView: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
             .contentShape(.rect(cornerRadius: 16))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SlipPress())
         .id(entry.id)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("purchaseOverviewReceipt-" + entry.id.uuidString)

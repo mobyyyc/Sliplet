@@ -25,6 +25,7 @@ struct ReceiptAISettingsView: View {
     @State private var reviewingTerms = false
     @State private var confirmDisconnect = false
     @State private var choosingModel = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var managing = false
     @FocusState private var keyFocused: Bool
 
@@ -40,6 +41,7 @@ struct ReceiptAISettingsView: View {
             }
         }
         .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+        .slipEditorScrolling()
         .navigationTitle("AI recognition")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Disconnect Gemini?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
@@ -176,7 +178,9 @@ struct ReceiptAISettingsView: View {
     private var managementSection: some View {
         Section {
             Button {
-                withAnimation { managing.toggle() }
+                withAnimation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .smooth(duration: 0.2)) {
+                    managing.toggle()
+                }
             } label: {
                 HStack {
                     Label("Manage connection", systemImage: "slider.horizontal.3")

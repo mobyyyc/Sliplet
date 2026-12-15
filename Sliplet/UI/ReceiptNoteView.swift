@@ -88,6 +88,7 @@ struct ReceiptNoteEditor: View {
                 }
             }
             .disabled(saving)
+            .slipEditorScrolling()
             .navigationTitle("Receipt note").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -101,7 +102,7 @@ struct ReceiptNoteEditor: View {
             }
         }
         .tint(.primary)
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || note != original)
     }
 
     private func saveNote() {

@@ -97,6 +97,14 @@ struct SlipPanel: ViewModifier {
     }
 }
 
+extension View {
+    /// Keep keyboard tracking native, including when a drag starts in a sheet.
+    func slipEditorScrolling() -> some View {
+        scrollDismissesKeyboard(.interactively)
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+    }
+}
+
 struct SlipPress: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {

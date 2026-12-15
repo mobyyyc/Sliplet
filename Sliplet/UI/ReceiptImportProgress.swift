@@ -82,10 +82,13 @@ struct ReceiptImportSurface: ViewModifier {
 
 struct ReceiptImportToolStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(.primary.opacity(configuration.isPressed ? 0.12 : 0), in: .rect(cornerRadius: 14))
+            .animation(configuration.isPressed || ReceiptAccessibility.reduceMotion(reduceMotion)
+                       ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
             .foregroundStyle(.primary)
             .opacity(enabled ? 1 : 0.40)
     }

@@ -130,6 +130,7 @@ struct ReceiptBackupView: View {
                 }
             }
             .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+            .slipEditorScrolling()
             .navigationTitle(mode == .export ? "Export backup" : "Restore backup").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
                 Button("Close") { clearPasswords(); workspace.cancelBackup(); dismiss() }.accessibilityIdentifier("closeBackup")
