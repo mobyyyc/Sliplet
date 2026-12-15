@@ -82,7 +82,7 @@ struct PaperArchiveStudy: View {
                 cursor = CGFloat(month)
             }
         }
-        .background(Color(red: 0.965, green: 0.955, blue: 0.932).ignoresSafeArea())
+        .background { ArchiveSkylight().ignoresSafeArea() }
         .preferredColorScheme(.light)
         .task {
             guard !reduceMotion, ProcessInfo.processInfo.arguments.contains("--archive-sweep") else { return }
@@ -101,6 +101,84 @@ struct PaperArchiveStudy: View {
     private func scrub(_ value: CGFloat) {
         cursor = min(11, max(0, value))
         month = Int(cursor.rounded())
+    }
+}
+
+// Static relief behind the moving Metal surface. It has no frame or gesture state.
+private struct ArchiveSkylight: View {
+    var body: some View {
+        Canvas(opaque: true) { context, size in
+            let w = size.width
+            let h = size.height
+            let bounds = Path(CGRect(origin: .zero, size: size))
+            let chalk = Color(red: 0.965, green: 0.959, blue: 0.945)
+            let stone = Color(red: 0.818, green: 0.813, blue: 0.80)
+            context.fill(bounds, with: .linearGradient(
+                Gradient(colors: [chalk, stone, chalk]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)
+            ))
+
+            // Stepped planes recede to the right along the archive's axis.
+            for i in 0..<4 {
+                let x = w * (0.59 + CGFloat(i) * 0.132)
+                let y = h * 0.383 - (x - w * 0.59) * 0.26
+                let corner = CGPoint(x: x, y: y)
+                let foot = CGPoint(x: x - w * 0.045, y: y - w * 0.015)
+                var shade = Path()
+                shade.move(to: corner)
+                shade.addLine(to: foot)
+                shade.addLine(to: CGPoint(x: foot.x - w * 0.47, y: foot.y + w * 0.25))
+                shade.addLine(to: CGPoint(x: x - w * 0.38, y: y + w * 0.28))
+                shade.closeSubpath()
+                context.fill(shade, with: .linearGradient(
+                    Gradient(colors: [.black.opacity(0.095), .clear]),
+                    startPoint: corner, endPoint: CGPoint(x: x - w * 0.28, y: y + w * 0.20)
+                ))
+                var facet = Path()
+                facet.move(to: corner)
+                facet.addLine(to: CGPoint(x: x, y: 0))
+                facet.addLine(to: CGPoint(x: w, y: 0))
+                facet.addLine(to: CGPoint(x: w, y: y - (w - x) * 0.26))
+                facet.closeSubpath()
+                context.fill(facet, with: .linearGradient(
+                    Gradient(colors: [.white.opacity(0.69), .clear]),
+                    startPoint: corner, endPoint: CGPoint(x: x + w * 0.16, y: y)
+                ))
+                var reveal = Path()
+                reveal.move(to: corner)
+                reveal.addLine(to: CGPoint(x: x, y: 0))
+                reveal.addLine(to: CGPoint(x: x - w * 0.045, y: 0))
+                reveal.addLine(to: foot)
+                reveal.closeSubpath()
+                context.fill(reveal, with: .linearGradient(
+                    Gradient(colors: [.black.opacity(0.086), .clear]),
+                    startPoint: corner, endPoint: CGPoint(x: x, y: h * 0.12)
+                ))
+            }
+
+            // A diffuse diagonal opening lights the crest. Keep the controls on plain paper.
+            let center = CGPoint(x: w * 0.5, y: h * 0.46)
+            context.fill(bounds, with: .linearGradient(
+                Gradient(stops: [.init(color: .clear, location: 0.05),
+                                 .init(color: .white.opacity(0.16), location: 0.29),
+                                 .init(color: .white.opacity(0.60), location: 0.33),
+                                 .init(color: .white.opacity(0.76), location: 0.53),
+                                 .init(color: .white.opacity(0.32), location: 0.77),
+                                 .init(color: .clear, location: 0.91)]),
+                startPoint: CGPoint(x: center.x - w * 0.44, y: center.y - w * 0.22),
+                endPoint: CGPoint(x: center.x + w * 0.44, y: center.y + w * 0.22)
+            ))
+            context.fill(bounds, with: .radialGradient(
+                Gradient(colors: [.white.opacity(0.74), .clear]), center: center,
+                startRadius: 0, endRadius: w * 0.41
+            ))
+            context.fill(bounds, with: .linearGradient(
+                Gradient(stops: [.init(color: chalk, location: 0.10), .init(color: .clear, location: 0.36),
+                                 .init(color: .clear, location: 0.59), .init(color: chalk, location: 0.87)]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: h)
+            ))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -265,6 +343,7 @@ private final class ArchiveView: MTKView {
         float2 uv;
         float4 info;
         float3 light;
+        float beam;
     };
 
     float elevation(float4 s, float cursor) {
@@ -293,7 +372,9 @@ private final class ArchiveView: MTKView {
             light = float3(exposed, rise/89., smoothstep(1.2,5.,abs(d)));
             info = float4(s.z,hot,126,s.x);
         }
-        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light};
+        // Signed distance from the skylight, interpolated across each rigid sheet.
+        float beam = (p.x-196.5)+.5*(p.y-107.);
+        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light, beam};
     }
 
     fragment float4 paperColor(Paper f [[stage_in]], texture2d<float> ink [[texture(0)]],
@@ -345,7 +426,9 @@ private final class ArchiveView: MTKView {
                 paper *= .72+.28*smoothstep(.11,.21,stripe);
         }
         // A light veil at the limits of the stack keeps distant cut edges quiet.
-        paper = mix(paper,float3(.965,.955,.932),.52*f.light.z);
+        float pool = 1.-smoothstep(26.,165.,abs(f.beam));
+        paper *= mix(float3(.866,.871,.884),float3(1.03,1.023,1.005),pool);
+        paper = mix(paper,float3(.935,.925,.903),.53*f.light.z);
         return float4(paper,1);
     }
     """
