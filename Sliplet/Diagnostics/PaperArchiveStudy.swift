@@ -119,6 +119,7 @@ private final class ArchiveView: MTKView {
     private var queue: MTLCommandQueue?
     private var sheets: MTLBuffer?
     private var ink: MTLTexture?
+    private var grain: MTLTexture?
     // Equal month spacing keeps drag speed independent of the number of receipts.
     private let layersPerMonth = 6
     private var count = 0
@@ -185,6 +186,13 @@ private final class ArchiveView: MTKView {
         let atlas = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480), format: format).image { _ in
             for i in 0..<12 {
                 let title = String(ArchiveFixture.months[i].prefix(3)).uppercased() + String(format: "   /   %02d", i + 1)
+                // Rasterize the registration bars once so they filter with the label during motion.
+                UIColor.black.setFill()
+                var x = 464
+                for width in [3, 6, 2, 4, 8, 3, 2, 5, 2, 7, 3, 5, 2, 4, 6, 3, 2, 5, 4] {
+                    UIRectFill(CGRect(x: x, y: i * 40 + 6, width: width, height: 26))
+                    x += width + 3
+                }
                 (title as NSString).draw(at: CGPoint(x: 24, y: i * 40), withAttributes: [
                     .font: UIFont.monospacedSystemFont(ofSize: 28, weight: .bold), .foregroundColor: UIColor.black
                 ])
@@ -200,6 +208,22 @@ private final class ArchiveView: MTKView {
         context.draw(image, in: CGRect(x: 0, y: 0, width: 640, height: 480))
         atlasTexture.replace(region: MTLRegionMake2D(0, 0, 640, 480), mipmapLevel: 0, withBytes: pixels, bytesPerRow: 640)
         ink = atlasTexture
+
+        // One small, repeatable fiber tile. It travels with the paper, never with the clock.
+        let tile = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Unorm, width: 128, height: 128, mipmapped: false
+        )
+        guard let grainTexture = device.makeTexture(descriptor: tile) else { throw CocoaError(.featureUnsupported) }
+        var seed: UInt32 = 34
+        let fibers: [UInt8] = (0..<(128 * 128)).map { _ in
+            seed = seed &* 1664525 &+ 1013904223
+            return UInt8(seed >> 24)
+        }
+        fibers.withUnsafeBytes { bytes in
+            grainTexture.replace(region: MTLRegionMake2D(0, 0, 128, 128), mipmapLevel: 0,
+                            withBytes: bytes.baseAddress!, bytesPerRow: 128)
+        }
+        grain = grainTexture
     }
 
     func move(to value: Float, reduced: Bool) {
@@ -209,7 +233,7 @@ private final class ArchiveView: MTKView {
     }
 
     override func draw(_ rect: CGRect) {
-        guard let pipeline, let sheets, let ink, let buffer = queue?.makeCommandBuffer(),
+        guard let pipeline, let sheets, let ink, let grain, let buffer = queue?.makeCommandBuffer(),
               let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         let now = CACurrentMediaTime()
@@ -227,6 +251,7 @@ private final class ArchiveView: MTKView {
         encoder.setVertexBuffer(sheets, offset: 0, index: 0)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
         encoder.setFragmentTexture(ink, index: 0)
+        encoder.setFragmentTexture(grain, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count + 1)
         encoder.endEncoding()
         buffer.present(drawable)
@@ -239,7 +264,14 @@ private final class ArchiveView: MTKView {
         float4 position [[position]];
         float2 uv;
         float4 info;
+        float3 light;
     };
+
+    float elevation(float4 s, float cursor) {
+        float d = s.y-cursor;
+        float lift = 59*exp(-.88*d*d) + (s.z >= 0 ? 17*exp(-.65*d*d) : 0);
+        return lift + (s.z >= 0 ? 13 : 1.3*sin(s.x*1.71));
+    }
 
     vertex Paper paperVertex(uint v [[vertex_id]], uint id [[instance_id]],
                              constant float4 *sheets [[buffer(0)]], constant float4 &u [[buffer(1)]]) {
@@ -248,55 +280,72 @@ private final class ArchiveView: MTKView {
         // Every sheet uses the same translation, including the end months.
         float first = (393.-154.)*.5 - u.x*u.z;
         float4 info = float4(-2,first,first+(u.y-1)*u.z/u.w,0);
+        float3 light = 0;
         if (id < uint(u.y)) {
             float4 s = sheets[id];
             float x = first + s.x*u.z/u.w;
             float d = s.y-u.x;
-            float crest = exp(-.88*d*d);
             float hot = s.z >= 0 ? 1.-smoothstep(.34,.62,abs(d)) : 0;
-            // The ridge follows the center continuously, independent of the label handoff.
-            float lift = 59*crest + (s.z >= 0 ? 17*exp(-.65*d*d) : 0);
-            float base = 197-.26*x-(s.z >= 0 ? 13 : 1.3*sin(s.x*1.71));
-            p = float2(x, base-lift) + float2(154*uv.x, 49*uv.x+126*uv.y);
+            float rise = elevation(s,u.x);
+            p = float2(x, 197-.26*x-rise) + float2(154*uv.x, 49*uv.x+126*uv.y);
+            // Project the previous edge onto this sheet once per vertex, not per pixel.
+            float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x)+.578*u.z/u.w;
+            light = float3(exposed, rise/89., smoothstep(1.2,5.,abs(d)));
             info = float4(s.z,hot,126,s.x);
         }
-        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info};
+        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light};
     }
 
-    fragment float4 paperColor(Paper f [[stage_in]], texture2d<float> ink [[texture(0)]]) {
+    fragment float4 paperColor(Paper f [[stage_in]], texture2d<float> ink [[texture(0)]],
+                               texture2d<float> grain [[texture(1)]]) {
         float2 q = f.uv;
         if (f.info.x == -2) {
             float x = q.x*393;
             float y = q.y*428;
             float dist = max(max(y-413+.26*x, y-324-.318*x+.578*f.info.y),
                              max(317-.26*x-y, max(f.info.y-x,x-f.info.z-154.)));
-            return float4(.21,.125,.05,1)*(.29*(1-smoothstep(-16.,25.,dist)));
+            // Broad skylight shadow plus a tighter contact band under resting paper.
+            float contact = smoothstep(15.,95.,abs(x-273.));
+            float shade = .16*(1.-smoothstep(-42.,36.,dist))
+                        + .15*contact*(1.-smoothstep(-11.,11.,dist));
+            return float4(.40,.27,.14,1)*(shade*(1.-smoothstep(382.,428.,y)));
         }
         float y = q.y*f.info.z;
-        float hot = f.info.y*(1.-smoothstep(24.,30.,y));
-        float3 paper = mix(float3(1,.987,.94),float3(.64,.54,.43),smoothstep(0.,115.,y));
-        paper *= 1.-.12*smoothstep(0.,7.,y);
-        paper += .012*sin(f.info.w*11.);
-        paper += .095*exp(-y*1.9);
-        paper += .022*smoothstep(123.8,126.,y);
-        paper = mix(paper,float3(1,.36,.095)*(1.-.46*smoothstep(0.,55.,y)),hot);
-        // A narrow lit cut edge and a recessed contact shadow separate adjacent sheets.
         float edge = (1.-q.x)*154.;
-        paper *= 1.-.075*smoothstep(.4,1.6,edge)*exp(-edge*.30);
-        paper = mix(paper, mix(float3(1,.98,.90),float3(1,.54,.25),hot),
-                    .13*(1.-smoothstep(.10,2.5,edge)));
+        float seam = smoothstep(f.light.x-6.,f.light.x+11.,y)*smoothstep(3.,13.,edge);
+        // Paper visible below the preceding sheet receives warm reflected floor light.
+        float bounce = smoothstep(f.light.x+114.,f.light.x+135.,y);
+        seam *= 1.-bounce;
+        float depth = smoothstep(0.,110.,y);
+        float3 paper = mix(float3(1.,.989,.959), float3(.784,.708,.622),depth);
+        paper -= float3(.135,.144,.143)*seam;
+        paper += float3(.038,.032,.025)*f.light.y;
+        paper += (.054+.079*bounce)*smoothstep(86.,126.,y);
+        paper += .032*(1.-smoothstep(0.,1.7,y));
+        paper -= .019*smoothstep(0.,7.,edge);
+        paper -= .040*smoothstep(8.,38.,y)*(1.-smoothstep(0.,7.,edge));
+        paper += .024*(1.-smoothstep(0.,.95,edge));
+        // Light passes through the raised divider and warms the surrounding paper.
+        float hot = f.info.y*(1.-smoothstep(18.,39.,y));
+        paper = mix(paper,float3(1.,.791,.488)+float3(0.,.10,.20)*q.x,hot);
+        paper = mix(paper,float3(.935,.392,.105),hot*(1.-smoothstep(2.,3.,y)));
+        constexpr sampler fiberSampler(coord::normalized, filter::linear, address::repeat);
+        float fiber = grain.sample(fiberSampler,q*float2(2.1,2.6)+f.info.w*.13).r;
+        paper += (fiber-.5)*.028;
         if (f.info.x >= 0 && y < 18) {
             constexpr sampler samp(coord::normalized, filter::linear, address::clamp_to_edge);
             float a = 1.-ink.sample(samp,float2(q.x,(f.info.x+clamp((y-3.)/11.,0.,.99))/12.)).r;
-            if (q.x>.72 && q.x<.94 && y>5 && y<13)
-                a = step(.45,fract(sin(floor(q.x*360.))*38.));
-            paper *= 1.-.8*a;
+            paper *= 1.-mix(q.x>.65 ? .23 : .62,.91,f.info.y)*a;
         }
         if (f.info.w == 0 && y > 38) {
             float row = floor((y-38.)/9.);
             float width = .24+.43*fract(sin(row*18.7)*12.);
-            if (fract((y-38.)/9.)<.32 && q.x>.07 && (q.x<width || (q.x>.79 && q.x<.94))) paper *= .72;
+            float stripe = abs(fract((y-38.)/9.)-.16);
+            if (q.x>.07 && (q.x<width || (q.x>.79 && q.x<.94)))
+                paper *= .72+.28*smoothstep(.11,.21,stripe);
         }
+        // A light veil at the limits of the stack keeps distant cut edges quiet.
+        paper = mix(paper,float3(.965,.955,.932),.52*f.light.z);
         return float4(paper,1);
     }
     """
