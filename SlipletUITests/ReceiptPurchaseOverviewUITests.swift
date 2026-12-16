@@ -27,7 +27,14 @@ import XCTest
         let rail = app.descendants(matching: .any)["annualMonth"].firstMatch
         rail.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6)).tap()
         XCTAssertTrue(app.staticTexts["No receipts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["December"].waitForExistence(timeout: 3))
         capture(app, "Annual archive empty month")
+        let stack = app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.59))
+        stack.press(forDuration: 0.08, thenDragTo: stack.withOffset(CGVector(dx: 142, dy: 0)))
+        XCTAssertTrue(app.staticTexts["December"].waitForNonExistence(timeout: 3))
+        rail.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.6)).tap()
+        XCTAssertTrue(app.staticTexts["February"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["1 receipt"].exists)
         app.buttons["closeAnnualArchive"].tap()
         XCTAssertTrue(archive.waitForExistence(timeout: 5))
     }

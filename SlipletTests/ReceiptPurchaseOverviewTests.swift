@@ -20,6 +20,67 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
     }
 
     @MainActor
+    func testArchiveTouchTakesOverVisiblePositionAndReversesImmediately() {
+        let motion = ArchiveMotion(4)
+        motion.drag(translation: 0.28, reduced: false)
+        XCTAssertEqual(motion.position, 4.28, accuracy: 0.001)
+        motion.release(speed: 21, reduced: false)
+        XCTAssertEqual(motion.destination, 7)
+        motion.advance(seconds: 0.06)
+        let visible = motion.position
+        XCTAssertGreaterThan(visible, 4.28)
+        XCTAssertLessThan(visible, 7)
+        motion.drag(translation: 0, reduced: false)
+        motion.advance(seconds: 0.1)
+        XCTAssertEqual(motion.position, visible)
+        motion.drag(translation: -0.4, reduced: false)
+        XCTAssertEqual(motion.position, visible - 0.4, accuracy: 0.001)
+        motion.release(speed: 0, reduced: false)
+        XCTAssertEqual(motion.destination, (visible - 0.4).rounded())
+    }
+
+    @MainActor
+    func testArchiveEdgeResistanceAndReducedMotion() {
+        for edge: CGFloat in [0, 11] {
+            let direction: CGFloat = edge == 0 ? -1 : 1
+            let motion = ArchiveMotion(edge)
+            motion.drag(translation: direction * 7, reduced: false)
+            XCTAssertGreaterThan(abs(motion.position - edge), 0)
+            XCTAssertLessThan(abs(motion.position - edge), 0.39)
+            XCTAssertEqual(motion.month, Int(edge))
+            motion.release(speed: direction * 40, reduced: false)
+            for _ in 0..<60 { motion.advance(seconds: 1.0 / 60) }
+            XCTAssertEqual(motion.position, edge)
+            XCTAssertNil(motion.destination)
+            motion.drag(translation: -direction * 1.2, reduced: true)
+            motion.release(speed: -direction * 40, reduced: true)
+            XCTAssertEqual(motion.position, edge - direction)
+            XCTAssertNil(motion.destination)
+        }
+    }
+
+    @MainActor
+    func testArchiveCoastMatchesAcrossRefreshRatesAndRailCancelsIt() {
+        let slow = ArchiveMotion(9)
+        let fast = ArchiveMotion(9)
+        slow.release(speed: -24, reduced: false)
+        fast.release(speed: -24, reduced: false)
+        for _ in 0..<60 {
+            slow.advance(seconds: 1.0 / 60)
+            fast.advance(seconds: 1.0 / 120)
+            fast.advance(seconds: 1.0 / 120)
+            XCTAssertEqual(slow.position, fast.position, accuracy: 0.002)
+        }
+        XCTAssertEqual(fast.position, 6)
+        XCTAssertNil(fast.destination)
+        fast.release(speed: 100, reduced: false)
+        XCTAssertEqual(fast.destination, 10)
+        fast.place(2)
+        fast.advance(seconds: 0.05)
+        XCTAssertEqual(fast.position, 2)
+    }
+
+    @MainActor
     func testAnnualCountKeepsTrailingInkInsideItsBounds() throws {
         for total in [3, 23, 88, 284, 1_023, 123_458] {
             let count = AnnualReceiptCount(total: total)

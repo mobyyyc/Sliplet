@@ -52,11 +52,11 @@ Keep P34-06 for opening the selected month's receipts and returning to the same 
 
 Use the system font's default spacing for the left-aligned annual count. Negative tracking clipped the final glyph. A 3× SwiftUI rendering test checks the right edge of six totals, including rounded digits and grouped counts, at a compact width and the largest accessibility text setting. Keep the same headline size and scale down only to fit.
 
-### P34-08 · Direct manipulation and settling
+### P34-08 · Direct manipulation and settling · Implemented
 
-The stack currently chases the touch target and rounds to a month on release regardless of speed. Compare direct tracking during a drag with velocity-based deceleration on release. Let a slow drag settle locally and a flick coast briefly through months. Catch the moving stack at its displayed position on re-touch. Keep the rail precise for taps and scrubbing. Drive the raised divider, label and rail from the same visible position. Preserve the centered peak, rigid paper dimensions and interruptible D entrance.
+Drag the paper stack to move it directly. A touch takes over the current position during the entrance or a coast. Travel past either end is limited to 0.38 months and reversing responds immediately. On release, slow drags settle locally and flicks project up to four months ahead. A critically damped spring runs on the Metal frame clock. The label and rail follow the visible month throughout settling. Rail input cancels momentum. Reduce Motion skips coasting and edge stretch.
 
-Check small reversals, rapid flicks, edge resistance in January and December, and interruption during settling. No delayed catch-up, abrupt snap back or label jumping ahead. Respect Reduce Motion.
+Synthetic checks cover reversals, both ends, rail takeover, matching trajectories at 60 and 120 Hz and a simulated drag after a year change. On the iPhone 15 Pro simulator, the scripted sweep recording had a median frame interval of 16.7 ms and a 95th percentile of 18.3 ms. These measure capture cadence only. Check finger tracking, fast reversals and interruption on hardware separately.
 
 ### P34-09 · Month selection haptics
 

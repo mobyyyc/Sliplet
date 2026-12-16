@@ -21,12 +21,84 @@ struct AnnualReceiptCount: View {
     }
 }
 
+// One display clock for the entrance, direct manipulation and free motion.
+// Distances are months and velocities are months per second.
+@MainActor final class ArchiveMotion {
+    private(set) var position: CGFloat
+    private(set) var destination: CGFloat?
+    private var velocity: CGFloat = 0
+    private var previousTranslation: CGFloat?
+    var requestFrame: (() -> Void)?
+
+    init(_ position: CGFloat) { self.position = position }
+
+    var isDragging: Bool { previousTranslation != nil }
+    var month: Int { Int(min(11, max(0, position)).rounded()) }
+
+    func place(_ value: CGFloat) {
+        previousTranslation = nil
+        destination = nil
+        position = min(11, max(0, value))
+        requestFrame?()
+    }
+
+    func preview(_ value: CGFloat) { position = value }
+
+    func drag(translation: CGFloat, reduced: Bool) {
+        destination = nil
+        let delta = translation - (previousTranslation ?? 0)
+        previousTranslation = translation
+        let next = position + delta
+        let edge = min(11, max(0, next))
+        let excess = next - edge
+        if reduced || excess == 0 {
+            position = edge
+        } else {
+            // Resist outward travel only. Reversing direction moves immediately.
+            let prior = position - edge
+            let outward = delta * excess > 0
+            let base = prior * excess > 0 ? prior : 0
+            let remaining = max(0, 0.38 - abs(base))
+            let gain = remaining * (1 - exp(-abs(excess - base)))
+            position = outward ? edge + base + (excess > 0 ? gain : -gain) : next
+        }
+        requestFrame?()
+    }
+
+    func release(speed: CGFloat, reduced: Bool) {
+        previousTranslation = nil
+        guard !reduced else { return place(CGFloat(month)) }
+        let v = min(32, max(-32, speed))
+        let travel = abs(v) < 1.5 ? 0 : v * 0.125
+        let end = min(11, max(0, (position + travel).rounded()))
+        destination = end
+        // Limit outward momentum when there is little runway at an end.
+        let limit = 16 * abs(end - position) + 5
+        velocity = position < 0 || position > 11 ? 0 : min(limit, max(-limit, v))
+        requestFrame?()
+    }
+
+    func advance(seconds dt: CGFloat) {
+        guard let end = destination else { return }
+        // Exact critically damped spring step, independent of refresh rate.
+        let offset = position - end
+        let slope = velocity + 16 * offset
+        let decay = exp(-16 * dt)
+        position = end + (offset + slope * dt) * decay
+        velocity = (velocity - 16 * slope * dt) * decay
+        if abs(position - end) < 0.002 && abs(velocity) < 0.04 {
+            position = end
+            destination = nil
+        }
+    }
+}
+
 struct ReceiptAnnualArchive: View {
     typealias Year = ReceiptPurchaseOverview.Year
     let years: [Year]
     @State private var year: Year
     @State private var landing: Int
-    @State private var cursor: CGFloat
+    @State private var motion: ArchiveMotion
 
     init(years: [Year], initialYear: Int?, close: @escaping () -> Void) {
         self.years = years
@@ -35,8 +107,7 @@ struct ReceiptAnnualArchive: View {
         _year = State(initialValue: selected)
         _landing = State(initialValue: index)
         _month = State(initialValue: index)
-        _cursor = State(initialValue: CGFloat(index))
-        _playhead = State(initialValue: Playhead(CGFloat(index)))
+        _motion = State(initialValue: ArchiveMotion(CGFloat(index)))
         self.close = close
     }
 
@@ -55,7 +126,6 @@ struct ReceiptAnnualArchive: View {
         reveal()
         year = selected
         landing = selected.landingMonth()
-        dragOrigin = nil
         scrub(CGFloat(landing))
     }
 
@@ -72,13 +142,7 @@ struct ReceiptAnnualArchive: View {
         return 3 + 27 * sqrt(fraction)
     }
 
-    // Keep sub-month motion in Metal. Only a changed month redraws the SwiftUI rail.
-    private final class Playhead {
-        var value: CGFloat
-        init(_ value: CGFloat) { self.value = value }
-    }
-    @State private var playhead: Playhead
-    @State private var dragOrigin: CGFloat?
+    @GestureState private var dragging = false
     @State private var month: Int
     @State private var revealed = false
     @State private var headerReady = false
@@ -129,26 +193,26 @@ struct ReceiptAnnualArchive: View {
             .disabled(!headerReady && !reduceMotion)
             Spacer(minLength: 0)
             GeometryReader { geo in
-                PaperSurface(year: year, landing: landing, cursor: cursor, reduced: reduceMotion, interacted: interacted) { preview, show in
-                    guard !interacted && !reduceMotion else { return }
-                    playhead.value = preview
-                    let next = Int(preview.rounded())
+                let pitch = max(1, geo.size.width / 393 * ArchiveLayout.monthPitch)
+                PaperSurface(year: year, landing: landing, motion: motion, reduced: reduceMotion, interacted: interacted) { next, show in
                     if month != next { month = next }
                     if show { reveal() }
                 }
-                    .background { ArchiveWindow().padding(.vertical, -geo.size.width * 0.62) }
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 1).onChanged { value in
-                        // Anchor to the touch-down month, regardless of where the finger lands.
-                        let origin = dragOrigin ?? (interacted ? cursor : playhead.value)
-                        interacted = true
-                        dragOrigin = origin
-                        let pitch = geo.size.width / 393 * ArchiveLayout.monthPitch
-                        scrub(origin - value.translation.width / pitch)
-                    }.onEnded { _ in
-                        dragOrigin = nil
-                        cursor = CGFloat(month)
+                .background { ArchiveWindow().padding(.vertical, -geo.size.width * 0.62) }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($dragging) { _, active, _ in active = true }
+                    .onChanged { value in
+                        if !interacted { interacted = true }
+                        motion.drag(translation: -value.translation.width / pitch, reduced: reduceMotion)
+                    }.onEnded { value in
+                        motion.release(speed: -value.velocity.width / pitch, reduced: reduceMotion)
                     })
+                .onChange(of: dragging) { _, active in
+                    if !active && motion.isDragging {
+                        motion.release(speed: 0, reduced: reduceMotion)
+                    }
+                }
             }
                 .aspectRatio(393 / 428, contentMode: .fit)
                 .zIndex(-1)
@@ -177,7 +241,7 @@ struct ReceiptAnnualArchive: View {
                     .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                         interacted = true
                         scrub(value.location.x / geo.size.width * 12 - 0.5)
-                    }.onEnded { _ in cursor = CGFloat(month) })
+                    }.onEnded { _ in scrub(CGFloat(motion.month)) })
                 }
                 .frame(height: 72)
                 .padding(.horizontal, 14)
@@ -188,7 +252,7 @@ struct ReceiptAnnualArchive: View {
                 .accessibilityAdjustableAction { direction in
                     interacted = true
                     month = min(11, max(0, month + (direction == .increment ? 1 : -1)))
-                    cursor = CGFloat(month)
+                    scrub(CGFloat(month))
                 }
             }
             .opacity(revealed || reduceMotion ? 1 : 0)
@@ -198,8 +262,10 @@ struct ReceiptAnnualArchive: View {
         .preferredColorScheme(.light)
         .onChange(of: interacted) { _, _ in reveal() }
         .onChange(of: reduceMotion) { _, reduced in
-            if reduced && !interacted { scrub(CGFloat(landing)) }
-            if reduced { reveal() }
+            if reduced {
+                scrub(CGFloat(interacted ? motion.month : landing))
+                reveal()
+            }
         }
         #if DEBUG
         .task {
@@ -218,9 +284,8 @@ struct ReceiptAnnualArchive: View {
     }
 
     private func scrub(_ value: CGFloat) {
-        cursor = min(11, max(0, value))
-        playhead.value = cursor
-        month = Int(cursor.rounded())
+        motion.place(value)
+        month = motion.month
     }
 }
 
@@ -273,20 +338,20 @@ private struct ArchiveWindow: View {
 private struct PaperSurface: UIViewRepresentable {
     let year: ReceiptPurchaseOverview.Year
     let landing: Int
-    let cursor: CGFloat
+    let motion: ArchiveMotion
     let reduced: Bool
     let interacted: Bool
 
-    let preview: (CGFloat, Bool) -> Void
+    let preview: (Int, Bool) -> Void
 
-    func makeUIView(context: Context) -> ArchiveView { ArchiveView(year: year, landing: landing) }
+    func makeUIView(context: Context) -> ArchiveView { ArchiveView(year: year, landing: landing, motion: motion) }
     func updateUIView(_ view: ArchiveView, context: Context) {
         if view.preview == nil && view.unavailable {
-            DispatchQueue.main.async { preview(CGFloat(landing), true) }
+            DispatchQueue.main.async { preview(landing, true) }
         }
         view.preview = preview
         view.updateYear(year, landing: landing)
-        view.move(to: Float(cursor), reduced: reduced, interacted: interacted)
+        view.configure(reduced: reduced, interacted: interacted)
     }
 }
 
@@ -302,10 +367,9 @@ private final class ArchiveView: MTKView {
     private var lead: Int { landing == 0 ? 1 : max(0, landing - 2) }
     private var lastSheet: Float = 11
     private var count = 0
-    var preview: ((CGFloat, Bool) -> Void)?
-    private var target: Float
-    private var position: Float = 0
-    private var lastPreview: Float?
+    var preview: ((Int, Bool) -> Void)?
+    private let motion: ArchiveMotion
+    private var lastPreview: Int?
     private var didReveal = false
     private var entrance: Float = 0
     private var speed: Float = 1
@@ -313,12 +377,17 @@ private final class ArchiveView: MTKView {
     private var lastFrame: CFTimeInterval?
     private var depth: MTLDepthStencilState?
 
-    init(year: ReceiptPurchaseOverview.Year, landing: Int) {
+    init(year: ReceiptPurchaseOverview.Year, landing: Int, motion: ArchiveMotion) {
         self.year = year
         self.landing = landing
-        self.target = Float(landing)
+        self.motion = motion
         super.init(frame: .zero, device: MTLCreateSystemDefaultDevice())
-        position = Float(lead)
+        motion.preview(CGFloat(lead))
+        motion.requestFrame = { [weak self] in
+            guard let self, !self.unavailable else { return }
+            self.fastFinish = true
+            if self.isPaused { self.isPaused = false }
+        }
         isOpaque = false
         clearColor = MTLClearColorMake(0, 0, 0, 0)
         preferredFramesPerSecond = 120
@@ -349,7 +418,7 @@ private final class ArchiveView: MTKView {
         self.landing = landing
         // The index title has already unfolded. Reuse the pipeline and both textures.
         entrance = 1
-        position = Float(landing)
+        motion.place(CGFloat(landing))
         do { try prepareSheets(device) } catch { showError(error) }
     }
 
@@ -461,14 +530,12 @@ private final class ArchiveView: MTKView {
                   x: 24, y: 294, font: .monospacedSystemFont(ofSize: 13, weight: .medium), spacing: 0.8)
     }
 
-    func move(to value: Float, reduced: Bool, interacted: Bool) {
-        fastFinish = interacted
-        if reduced {
+    func configure(reduced: Bool, interacted: Bool) {
+        if interacted { fastFinish = true }
+        if reduced && entrance < 1 {
             entrance = 1
-            position = value.rounded()
+            motion.place(interacted ? CGFloat(motion.month) : CGFloat(landing))
         }
-        target = reduced ? position : value
-        isPaused = unavailable || pipeline == nil
     }
 
     override func draw(_ rect: CGRect) {
@@ -490,19 +557,19 @@ private final class ArchiveView: MTKView {
             // Drive the actual stack and month rail together. A drag takes ownership permanently.
             let t = min(1, max(0, (time - 1.76) / 1.30))
             let glide = t * t * t * (10 + t * (6 * t - 15))
-            position = Float(lead) + Float(landing - lead) * glide
-            target = position
-            let show = time >= 1.27
-            if lastPreview != position || show != didReveal {
-                lastPreview = position
-                didReveal = show
-                preview?(CGFloat(position), show)
-            }
+            motion.preview(CGFloat(lead) + CGFloat(landing - lead) * CGFloat(glide))
         } else {
-            position += (target - position) * (1 - exp(-45 * dt))
+            motion.advance(seconds: CGFloat(dt))
         }
-        if entrance == 1 && abs(position - target) < 0.001 {
-            position = target
+        let position = Float(motion.position)
+        let show = time >= 1.27
+        let visible = motion.month
+        if lastPreview != visible || show != didReveal {
+            lastPreview = visible
+            didReveal = show
+            preview?(visible, show)
+        }
+        if entrance == 1 && !motion.isDragging && motion.destination == nil {
             isPaused = true
             lastFrame = nil
         }
