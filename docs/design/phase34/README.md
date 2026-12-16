@@ -43,3 +43,31 @@ Use the same wallet-wide reviewed, reconciled, dated records and copy handling a
 The background overview pass produces twelve counts and a distinct merchant count per year. Only these aggregates and the year reach the archive. Each month has a divider and up to eight paper layers using the rounded-up square root of its count. Empty months have a plain divider. The numbers are exact. Changing years replaces the sheet buffer while retaining the Metal pipeline and textures. Scrubbing never queries records.
 
 Check a sparse year, the empty months at both ends and a dense year. Verify that closing returns to the original monthly overview. Use the Debug study for fictional motion captures.
+
+## Phase 34 follow-up plan · Pending
+
+Keep P34-06 for opening the selected month's receipts and returning to the same archive position. The following work comes from device feedback after P34-05. These are planned changes only.
+
+### P34-07 · Annual count typography
+
+The final digit appears clipped on its right curve. Check the text bounds with and without the current negative tracking before changing the layout. Preserve the large leading-aligned headline and leave enough room for the last glyph. Check rounded digits, narrow and grouped totals, larger text, and year changes on compact screens. No clipped ink or horizontal jump.
+
+### P34-08 · Direct manipulation and settling
+
+The stack currently chases the touch target and rounds to a month on release regardless of speed. Compare direct tracking during a drag with velocity-based deceleration on release. Let a slow drag settle locally and a flick coast briefly through months. Catch the moving stack at its displayed position on re-touch. Keep the rail precise for taps and scrubbing. Drive the raised divider, label and rail from the same visible position. Preserve the centered peak, rigid paper dimensions and interruptible D entrance.
+
+Check small reversals, rapid flicks, edge resistance in January and December, and interruption during settling. No delayed catch-up, abrupt snap back or label jumping ahead. Respect Reduce Motion.
+
+### P34-09 · Month selection haptics
+
+Use the existing Haptic feedback preference and native selection feedback. During manual browsing, give one light tick when the newly selected divider aligns with the center guide. A rail tap gets the same single tick on arrival. Suppress repeats around a boundary, coalesce fast crossings and never replay missed ticks. No second pulse on settling, no per-sheet feedback, and no feedback during automatic entrance, year changes or restoration. Check timing and the disabled setting on a physical phone.
+
+### P34-10 · Light and depth
+
+Keep the warm white model and upper-left light. The background and paper already share a direction, but the bright band can wash across layers uniformly. Use one light projection across the wall, raised dividers, paper faces and ground. Make exposure depend on depth, lift and neighboring occlusion. Preserve print contrast in the brightest area. Let distant sheets recede through softer contrast without changing their scale.
+
+### P34-11 · Contact and cast shadows
+
+The current ground shadow uses a single stack footprint. Test short, narrow contact shadows at grounded edges, softer shadows displaced down-right with lift, and subtle occlusion between sheets. As a divider rises its shadow should separate and soften, then rejoin on descent. Avoid a floating gray slab, repeated dark stripes and clipped shadows at either end.
+
+Compare sparse and dense years at rest, mid-drag and during reversal under identical framing. Keep the 108-layer cap and avoid per-frame record work. Compare frame times and missed frames against P34-05 on the same device before accepting extra shader work. Prefer simpler shading if responsiveness regresses.
