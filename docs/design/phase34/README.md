@@ -33,3 +33,13 @@ Direction D is the selected entrance. Launch the Debug study with `--paper-archi
 The 3.1-second sequence includes a 1.3-second glide on the actual month axis. It starts up to two months earlier and lands on the device's current month. In January it moves back from February. The month rail tracks the selection. Dragging takes over the stack and accelerates the remaining reveal. Reduce Motion opens directly on the current month.
 
 Check the opening, strip edges, lower boundary and final selection. Interrupt the glide and confirm the archive stays on the user's choice. The optional sweep starts after the reveal. Simulator video timestamps do not measure device refresh rate or touch latency.
+
+## P34-05 · Live annual archive
+
+Open Purchase overview and tap the books icon at the top left (Year in Receipts). The initial year follows the selected overview month when available, otherwise the newest year with eligible receipts. Tap the year to switch. This year opens on the current month, other years on the last populated month.
+
+Use the same wallet-wide reviewed, reconciled, dated records and copy handling as Purchase overview. Count archived purchases and refunds once each, across currencies, without adding money. Hide the entry when no year qualifies.
+
+The background overview pass produces twelve counts and a distinct merchant count per year. Only these aggregates and the year reach the archive. Each month has a divider and up to eight paper layers using the rounded-up square root of its count. Empty months have a plain divider. The numbers are exact. Changing years replaces the sheet buffer while retaining the Metal pipeline and textures. Scrubbing never queries records.
+
+Check a sparse year, the empty months at both ends and a dense year. Verify that closing returns to the original monthly overview. Use the Debug study for fictional motion captures.

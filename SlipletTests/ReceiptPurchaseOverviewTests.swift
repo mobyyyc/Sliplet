@@ -3,9 +3,9 @@ import XCTest
 
 final class ReceiptPurchaseOverviewTests: XCTestCase {
     private func record(_ value: Int64, image: UInt8, merchant: String = "FICTIONAL MARKET",
-                        month: Int? = 10, currency: ReceiptCurrency = .cad, archived: Bool = false,
+                        month: Int? = 10, year: Int = 2026, currency: ReceiptCurrency = .cad, archived: Bool = false,
                         review: ReceiptRevision.Review = .sourceReviewed, reconciles: Bool = true) -> ReceiptRecord {
-        let original = SearchFixture.extraction(merchant: merchant, date: month.map { try! ReceiptDate(year: 2026, month: $0, day: 8) })
+        let original = SearchFixture.extraction(merchant: merchant, date: month.map { try! ReceiptDate(year: year, month: $0, day: 8) })
         var fields = original.fields
         fields.currency = currency
         fields.items = [fields.items[0]]
@@ -16,6 +16,34 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
                              asset: .init(id: UUID(), mediaType: "image/png", byteCount: 1, sha256: Data(repeating: image, count: 32)),
                              revisions: [.init(id: UUID(), createdAt: time, fields: fields, review: review)],
                              organization: ReceiptOrganization(archived: archived))
+    }
+
+    func testAnnualIndexUsesReviewedPurchasesAcrossCurrenciesAndYears() throws {
+        let usd = try ReceiptCurrency(code: "USD", minorUnitScale: 2)
+        let overview = ReceiptPurchaseOverview(records: [
+            record(50, image: 1), record(50, image: 1), record(-5, image: 2, archived: true),
+            record(100, image: 3, month: 1, currency: usd),
+            record(12, image: 4, merchant: "OTHER", month: 1),
+            record(10, image: 5, month: 2, year: 2024), record(11, image: 6, review: .draft),
+            record(7, image: 7, month: nil), record(8, image: 8, reconciles: false)
+        ])
+        XCTAssertEqual(overview.years.map(\.id), [2026, 2024])
+        let year = try XCTUnwrap(overview.years.first)
+        XCTAssertEqual(year.counts, [2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0])
+        XCTAssertEqual(year.merchantCount, 2)
+        XCTAssertEqual(year.total, 4)
+        let now = try XCTUnwrap(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 6)))
+        XCTAssertEqual(year.landingMonth(today: now), 5)
+        XCTAssertEqual(overview.years.last?.landingMonth(today: now), 1)
+    }
+
+    func testAnnualLayerBudgetIsIndependentOfReceiptVolume() {
+        let year = ReceiptPurchaseOverview.Year(id: 2026, counts: [0, 1, 16] + Array(repeating: 100000, count: 9), merchantCount: 1)
+        XCTAssertEqual(year.layers(0), 1)
+        XCTAssertEqual(year.layers(1), 2)
+        XCTAssertEqual(year.layers(2), 5)
+        XCTAssertLessThanOrEqual((0..<12).map(year.layers).reduce(0, +), 108)
+        XCTAssertEqual(year.total, 900017)
     }
 
     func testReviewedArchiveRefundMerchantTotalsAndSeparateCurrencies() throws {
@@ -77,6 +105,7 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
         let undated = record(700, image: 3, month: nil)
         let overview = ReceiptPurchaseOverview(records: [draft, mismatched, undated])
         let month = try XCTUnwrap(overview.months["2026-10"])
+        XCTAssertTrue(overview.years.isEmpty)
         XCTAssertTrue(month.currencies.isEmpty)
         XCTAssertEqual(Set(month.needsReview.map(\.id)), Set([draft.id, mismatched.id]))
         XCTAssertEqual(overview.undated.map(\.id), [undated.id])
@@ -95,6 +124,7 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
             let overview = ReceiptPurchaseOverview(records: records)
             let summary = try XCTUnwrap(overview.months["2026-10"]?.currencies["CAD"]?.all)
             XCTAssertEqual(summary.net, Decimal(11))
+            XCTAssertEqual(overview.years.first?.total, 2)
             XCTAssertEqual(summary.count, 2)
             XCTAssertEqual(summary.copies.map(\.id), [copy.id])
             XCTAssertTrue(summary.entries.contains { $0.id == refund.id })

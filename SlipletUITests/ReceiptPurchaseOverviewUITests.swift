@@ -3,6 +3,35 @@ import XCTest
 @MainActor final class ReceiptPurchaseOverviewUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testAnnualArchiveSwitchesYearsAndScrubsEmptyMonths() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--annual-years", "--t05-dark"]
+        app.launch()
+        let entry = app.buttons["walletPurchaseOverview"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 60))
+        entry.tap()
+        let archive = app.buttons["openAnnualArchive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 10))
+        archive.tap()
+        let picker = app.buttons["annualYearPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertTrue(picker.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        picker.tap()
+        let earlier = app.buttons["2024"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 5))
+        earlier.tap()
+        XCTAssertTrue(app.staticTexts["1 receipt"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["annualReceiptCount"].label, "1")
+        XCTAssertTrue(app.staticTexts["February"].exists)
+        capture(app, "Annual archive single receipt")
+        let rail = app.descendants(matching: .any)["annualMonth"].firstMatch
+        rail.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6)).tap()
+        XCTAssertTrue(app.staticTexts["No receipts"].waitForExistence(timeout: 5))
+        capture(app, "Annual archive empty month")
+        app.buttons["closeAnnualArchive"].tap()
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+    }
+
     func testWalletOpensMonthlyTotalsAndReceiptReturnsToSameMerchant() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--t05-light", "--today-wallet"]

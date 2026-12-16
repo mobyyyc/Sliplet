@@ -31,6 +31,7 @@ import SwiftUI
 }
 
 struct ReceiptPurchaseOverviewView: View {
+    @State private var showingArchive = false
     @Bindable var navigation: ReceiptOverviewNavigation
     let records: [ReceiptRecord]
     let revision: Int
@@ -50,6 +51,13 @@ struct ReceiptPurchaseOverviewView: View {
             .navigationTitle("Purchase overview")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if navigation.path.isEmpty, navigation.loadedRevision == revision,
+                   navigation.overview?.years.isEmpty == false {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Year in Receipts", systemImage: "books.vertical.fill") { showingArchive = true }
+                            .accessibilityIdentifier("openAnnualArchive")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .accessibilityIdentifier("closePurchaseOverview")
@@ -62,6 +70,16 @@ struct ReceiptPurchaseOverviewView: View {
                     ProgressView("Loading receipts")
                         .navigationTitle(destination.title)
                 }
+            }
+        }
+        .fullScreenCover(isPresented: $showingArchive) {
+            if navigation.loadedRevision == revision, let overview = navigation.overview, !overview.years.isEmpty {
+                ReceiptAnnualArchive(years: overview.years, initialYear: Int(navigation.month.prefix(4))) {
+                    showingArchive = false
+                }
+            } else {
+                ProgressView()
+                    .onAppear { showingArchive = false }
             }
         }
         .task(id: revision) {

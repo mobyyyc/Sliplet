@@ -84,11 +84,49 @@ struct ReceiptPurchaseOverview: Sendable {
         }
     }
 
+    /// An aggregate snapshot. No receipt records, pictures or merchant names reach the renderer.
+    struct Year: Identifiable, Sendable, Equatable {
+        let id: Int
+        let counts: [Int]
+        let merchantCount: Int
+        let total: Int
+        let peak: Int
+
+        init(id: Int, counts: [Int], merchantCount: Int) {
+            precondition(counts.count == 12)
+            self.id = id
+            self.counts = counts
+            self.merchantCount = merchantCount
+            total = counts.reduce(0, +)
+            peak = counts.max() ?? 0
+        }
+
+        // A divider is always present. Bound the cost independently of wallet size.
+        func layers(_ month: Int) -> Int {
+            1 + min(8, Int(Double(counts[month]).squareRoot().rounded(.up)))
+        }
+
+        func landingMonth(today: Date = .now) -> Int {
+            let calendar = Calendar(identifier: .gregorian)
+            if calendar.component(.year, from: today) == id {
+                return calendar.component(.month, from: today) - 1
+            }
+            return counts.lastIndex(where: { $0 > 0 }) ?? 0
+        }
+    }
+
+    private struct AnnualCounts {
+        var counts = Array(repeating: 0, count: 12)
+        var merchants = Set<String>()
+    }
+
+    let years: [Year]
     let months: [String: Month]
     let monthKeys: [String]
     let undated: [Entry]
 
     init(records: [ReceiptRecord]) {
+        var annual: [Int: AnnualCounts] = [:]
         var months: [String: Month] = [:]
         var undated: [Entry] = []
         var seen: Set<CopyKey> = []
@@ -117,12 +155,18 @@ struct ReceiptPurchaseOverview: Sendable {
             let copy = CopyKey(record, merchant: merchant, date: date, printed: printed)
             let supersededByRefund = total.minorUnits > 0 && confirmedRefunds.contains(copy)
             let entry = Entry(record: record, isDuplicate: supersededByRefund || !seen.insert(copy).inserted)
+            if !entry.isDuplicate {
+                annual[date.year, default: AnnualCounts()].counts[date.month - 1] += 1
+                annual[date.year, default: AnnualCounts()].merchants.insert(merchant)
+            }
             let currency = total.currency.code
             months[key, default: Month()].currencies[currency, default: Currency()].all.add(
                 entry, amount: signedAmount, minorUnitScale: total.currency.minorUnitScale)
             months[key, default: Month()].currencies[currency, default: Currency()].merchants[merchant, default: Summary()].add(
                 entry, amount: signedAmount, minorUnitScale: total.currency.minorUnitScale)
         }
+        years = annual.map { Year(id: $0.key, counts: $0.value.counts, merchantCount: $0.value.merchants.count) }
+            .sorted { $0.id > $1.id }
         self.months = months
         self.monthKeys = months.keys.sorted(by: >)
         self.undated = undated

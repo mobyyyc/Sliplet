@@ -78,7 +78,9 @@ import CryptoKit
             merchant = ["SYNTHETIC CORNER", "SYNTHETIC MARKET", "SYNTHETIC STORE"][index % 3]
         }
         let date: String
-        if ProcessInfo.processInfo.arguments.contains("--p1405-undated") {
+        if ProcessInfo.processInfo.arguments.contains("--annual-years"), index == 1 {
+            date = "2024-02-29"
+        } else if ProcessInfo.processInfo.arguments.contains("--p1405-undated") {
             date = ""
         } else if ProcessInfo.processInfo.arguments.contains("--today-wallet"), index < 2 {
             let day = Calendar.current.date(byAdding: .day, value: -index, to: Date())!
