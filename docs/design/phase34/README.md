@@ -74,8 +74,10 @@ One broad window projects down and right. Canvas and Metal share its axis, reach
 
 The scripted simulator sweep recorded 16.7 ms median, 18.3 ms P95 and 20 ms maximum frame intervals before and in both final runs (3.5–8 s window). An intermediate lighting study had one 417 ms gap that did not recur. These are capture intervals, not hardware frame times.
 
-### P34-11 · Contact and cast shadows
+### P34-11 · Contact and cast shadows · Implemented
 
-The current ground shadow uses a single stack footprint. Test short, narrow contact shadows at grounded edges, softer shadows displaced down-right with lift, and subtle occlusion between sheets. As a divider rises its shadow should separate and soften, then rejoin on descent. Avoid a floating gray slab, repeated dark stripes and clipped shadows at either end.
+Each sheet projects its lower edge along the window ray. As lift increases the contact shade disappears, the cast moves away and the penumbra widens. Projected spacing controls opacity to keep dense stacks from turning into a dark block. A subtle overlap shade separates neighboring faces.
+
+The same Metal draw emits one narrow shadow strip per paper, using the existing sheet buffer. Papers write depth first. Strips blend behind them from back to front without a blur pass or extra textures.
 
 Compare sparse and dense years at rest, mid-drag and during reversal under identical framing. Keep the 108-layer cap and avoid per-frame record work. Compare frame times and missed frames against P34-05 on the same device before accepting extra shader work. Prefer simpler shading if responsiveness regresses.

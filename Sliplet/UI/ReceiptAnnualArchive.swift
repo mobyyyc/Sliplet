@@ -462,7 +462,6 @@ private final class ArchiveView: MTKView {
     private var year: ReceiptPurchaseOverview.Year
     private var landing: Int
     private var lead: Int { landing == 0 ? 1 : max(0, landing - 2) }
-    private var lastSheet: Float = 11
     private var count = 0
     var preview: ((Int, Bool) -> Void)?
     private let motion: ArchiveMotion
@@ -535,7 +534,6 @@ private final class ArchiveView: MTKView {
             }
         }
         count = data.count
-        lastSheet = data.last?.y ?? 11
         sheets = device.makeBuffer(bytes: data, length: count * MemoryLayout<SIMD4<Float>>.stride)
         guard sheets != nil else { throw CocoaError(.featureUnsupported) }
     }
@@ -676,7 +674,7 @@ private final class ArchiveView: MTKView {
             isPaused = true
             lastFrame = nil
         }
-        var uniforms = SIMD4<Float>(position, Float(count), Float(ArchiveLayout.monthPitch), lastSheet)
+        var uniforms = SIMD4<Float>(position, Float(count), Float(ArchiveLayout.monthPitch), 0)
         encoder.setDepthStencilState(depth)
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(sheets, offset: 0, index: 0)
@@ -688,7 +686,7 @@ private final class ArchiveView: MTKView {
         encoder.setVertexBytes(&camera, length: MemoryLayout.size(ofValue: camera), index: 2)
         encoder.setFragmentTexture(ink, index: 0)
         encoder.setFragmentTexture(grain, index: 1)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count + 1)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count * 2)
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
@@ -727,26 +725,44 @@ private final class ArchiveView: MTKView {
                              constant float4 *sheets [[buffer(0)]], constant float4 &u [[buffer(1)]],
                              constant float4 &camera [[buffer(2)]]) {
         float2 uv = float2(v & 1, v >> 1);
-        float2 p = uv * float2(393,428);
+        float2 p;
         // Every sheet uses the same translation, including the end months.
         float first = (393.-154.)*.5 - u.x*u.z;
-        float4 info = float4(-2,first,first+u.w*u.z,0);
-        float3 light = 0;
-        if (id < uint(u.y)) {
-            float4 s = sheets[id];
-            float x = first + s.y*u.z;
-            float d = s.y-u.x;
-            float hot = s.z >= 0 ? 1.-smoothstep(.34,.62,abs(d)) : 0;
-            float rise = elevation(s,u.x);
-            p = float2(x, 197-.26*x-rise) + float2(154*uv.x, 49*uv.x+126*uv.y);
-            // Project the previous edge onto this sheet once per vertex, not per pixel.
-            float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x)+.578*u.z*(s.y-sheets[id-1].y);
-            // More air and reflected light behind the focal plane. Keep
-            // the foreground legible and avoid uniform fog at both ends.
-            light = float3(exposed, saturate(rise/89.),
-                           .61*smoothstep(.70,5.3,d) + .16*smoothstep(1.6,5.5,-d));
-            info = float4(s.z,hot,126,s.w == 1. ? -1. : float(id));
+        // Pair each paper with a narrow strip projected from its lower edge.
+        // Draw papers front to back, then blend shadows behind them, far to near.
+        uint count = uint(u.y);
+        bool shadow = id >= count;
+        uint i = shadow ? 2*count-1-id : id;
+        float4 s = sheets[i];
+        float x = first + s.y*u.z;
+        float d = s.y-u.x;
+        float rise = elevation(s,u.x);
+        if (shadow) {
+            float height = max(0.,rise);
+            float softness = 7. + .34*height;
+            float offset = 2. + .21*height;
+            float span = mix(-softness,softness+22.,uv.y);
+            float along = mix(-softness,154.+softness,uv.x);
+            float2 floorPoint = float2(x,323.-.26*x) + float2(along,along*(49./154.));
+            // Advance down the ray, accounting for the projected bottom-edge slope.
+            float travel = span/(1.-windowRay.x*(49./154.));
+            p = floorPoint + windowRay*(offset+travel);
+            float2 clip = p/float2(196.5,214)*float2(1,-1)+float2(-1,1);
+            float spacing = .578*u.z/s.w;
+            float gain = min(.20, .22*spacing/(11.+softness)) * (1.-smoothstep(0.,.19,camera.x));
+            float z = .5+.5*(float(i)+1.)/(u.y+1.);
+            return {float4(clip,z,1),float2(along,span),float4(-2,softness,gain,height),
+                    float3(0),0,float2(p.y,0),float3(0)};
         }
+        float hot = s.z >= 0 ? 1.-smoothstep(.34,.62,abs(d)) : 0;
+        p = float2(x, 197-.26*x-rise) + float2(154*uv.x, 49*uv.x+126*uv.y);
+        // Project the previous edge onto this sheet once per vertex, not per pixel.
+        float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x)+.578*u.z*(s.y-sheets[id-1].y);
+        // More air and reflected light behind the focal plane. Keep
+        // the foreground legible and avoid uniform fog at both ends.
+        float3 light = float3(exposed, saturate(rise/89.),
+                              .61*smoothstep(.70,5.3,d) + .16*smoothstep(1.6,5.5,-d));
+        float4 info = float4(s.z,hot,126,s.w == 1. ? -1. : float(id));
         // Signed distance from the skylight, interpolated across each rigid sheet.
         float beam = (p.x-196.5)-windowRay.x*(p.y-107.);
         // Follow the printed divider from an oblique close-up. Near layers
@@ -754,7 +770,7 @@ private final class ArchiveView: MTKView {
         float close = camera.x;
         float2 pivot = float2(157.,100.);
         float2 vPaper = p-pivot;
-        float depth = id < uint(u.y) ? (sheets[id].y-u.x) : 0.;
+        float depth = d;
         float perspective = 1. + close * clamp(depth*.068,-.35,.45);
         float angle = -.235*close;
         float2 axis = float2(cos(angle),sin(angle));
@@ -765,37 +781,30 @@ private final class ArchiveView: MTKView {
         float strip = (float(id)+uv.x)/u.y;
         float phase = .46*float(id)/u.y;
         float turn = smoothstep(.53+phase,1.37+phase,camera.z);
-        if (turn < 1. && id < uint(u.y)) {
+        if (turn < 1.) {
             float2 page = float2(18.+357.*strip,108.+178.5*uv.y);
             float arc = sin(turn*3.14159265);
             page.y += arc*(sheets[id].x*1.25-40.);
             p = mix(page,p,turn);
         }
         float3 index = float3(strip,turn,camera.w);
-        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)/(u.y+1),1), uv, info, light, beam, float2(p.y,close),index};
-    }
-
-    float footprint(float2 p, float2 ends) {
-        float along = p.y+.26*p.x;
-        float front = p.y-324.-.318*p.x+.578*ends.x;
-        return max(max(along-413.,317.-along),max(front,max(ends.x-p.x,p.x-ends.y-154.)));
+        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)*.5/(u.y+1),1), uv, info, light, beam, float2(p.y,close),index};
     }
 
     fragment float4 paperColor(Paper f [[stage_in]], texture2d<float> ink [[texture(0)]],
                                texture2d<float> grain [[texture(1)]]) {
         float2 q = f.uv;
         if (f.info.x == -2) {
-            float x = q.x*393;
-            float y = q.y*428;
-            // Sample the same footprint at the base and along the direction of light.
-            float contact = smoothstep(15.,95.,abs(x-273.));
-            float offset = mix(26.,15.,contact);
-            float dist = footprint(float2(x,y), f.info.yz);
-            float cast = footprint(float2(x,y)-windowRay*offset, f.info.yz);
-            float shade = .135*(1.-smoothstep(-offset,offset,cast))
-                        + .115*contact*(1.-smoothstep(-10.,10.,dist));
-            shade *= (1.-smoothstep(.0,.19,f.framing.y))*(1.-smoothstep(385.,427.,f.framing.x));
-            return float4(.32,.26,.20,1)*(shade*(1.-smoothstep(381.,428.,y)));
+            float radius = f.info.y;
+            float end = max(-q.x,q.x-154.);
+            float inside = 1.-smoothstep(-radius,radius,end);
+            float cast = smoothstep(-radius,radius*.5,q.y)
+                       * (1.-smoothstep(2.,radius+22.,q.y));
+            float contact = (1.-smoothstep(0.,22.,f.info.w))
+                          * (1.-smoothstep(0.,6.5,abs(q.y+1.5)));
+            float alpha = inside * (cast*f.info.z + contact*.115)
+                        * (1.-smoothstep(391.,427.,f.framing.x));
+            return float4(.32,.25,.17,1)*alpha;
         }
         constexpr sampler samp(coord::normalized, filter::linear, mip_filter::linear, address::clamp_to_edge);
         float turn = f.index.y;
@@ -805,7 +814,8 @@ private final class ArchiveView: MTKView {
         // direct light lower down, leaving diffuse fill and warm floor bounce.
         float opening = 1.-smoothstep(.22,1.,abs(f.beam/windowReach));
         float lip = f.light.x-y;
-        float gap = smoothstep(-19.,14.,lip);
+        // An adjacent sheet shades the face most at the overlap.
+        float gap = smoothstep(-16.,13.,lip);
         float sky = 1.-smoothstep(0.,118.,y);
         float bounce = smoothstep(88.,130.,y);
         float lift = f.light.y;
@@ -815,6 +825,7 @@ private final class ArchiveView: MTKView {
         paper += float3(.060,.052,.037)*lift;
         paper -= float3(.088,.096,.105)*(1.-gap)*(1.-bounce)*smoothstep(0.,12.,edge);
         paper = mix(paper,float3(1.,.986,.947),direct * (.69+.31*lift));
+        paper -= .043*(1.-smoothstep(0.,11.,abs(lip)))*smoothstep(0.,9.,edge);
         paper += .025*(1.-smoothstep(0.,1.6,y)) + .016*(1.-smoothstep(0.,1.3,edge));
         // Keep the tab translucent and the ink independent of the light wash.
         float hot = f.info.y*(1.-smoothstep(14.,39.,y));
