@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Sliplet
 
@@ -16,6 +17,29 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
                              asset: .init(id: UUID(), mediaType: "image/png", byteCount: 1, sha256: Data(repeating: image, count: 32)),
                              revisions: [.init(id: UUID(), createdAt: time, fields: fields, review: review)],
                              organization: ReceiptOrganization(archived: archived))
+    }
+
+    @MainActor
+    func testAnnualCountKeepsTrailingInkInsideItsBounds() throws {
+        for total in [3, 23, 88, 284, 1_023, 123_458] {
+            let count = AnnualReceiptCount(total: total)
+                .dynamicTypeSize(.accessibility5)
+                .frame(maxWidth: 272, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: true)
+            let renderer = ImageRenderer(content: count)
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.cgImage)
+            let width = image.width
+            let height = image.height
+            XCTAssertLessThanOrEqual(width, 272 * 3)
+            let mask = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+            mask.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let pixels = try XCTUnwrap(mask.data).assumingMemoryBound(to: UInt8.self)
+            XCTAssertTrue((0..<width * height).contains { pixels[$0 * 4 + 3] > 128 })
+            XCTAssertFalse((1...height).contains { pixels[$0 * width * 4 - 1] > 128 }, "Clipped total: \(total)")
+        }
     }
 
     func testAnnualIndexUsesReviewedPurchasesAcrossCurrenciesAndYears() throws {

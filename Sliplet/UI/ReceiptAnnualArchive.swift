@@ -10,6 +10,17 @@ private enum ArchiveLayout {
     }()
 }
 
+struct AnnualReceiptCount: View {
+    let total: Int
+
+    var body: some View {
+        Text(total.formatted())
+            .font(.system(size: 100, weight: .bold))
+            .lineLimit(1).minimumScaleFactor(0.45)
+            .accessibilityIdentifier("annualReceiptCount")
+    }
+}
+
 struct ReceiptAnnualArchive: View {
     typealias Year = ReceiptPurchaseOverview.Year
     let years: [Year]
@@ -85,10 +96,7 @@ struct ReceiptAnnualArchive: View {
             }
             .padding(.horizontal, 24)
             VStack(alignment: .leading, spacing: 1) {
-                Text(year.total.formatted())
-                    .font(.system(size: 100, weight: .bold)).tracking(-5)
-                    .lineLimit(1).minimumScaleFactor(0.45)
-                    .accessibilityIdentifier("annualReceiptCount")
+                AnnualReceiptCount(total: year.total)
                 let title = (year.total == 1 ? "Receipt in " : "Receipts in ") + String(year.id)
                 if years.count > 1 {
                     Menu {

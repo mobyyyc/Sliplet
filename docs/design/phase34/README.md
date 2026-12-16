@@ -44,13 +44,13 @@ The background overview pass produces twelve counts and a distinct merchant coun
 
 Check a sparse year, the empty months at both ends and a dense year. Verify that closing returns to the original monthly overview. Use the Debug study for fictional motion captures.
 
-## Phase 34 follow-up plan · Pending
+## Phase 34 follow-up plan
 
-Keep P34-06 for opening the selected month's receipts and returning to the same archive position. The following work comes from device feedback after P34-05. These are planned changes only.
+Keep P34-06 for opening the selected month's receipts and returning to the same archive position. The following work comes from device feedback after P34-05.
 
-### P34-07 · Annual count typography
+### P34-07 · Annual count typography · Implemented
 
-The final digit appears clipped on its right curve. Check the text bounds with and without the current negative tracking before changing the layout. Preserve the large leading-aligned headline and leave enough room for the last glyph. Check rounded digits, narrow and grouped totals, larger text, and year changes on compact screens. No clipped ink or horizontal jump.
+Use the system font's default spacing for the left-aligned annual count. Negative tracking clipped the final glyph. A 3× SwiftUI rendering test checks the right edge of six totals, including rounded digits and grouped counts, at a compact width and the largest accessibility text setting. Keep the same headline size and scale down only to fit.
 
 ### P34-08 · Direct manipulation and settling
 
