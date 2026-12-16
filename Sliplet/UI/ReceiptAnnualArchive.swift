@@ -379,6 +379,7 @@ struct ReceiptAnnualArchive: View {
 // Anchor the window to the raised tab, including when the header changes height.
 private struct ArchiveWindow: View {
     static let slope: CGFloat = 0.82
+    static let reach: CGFloat = 178
     static let plaster = Color(red: 0.959, green: 0.953, blue: 0.94)
 
     var body: some View {
@@ -386,22 +387,18 @@ private struct ArchiveWindow: View {
             let plane = Path(CGRect(origin: .zero, size: size))
             let unit = size.width / 393
             let tab = CGPoint(x: size.width / 2, y: size.height / 2 - 107 * unit)
-            let shade = Color(red: 0.837, green: 0.835, blue: 0.829)
-            let sun = Color(red: 1, green: 0.993, blue: 0.965)
-            // The gradient crosses the light path at right angles. The window
-            // projects down and right, matching the Metal surface and cast shadow.
-            let dx = 125 * unit
+            // A single large opening. Use the same signed distance as Metal:
+            // dot(point - tab, (1, -slope)) ranges from -reach to +reach.
+            let shade = Color(red: 0.82, green: 0.81, blue: 0.795)
+            let sun = Color(red: 1, green: 0.985, blue: 0.95)
+            let dx = Self.reach * unit / (1 + Self.slope * Self.slope)
             let dy = dx * Self.slope
             context.fill(plane, with: .linearGradient(
                 Gradient(stops: [
                     .init(color: shade, location: 0),
-                    .init(color: shade, location: 0.15),
-                    .init(color: sun, location: 0.36),
-                    .init(color: sun, location: 0.64),
-                    .init(color: shade, location: 0.76),
-                    .init(color: shade, location: 0.81),
-                    .init(color: Color(white: 0.889), location: 0.86),
-                    .init(color: shade, location: 0.94)
+                    .init(color: sun, location: 0.38),
+                    .init(color: sun, location: 0.60),
+                    .init(color: Color(red: 0.88, green: 0.872, blue: 0.862), location: 1)
                 ]),
                 startPoint: CGPoint(x: tab.x - dx, y: tab.y + dy),
                 endPoint: CGPoint(x: tab.x + dx, y: tab.y - dy)
@@ -707,6 +704,7 @@ private final class ArchiveView: MTKView {
     private static let source = """
     #include <metal_stdlib>
     using namespace metal;
+    constant float windowReach = \(ArchiveWindow.reach);
     constant float2 windowRay = float2(\(ArchiveWindow.slope), 1.);
 
     struct Paper {
@@ -743,7 +741,10 @@ private final class ArchiveView: MTKView {
             p = float2(x, 197-.26*x-rise) + float2(154*uv.x, 49*uv.x+126*uv.y);
             // Project the previous edge onto this sheet once per vertex, not per pixel.
             float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x)+.578*u.z*(s.y-sheets[id-1].y);
-            light = float3(exposed, rise/89., smoothstep(1.2,5.,abs(d)));
+            // More air and reflected light behind the focal plane. Keep
+            // the foreground legible and avoid uniform fog at both ends.
+            light = float3(exposed, saturate(rise/89.),
+                           .61*smoothstep(.70,5.3,d) + .16*smoothstep(1.6,5.5,-d));
             info = float4(s.z,hot,126,s.w == 1. ? -1. : float(id));
         }
         // Signed distance from the skylight, interpolated across each rigid sheet.
@@ -791,8 +792,8 @@ private final class ArchiveView: MTKView {
             float offset = mix(26.,15.,contact);
             float dist = footprint(float2(x,y), f.info.yz);
             float cast = footprint(float2(x,y)-windowRay*offset, f.info.yz);
-            float shade = .17*(1.-smoothstep(-offset,offset,cast))
-                        + .16*contact*(1.-smoothstep(-10.,10.,dist));
+            float shade = .135*(1.-smoothstep(-offset,offset,cast))
+                        + .115*contact*(1.-smoothstep(-10.,10.,dist));
             shade *= (1.-smoothstep(.0,.19,f.framing.y))*(1.-smoothstep(385.,427.,f.framing.x));
             return float4(.32,.26,.20,1)*(shade*(1.-smoothstep(381.,428.,y)));
         }
@@ -800,22 +801,25 @@ private final class ArchiveView: MTKView {
         float turn = f.index.y;
         float y = q.y*f.info.z;
         float edge = (1.-q.x)*154.;
-        float seam = smoothstep(f.light.x-6.,f.light.x+11.,y)*smoothstep(3.,13.,edge);
-        // Paper visible below the preceding sheet receives warm reflected floor light.
-        float bounce = smoothstep(f.light.x+114.,f.light.x+135.,y);
-        seam *= 1.-bounce;
-        float depth = smoothstep(0.,110.,y);
-        float3 paper = mix(float3(1.,.989,.959), float3(.784,.708,.622),depth);
-        paper -= float3(.135,.144,.143)*seam;
-        paper += float3(.038,.032,.025)*f.light.y;
-        paper += (.054+.079*bounce)*smoothstep(86.,126.,y);
-        paper += .032*(1.-smoothstep(0.,1.7,y));
-        paper -= .019*smoothstep(0.,7.,edge);
-        paper -= .040*smoothstep(8.,38.,y)*(1.-smoothstep(0.,7.,edge));
-        paper += .024*(1.-smoothstep(0.,.95,edge));
-        // Light passes through the raised divider and warms the surrounding paper.
-        float hot = f.info.y*(1.-smoothstep(18.,39.,y));
-        paper = mix(paper,float3(1.,.791,.488)+float3(0.,.10,.20)*q.x,hot);
+        // The exposed lip sees the window. The preceding sheet screens
+        // direct light lower down, leaving diffuse fill and warm floor bounce.
+        float opening = 1.-smoothstep(.22,1.,abs(f.beam/windowReach));
+        float lip = f.light.x-y;
+        float gap = smoothstep(-19.,14.,lip);
+        float sky = 1.-smoothstep(0.,118.,y);
+        float bounce = smoothstep(88.,130.,y);
+        float lift = f.light.y;
+        float direct = opening * (.17+.83*gap) * (.42+.58*sky);
+        float3 paper = mix(float3(.715,.657,.587),float3(.88,.857,.819),sky);
+        paper += float3(.064,.055,.043)*bounce;
+        paper += float3(.060,.052,.037)*lift;
+        paper -= float3(.088,.096,.105)*(1.-gap)*(1.-bounce)*smoothstep(0.,12.,edge);
+        paper = mix(paper,float3(1.,.986,.947),direct * (.69+.31*lift));
+        paper += .025*(1.-smoothstep(0.,1.6,y)) + .016*(1.-smoothstep(0.,1.3,edge));
+        // Keep the tab translucent and the ink independent of the light wash.
+        float hot = f.info.y*(1.-smoothstep(14.,39.,y));
+        float3 amber = mix(float3(.94,.748,.50),float3(1.,.90,.72),opening);
+        paper = mix(paper,amber,hot);
         paper = mix(paper,float3(.935,.392,.105),hot*(1.-smoothstep(2.,3.,y)));
         constexpr sampler fiberSampler(coord::normalized, filter::linear, address::repeat);
         float fiber = grain.sample(fiberSampler,q*float2(2.1,2.6)+f.info.w*.13).r;
@@ -832,10 +836,7 @@ private final class ArchiveView: MTKView {
             if (q.x>.07 && (q.x<width || (q.x>.79 && q.x<.94)))
                 paper *= .72+.28*smoothstep(.11,.21,stripe);
         }
-        // A light veil at the limits of the stack keeps distant cut edges quiet.
-        float pool = smoothstep(-146.,-59.,f.beam)*(1.-smoothstep(59.,109.,f.beam));
-        paper *= mix(float3(.842,.853,.878),float3(1.03,1.023,1.005),pool);
-        paper = mix(paper,float3(.935,.925,.903),.42*f.light.z);
+        paper = mix(paper,float3(.965,.946,.907),f.light.z);
         // Share edge coverage through the handoff so the bottom never pops.
         float fadeStart = mix(406.,304.,smoothstep(0.,.08,f.framing.y));
         float coverage = 1.-smoothstep(fadeStart,427.,f.framing.x);

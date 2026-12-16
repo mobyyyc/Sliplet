@@ -68,9 +68,11 @@ Use the fractional position submitted to Metal. Trigger native selection feedbac
 
 Honor Settings → Haptic feedback and active scene state. Automatic entrance, year switching and restoration remain silent. Unit tests exercise the trigger at 60 and 120 Hz. On a physical device, compare slow center crossings in both directions, a fast flick, a distant rail tap and the disabled setting. Simulator tests do not measure actuator latency.
 
-### P34-10 · Light and depth
+### P34-10 · Light and depth · Implemented
 
-Keep the warm white model and upper-left light. The background and paper already share a direction, but the bright band can wash across layers uniformly. Use one light projection across the wall, raised dividers, paper faces and ground. Make exposure depend on depth, lift and neighboring occlusion. Preserve print contrast in the brightest area. Let distant sheets recede through softer contrast without changing their scale.
+One broad window projects down and right. Canvas and Metal share its axis, reach and origin. The exposed lip, lift and preceding sheet control direct light. Warm fill returns near the floor. Contrast falls more quickly behind the selected divider than in front. Paper dimensions, motion, layer budget and texture reads are unchanged.
+
+The scripted simulator sweep recorded 16.7 ms median, 18.3 ms P95 and 20 ms maximum frame intervals before and in both final runs (3.5–8 s window). An intermediate lighting study had one 417 ms gap that did not recur. These are capture intervals, not hardware frame times.
 
 ### P34-11 · Contact and cast shadows
 
