@@ -20,6 +20,57 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
     }
 
     @MainActor
+    func testCenterFeedbackWaitsForThePaperAndIgnoresJitter() {
+        var feedback = ArchiveCenterFeedback()
+        XCTAssertFalse(feedback.sample(position: 2, manual: false, time: 0))
+        XCTAssertFalse(feedback.sample(position: 2.55, manual: true, time: 0.1))
+        XCTAssertFalse(feedback.sample(position: 2.96, manual: true, time: 0.2))
+        XCTAssertTrue(feedback.sample(position: 3.04, manual: true, time: 0.22))
+        XCTAssertFalse(feedback.sample(position: 2.99, manual: true, time: 0.5))
+        XCTAssertFalse(feedback.sample(position: 2.1, manual: true, time: 0.6))
+        XCTAssertTrue(feedback.sample(position: 1.95, manual: true, time: 0.61))
+    }
+
+    @MainActor
+    func testRailAndFastCrossingsDoNotReplayOrPulseOnRestoration() {
+        var feedback = ArchiveCenterFeedback()
+        XCTAssertFalse(feedback.sample(position: 2, manual: false, time: 0))
+        XCTAssertFalse(feedback.sample(position: 8.25, manual: true, time: 0.1))
+        XCTAssertTrue(feedback.sample(position: 8, manual: true, time: 0.12))
+        XCTAssertFalse(feedback.sample(position: 9, manual: true, time: 0.16))
+        XCTAssertFalse(feedback.sample(position: 9, manual: true, time: 0.5))
+        XCTAssertFalse(feedback.sample(position: 11, manual: false, time: 1))
+        XCTAssertFalse(feedback.sample(position: 11, manual: true, time: 2))
+        XCTAssertFalse(feedback.sample(position: 11.25, manual: true, time: 3))
+    }
+
+    @MainActor
+    func testCenterFeedbackDuringSpringAndReducedMotion() {
+        for fps in [60, 120] {
+            let motion = ArchiveMotion(4)
+            var feedback = ArchiveCenterFeedback()
+            XCTAssertFalse(feedback.sample(position: motion.position, manual: motion.userDriven, time: 0))
+            motion.drag(translation: 0.65, reduced: false)
+            motion.release(speed: 0, reduced: false)
+            var pulses = 0
+            for frame in 1...fps {
+                motion.advance(seconds: 1 / CGFloat(fps))
+                if feedback.sample(position: motion.position, manual: motion.userDriven,
+                                   time: Double(frame) / Double(fps)) {
+                    XCTAssertEqual(motion.position, 5, accuracy: 0.02)
+                    pulses += 1
+                }
+            }
+            XCTAssertEqual(pulses, 1)
+            motion.drag(translation: 0.7, reduced: true)
+            motion.release(speed: 20, reduced: true)
+            XCTAssertTrue(feedback.sample(position: motion.position, manual: motion.userDriven, time: 2))
+            motion.place(1)
+            XCTAssertFalse(feedback.sample(position: motion.position, manual: motion.userDriven, time: 3))
+        }
+    }
+
+    @MainActor
     func testArchiveTouchTakesOverVisiblePositionAndReversesImmediately() {
         let motion = ArchiveMotion(4)
         motion.drag(translation: 0.28, reduced: false)

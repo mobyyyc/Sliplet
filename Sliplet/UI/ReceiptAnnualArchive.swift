@@ -21,6 +21,37 @@ struct AnnualReceiptCount: View {
     }
 }
 
+/// Sample the same fractional month used by the paper shader, not the rounded label.
+struct ArchiveCenterFeedback {
+    private var previous: CGFloat?
+    private var aligned: Int?
+    private var lastPulse: TimeInterval?
+
+    mutating func sample(position: CGFloat, manual: Bool, time: TimeInterval) -> Bool {
+        defer { previous = position }
+        let month = Int(position.rounded())
+        guard manual, let previous else {
+            aligned = month
+            lastPulse = nil
+            return false
+        }
+
+        // A spring approaches its stop asymptotically. Allow less than one
+        // point at the reference pitch, or a center crossed between frames.
+        let distance = position - CGFloat(month)
+        let before = previous - CGFloat(month)
+        let crossed = before * distance < 0 && abs(position - previous) < 1
+        guard (0...11).contains(month), aligned != month,
+              abs(distance) <= 0.02 || crossed else { return false }
+
+        // Consume even a suppressed crossing so settling cannot replay it.
+        aligned = month
+        if let lastPulse, time - lastPulse < 0.09 { return false }
+        lastPulse = time
+        return true
+    }
+}
+
 // One display clock for the entrance, direct manipulation and free motion.
 // Distances are months and velocities are months per second.
 @MainActor final class ArchiveMotion {
@@ -29,6 +60,7 @@ struct AnnualReceiptCount: View {
     private var velocity: CGFloat = 0
     private var previousTranslation: CGFloat?
     private(set) var canTapPaper = false
+    private(set) var userDriven = false
     var requestFrame: (() -> Void)?
 
     init(_ position: CGFloat) { self.position = position }
@@ -36,16 +68,21 @@ struct AnnualReceiptCount: View {
     var isDragging: Bool { previousTranslation != nil }
     var month: Int { Int(min(11, max(0, position)).rounded()) }
 
-    func place(_ value: CGFloat) {
+    func place(_ value: CGFloat, manual: Bool = false) {
+        userDriven = manual
         previousTranslation = nil
         destination = nil
         position = min(11, max(0, value))
         requestFrame?()
     }
 
-    func preview(_ value: CGFloat) { position = value }
+    func preview(_ value: CGFloat) {
+        userDriven = false
+        position = value
+    }
 
     func drag(translation: CGFloat, reduced: Bool) {
+        userDriven = true
         // A touch during coasting catches the stack without opening a receipt list.
         if previousTranslation == nil { canTapPaper = destination == nil }
         if abs(translation) > 0.12 { canTapPaper = false }
@@ -71,7 +108,7 @@ struct AnnualReceiptCount: View {
 
     func release(speed: CGFloat, reduced: Bool) {
         previousTranslation = nil
-        guard !reduced else { return place(CGFloat(month)) }
+        guard !reduced else { return place(CGFloat(month), manual: true) }
         let v = min(32, max(-32, speed))
         let travel = abs(v) < 1.5 ? 0 : v * 0.125
         let end = min(11, max(0, (position + travel).rounded()))
@@ -106,6 +143,8 @@ struct ArchiveMonth: Hashable {
 struct ReceiptAnnualArchive: View {
     typealias Year = ReceiptPurchaseOverview.Year
     let years: [Year]
+    @AppStorage("sliplet.hapticFeedbackEnabled") private var haptics = true
+    @Environment(\.scenePhase) private var scenePhase
     @State private var year: Year
     @State private var landing: Int
     @State private var motion: ArchiveMotion
@@ -222,7 +261,8 @@ struct ReceiptAnnualArchive: View {
             Spacer(minLength: 0)
             GeometryReader { geo in
                 let pitch = max(1, geo.size.width / 393 * ArchiveLayout.monthPitch)
-                PaperSurface(year: year, landing: landing, motion: motion, reduced: reduceMotion, interacted: interacted) { next, show in
+                PaperSurface(year: year, landing: landing, motion: motion, reduced: reduceMotion,
+                             interacted: interacted, feedbackEnabled: haptics && scenePhase == .active) { next, show in
                     if month != next { month = next }
                     if show { reveal() }
                 }
@@ -287,8 +327,8 @@ struct ReceiptAnnualArchive: View {
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                         interacted = true
-                        scrub(value.location.x / geo.size.width * 12 - 0.5)
-                    }.onEnded { _ in scrub(CGFloat(motion.month)) })
+                        scrub(value.location.x / geo.size.width * 12 - 0.5, manual: true)
+                    }.onEnded { _ in scrub(CGFloat(motion.month), manual: true) })
                 }
                 .frame(height: 72)
                 .padding(.horizontal, 14)
@@ -299,7 +339,7 @@ struct ReceiptAnnualArchive: View {
                 .accessibilityAdjustableAction { direction in
                     interacted = true
                     month = min(11, max(0, month + (direction == .increment ? 1 : -1)))
-                    scrub(CGFloat(month))
+                    scrub(CGFloat(month), manual: true)
                 }
             }
             .opacity(revealed || reduceMotion ? 1 : 0)
@@ -330,8 +370,8 @@ struct ReceiptAnnualArchive: View {
         #endif
     }
 
-    private func scrub(_ value: CGFloat) {
-        motion.place(value)
+    private func scrub(_ value: CGFloat, manual: Bool = false) {
+        motion.place(value, manual: manual)
         month = motion.month
     }
 }
@@ -399,6 +439,7 @@ private struct PaperSurface: UIViewRepresentable {
     let motion: ArchiveMotion
     let reduced: Bool
     let interacted: Bool
+    let feedbackEnabled: Bool
 
     let preview: (Int, Bool) -> Void
 
@@ -407,6 +448,7 @@ private struct PaperSurface: UIViewRepresentable {
         if view.preview == nil && view.unavailable {
             DispatchQueue.main.async { preview(landing, true) }
         }
+        view.feedbackEnabled = feedbackEnabled
         view.preview = preview
         view.updateYear(year, landing: landing)
         view.configure(reduced: reduced, interacted: interacted)
@@ -427,6 +469,9 @@ private final class ArchiveView: MTKView {
     private var count = 0
     var preview: ((Int, Bool) -> Void)?
     private let motion: ArchiveMotion
+    var feedbackEnabled = false
+    private var centerFeedback = ArchiveCenterFeedback()
+    private lazy var selectionFeedback = UISelectionFeedbackGenerator(view: self)
     private var lastPreview: Int?
     private var didReveal = false
     private var entrance: Float = 0
@@ -444,7 +489,10 @@ private final class ArchiveView: MTKView {
         motion.requestFrame = { [weak self] in
             guard let self, !self.unavailable else { return }
             self.fastFinish = true
-            if self.isPaused { self.isPaused = false }
+            if self.isPaused {
+                if self.feedbackEnabled && self.motion.isDragging { self.selectionFeedback.prepare() }
+                self.isPaused = false
+            }
         }
         isOpaque = false
         clearColor = MTLClearColorMake(0, 0, 0, 0)
@@ -647,6 +695,14 @@ private final class ArchiveView: MTKView {
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
+
+        // Submit feedback with this frame, without a second SwiftUI update or a timer.
+        if centerFeedback.sample(position: CGFloat(position),
+                                 manual: feedbackEnabled && motion.userDriven && time >= 2.05 && window != nil,
+                                 time: now) {
+            selectionFeedback.selectionChanged()
+            selectionFeedback.prepare()
+        }
     }
     private static let source = """
     #include <metal_stdlib>

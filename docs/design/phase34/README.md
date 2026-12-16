@@ -62,9 +62,11 @@ Drag the paper stack to move it directly. A touch takes over the current positio
 
 Synthetic checks cover reversals, both ends, rail takeover, matching trajectories at 60 and 120 Hz and a simulated drag after a year change. On the iPhone 15 Pro simulator, the scripted sweep recording had a median frame interval of 16.7 ms and a 95th percentile of 18.3 ms. These measure capture cadence only. Check finger tracking, fast reversals and interruption on hardware separately.
 
-### P34-09 · Month selection haptics
+### P34-09 · Month selection haptics · Implemented
 
-Use the existing Haptic feedback preference and native selection feedback. During manual browsing, give one light tick when the newly selected divider aligns with the center guide. A rail tap gets the same single tick on arrival. Suppress repeats around a boundary, coalesce fast crossings and never replay missed ticks. No second pulse on settling, no per-sheet feedback, and no feedback during automatic entrance, year changes or restoration. Check timing and the disabled setting on a physical phone.
+Use the fractional position submitted to Metal. Trigger native selection feedback when the divider crosses center between frames or settles within 0.02 months of center (about one point). The rounded label changes earlier and does not drive feedback. The same rule covers dragging, coasting, rail selection and accessibility adjustments. Consume crossings less than 90 ms apart without queuing them. Repeated alignment of the same divider stays silent.
+
+Honor Settings → Haptic feedback and active scene state. Automatic entrance, year switching and restoration remain silent. Unit tests exercise the trigger at 60 and 120 Hz. On a physical device, compare slow center crossings in both directions, a fast flick, a distant rail tap and the disabled setting. Simulator tests do not measure actuator latency.
 
 ### P34-10 · Light and depth
 
