@@ -31,6 +31,7 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
         XCTAssertGreaterThan(visible, 4.28)
         XCTAssertLessThan(visible, 7)
         motion.drag(translation: 0, reduced: false)
+        XCTAssertFalse(motion.canTapPaper)
         motion.advance(seconds: 0.1)
         XCTAssertEqual(motion.position, visible)
         motion.drag(translation: -0.4, reduced: false)

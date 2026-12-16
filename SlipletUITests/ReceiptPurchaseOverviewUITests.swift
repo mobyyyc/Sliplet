@@ -13,6 +13,7 @@ import XCTest
         let archive = app.buttons["openAnnualArchive"]
         XCTAssertTrue(archive.waitForExistence(timeout: 10))
         archive.tap()
+        let month = app.buttons["openAnnualMonth"]
         let picker = app.buttons["annualYearPicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         XCTAssertTrue(picker.wait(for: \.isEnabled, toEqual: true, timeout: 5))
@@ -20,21 +21,38 @@ import XCTest
         let earlier = app.buttons["2024"]
         XCTAssertTrue(earlier.waitForExistence(timeout: 5))
         earlier.tap()
-        XCTAssertTrue(app.staticTexts["1 receipt"].waitForExistence(timeout: 5))
+        XCTAssertTrue(month.wait(for: \.label, toEqual: "February, 1 receipt", timeout: 5))
         XCTAssertEqual(app.staticTexts["annualReceiptCount"].label, "1")
-        XCTAssertTrue(app.staticTexts["February"].exists)
+        XCTAssertTrue(month.label.contains("February"))
         capture(app, "Annual archive single receipt")
         let rail = app.descendants(matching: .any)["annualMonth"].firstMatch
         rail.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6)).tap()
-        XCTAssertTrue(app.staticTexts["No receipts"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["December"].waitForExistence(timeout: 3))
+        XCTAssertTrue(month.wait(for: \.isEnabled, toEqual: false, timeout: 3))
+        XCTAssertTrue(month.label.contains("December"))
         capture(app, "Annual archive empty month")
         let stack = app.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.59))
         stack.press(forDuration: 0.08, thenDragTo: stack.withOffset(CGVector(dx: 142, dy: 0)))
-        XCTAssertTrue(app.staticTexts["December"].waitForNonExistence(timeout: 3))
+        XCTAssertFalse(month.label.contains("December"))
         rail.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.6)).tap()
-        XCTAssertTrue(app.staticTexts["February"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["1 receipt"].exists)
+        XCTAssertTrue(month.wait(for: \.isEnabled, toEqual: true, timeout: 3))
+        month.tap()
+        let detail = app.navigationBars["February 2024"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        capture(app, "Annual month detail")
+        let row = receiptRows(app).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
+        app.buttons["back"].tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 10))
+        detail.buttons.firstMatch.tap()
+        XCTAssertTrue(month.waitForExistence(timeout: 5))
+        XCTAssertTrue(month.label.contains("February"))
+        XCTAssertEqual(app.staticTexts["annualReceiptCount"].label, "1")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.51)).tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        detail.buttons.firstMatch.tap()
+        XCTAssertTrue(month.waitForExistence(timeout: 5))
         app.buttons["closeAnnualArchive"].tap()
         XCTAssertTrue(archive.waitForExistence(timeout: 5))
     }

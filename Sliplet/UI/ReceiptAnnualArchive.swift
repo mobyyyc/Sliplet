@@ -28,6 +28,7 @@ struct AnnualReceiptCount: View {
     private(set) var destination: CGFloat?
     private var velocity: CGFloat = 0
     private var previousTranslation: CGFloat?
+    private(set) var canTapPaper = false
     var requestFrame: (() -> Void)?
 
     init(_ position: CGFloat) { self.position = position }
@@ -45,6 +46,9 @@ struct AnnualReceiptCount: View {
     func preview(_ value: CGFloat) { position = value }
 
     func drag(translation: CGFloat, reduced: Bool) {
+        // A touch during coasting catches the stack without opening a receipt list.
+        if previousTranslation == nil { canTapPaper = destination == nil }
+        if abs(translation) > 0.12 { canTapPaper = false }
         destination = nil
         let delta = translation - (previousTranslation ?? 0)
         previousTranslation = translation
@@ -93,6 +97,12 @@ struct AnnualReceiptCount: View {
     }
 }
 
+struct ArchiveMonth: Hashable {
+    let year: Int
+    let index: Int
+    var key: String { String(format: "%04d-%02d", year, index + 1) }
+}
+
 struct ReceiptAnnualArchive: View {
     typealias Year = ReceiptPurchaseOverview.Year
     let years: [Year]
@@ -100,10 +110,19 @@ struct ReceiptAnnualArchive: View {
     @State private var landing: Int
     @State private var motion: ArchiveMotion
 
-    init(years: [Year], initialYear: Int?, close: @escaping () -> Void) {
+    private let transition: Namespace.ID?
+    private let openMonth: ((ArchiveMonth) -> Void)?
+
+    init(years: [Year], initialYear: Int?, restoring: ArchiveMonth? = nil,
+         transition: Namespace.ID? = nil, openMonth: ((ArchiveMonth) -> Void)? = nil, close: @escaping () -> Void) {
         self.years = years
-        let selected = years.first { $0.id == initialYear } ?? years[0]
-        let index = selected.landingMonth()
+        self.transition = transition
+        self.openMonth = openMonth
+        let selected = years.first { $0.id == (restoring?.year ?? initialYear) } ?? years[0]
+        let index = restoring?.index ?? selected.landingMonth()
+        _interacted = State(initialValue: restoring != nil)
+        _headerReady = State(initialValue: restoring != nil)
+        _revealed = State(initialValue: restoring != nil)
         _year = State(initialValue: selected)
         _landing = State(initialValue: index)
         _month = State(initialValue: index)
@@ -127,6 +146,15 @@ struct ReceiptAnnualArchive: View {
         year = selected
         landing = selected.landingMonth()
         scrub(CGFloat(landing))
+    }
+
+    private var canOpen: Bool { openMonth != nil && year.counts[month] > 0 }
+
+    private func showMonth() {
+        guard canOpen else { return }
+        interacted = true
+        scrub(CGFloat(month))
+        openMonth?(ArchiveMonth(year: year.id, index: month))
     }
 
     private var monthCount: String {
@@ -206,7 +234,15 @@ struct ReceiptAnnualArchive: View {
                         if !interacted { interacted = true }
                         motion.drag(translation: -value.translation.width / pitch, reduced: reduceMotion)
                     }.onEnded { value in
-                        motion.release(speed: -value.velocity.width / pitch, reduced: reduceMotion)
+                        let x = value.startLocation.x / geo.size.width
+                        let y = value.startLocation.y / geo.size.height
+                        if canOpen, headerReady || reduceMotion, motion.canTapPaper,
+                           abs(value.translation.height) < 8, abs(value.translation.width) < 6,
+                           (0.30...0.70).contains(x), (0.18...0.51).contains(y) {
+                            showMonth()
+                        } else {
+                            motion.release(speed: -value.velocity.width / pitch, reduced: reduceMotion)
+                        }
                     })
                 .onChange(of: dragging) { _, active in
                     if !active && motion.isDragging {
@@ -215,15 +251,26 @@ struct ReceiptAnnualArchive: View {
                 }
             }
                 .aspectRatio(393 / 428, contentMode: .fit)
+                .modifier(ArchiveSource(transition: transition))
                 .zIndex(-1)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
             Group {
-                HStack {
-                    Text(ArchiveLayout.months[month]).font(.title3.bold())
-                    Spacer()
-                    Text(monthCount).font(.system(.subheadline, design: .monospaced))
+                Button(action: showMonth) {
+                    HStack(spacing: 8) {
+                        Text(ArchiveLayout.months[month]).font(.title3.bold())
+                        Spacer(minLength: 0)
+                        Text(monthCount).font(.system(.subheadline, design: .monospaced))
+                        if canOpen {
+                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(!canOpen)
+                .accessibilityIdentifier("openAnnualMonth")
                 .padding(.horizontal, 24)
                 GeometryReader { geo in
                     HStack(alignment: .bottom, spacing: 0) {
@@ -335,6 +382,17 @@ private struct ArchiveWindow: View {
     }
 }
 
+private struct ArchiveSource: ViewModifier {
+    let transition: Namespace.ID?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let transition {
+            content.matchedTransitionSource(id: "papers", in: transition)
+        } else {
+            content
+        }
+    }
+}
+
 private struct PaperSurface: UIViewRepresentable {
     let year: ReceiptPurchaseOverview.Year
     let landing: Int
@@ -344,7 +402,7 @@ private struct PaperSurface: UIViewRepresentable {
 
     let preview: (Int, Bool) -> Void
 
-    func makeUIView(context: Context) -> ArchiveView { ArchiveView(year: year, landing: landing, motion: motion) }
+    func makeUIView(context: Context) -> ArchiveView { ArchiveView(year: year, landing: landing, motion: motion, resume: interacted) }
     func updateUIView(_ view: ArchiveView, context: Context) {
         if view.preview == nil && view.unavailable {
             DispatchQueue.main.async { preview(landing, true) }
@@ -377,12 +435,12 @@ private final class ArchiveView: MTKView {
     private var lastFrame: CFTimeInterval?
     private var depth: MTLDepthStencilState?
 
-    init(year: ReceiptPurchaseOverview.Year, landing: Int, motion: ArchiveMotion) {
+    init(year: ReceiptPurchaseOverview.Year, landing: Int, motion: ArchiveMotion, resume: Bool) {
         self.year = year
         self.landing = landing
         self.motion = motion
         super.init(frame: .zero, device: MTLCreateSystemDefaultDevice())
-        motion.preview(CGFloat(lead))
+        if resume { entrance = 1 } else { motion.preview(CGFloat(lead)) }
         motion.requestFrame = { [weak self] in
             guard let self, !self.unavailable else { return }
             self.fastFinish = true

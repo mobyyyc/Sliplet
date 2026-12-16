@@ -46,7 +46,11 @@ Check a sparse year, the empty months at both ends and a dense year. Verify that
 
 ## Phase 34 follow-up plan
 
-Keep P34-06 for opening the selected month's receipts and returning to the same archive position. The following work comes from device feedback after P34-05.
+### P34-06 · Open a month · Implemented
+
+Tap the raised divider or the month row with a chevron. Empty months stay on the rail without a drill-down. A touch that stops momentum should only catch the stack. Use the native zoom transition from the paper surface, or standard navigation with Reduce Motion.
+
+Reuse the reviewed monthly index, showing net spending and receipts separately per currency. Exclude copies from this list just as the annual count does. Opening a receipt and going back restores the month list. Return again to the same year and month without replaying the entrance. Closing the archive leaves the original Purchase overview month unchanged.
 
 ### P34-07 · Annual count typography · Implemented
 
