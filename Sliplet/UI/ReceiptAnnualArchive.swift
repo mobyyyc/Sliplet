@@ -381,27 +381,35 @@ struct ReceiptAnnualArchive: View {
 // Anchor the window to the raised tab, including when the header changes height.
 private struct ArchiveWindow: View {
     static let slope: CGFloat = 0.82
-    static let reach: CGFloat = 178
+    static let reach: CGFloat = 134
+    static let core: CGFloat = 0.18
     static let plaster = Color(red: 0.959, green: 0.953, blue: 0.94)
+
+    private static let lightGradient: Gradient = {
+        let shade = Color(red: 0.762, green: 0.764, blue: 0.769)
+        let sun = Color(red: 1, green: 0.978, blue: 0.924)
+        // Sample the shader's smoothstep once for the static backdrop.
+        let farShade = Color(red: 0.807, green: 0.809, blue: 0.817)
+        let stops = (0...24).map { i -> Gradient.Stop in
+            let t = CGFloat(i) / 24
+            let x = max(0, (abs(2 * t - 1) - Self.core) / (1 - Self.core))
+            let falloff = x * x * (3 - 2 * x)
+            return .init(color: sun.mix(with: t < 0.5 ? shade : farShade, by: falloff), location: t)
+        }
+        return Gradient(stops: stops)
+    }()
 
     var body: some View {
         Canvas(opaque: true) { context, size in
             let plane = Path(CGRect(origin: .zero, size: size))
             let unit = size.width / 393
             let tab = CGPoint(x: size.width / 2, y: size.height / 2 - 107 * unit)
-            // A single large opening. Use the same signed distance as Metal:
+            // A single soft-edged opening. Use the same signed distance as Metal:
             // dot(point - tab, (1, -slope)) ranges from -reach to +reach.
-            let shade = Color(red: 0.82, green: 0.81, blue: 0.795)
-            let sun = Color(red: 1, green: 0.985, blue: 0.95)
             let dx = Self.reach * unit / (1 + Self.slope * Self.slope)
             let dy = dx * Self.slope
             context.fill(plane, with: .linearGradient(
-                Gradient(stops: [
-                    .init(color: shade, location: 0),
-                    .init(color: sun, location: 0.38),
-                    .init(color: sun, location: 0.60),
-                    .init(color: Color(red: 0.88, green: 0.872, blue: 0.862), location: 1)
-                ]),
+                Self.lightGradient,
                 startPoint: CGPoint(x: tab.x - dx, y: tab.y + dy),
                 endPoint: CGPoint(x: tab.x + dx, y: tab.y - dy)
             ))
@@ -761,7 +769,10 @@ private final class ArchiveView: MTKView {
         float exposed = id == 0 ? 150. : rise-elevation(sheets[id-1],u.x)+.578*u.z*(s.y-sheets[id-1].y);
         // More air and reflected light behind the focal plane. Keep
         // the foreground legible and avoid uniform fog at both ends.
-        float3 light = float3(exposed, saturate(rise/89.),
+        // The window has finite depth. Lower sheets behind the peak
+        // can share its screen-space beam without receiving full sunlight.
+        float focus = 1.-smoothstep(.18,1.65,abs(d));
+        float3 light = float3(exposed, focus * (.5+.5*saturate(rise/89.)),
                               .61*smoothstep(.70,5.3,d) + .16*smoothstep(1.6,5.5,-d));
         float4 info = float4(s.z,hot,126,s.w == 1. ? -1. : float(id));
         // Signed distance from the skylight, interpolated across each rigid sheet.
@@ -813,24 +824,24 @@ private final class ArchiveView: MTKView {
         float edge = (1.-q.x)*154.;
         // The exposed lip sees the window. The preceding sheet screens
         // direct light lower down, leaving diffuse fill and warm floor bounce.
-        float opening = 1.-smoothstep(.22,1.,abs(f.beam/windowReach));
+        float opening = 1.-smoothstep(\(ArchiveWindow.core),1.,abs(f.beam/windowReach));
         float lip = f.light.x-y;
         // An adjacent sheet shades the face most at the overlap.
         float gap = smoothstep(-16.,13.,lip);
         float sky = 1.-smoothstep(0.,118.,y);
         float bounce = smoothstep(88.,130.,y);
-        float lift = f.light.y;
+        float focus = f.light.y;
         float direct = opening * (.17+.83*gap) * (.42+.58*sky);
-        float3 paper = mix(float3(.715,.657,.587),float3(.88,.857,.819),sky);
+        float3 paper = mix(float3(.66,.632,.606),float3(.819,.811,.801),sky);
         paper += float3(.064,.055,.043)*bounce;
-        paper += float3(.060,.052,.037)*lift;
+        paper += float3(.111,.087,.051)*focus;
         paper -= float3(.088,.096,.105)*(1.-gap)*(1.-bounce)*smoothstep(0.,12.,edge);
-        paper = mix(paper,float3(1.,.986,.947),direct * (.69+.31*lift));
+        paper = mix(paper,float3(1.,.986,.947),direct * (.16+.84*focus));
         paper -= .043*(1.-smoothstep(0.,11.,abs(lip)))*smoothstep(0.,9.,edge);
         paper += .025*(1.-smoothstep(0.,1.6,y)) + .016*(1.-smoothstep(0.,1.3,edge));
         // Keep the tab translucent and the ink independent of the light wash.
         float hot = f.info.y*(1.-smoothstep(14.,39.,y));
-        float3 amber = mix(float3(.94,.748,.50),float3(1.,.90,.72),opening);
+        float3 amber = mix(float3(.94,.748,.50),float3(1.,.925,.772),opening);
         paper = mix(paper,amber,hot);
         paper = mix(paper,float3(.935,.392,.105),hot*(1.-smoothstep(2.,3.,y)));
         constexpr sampler fiberSampler(coord::normalized, filter::linear, address::repeat);

@@ -87,3 +87,9 @@ Compare sparse and dense years at rest, mid-drag and during reversal under ident
 Anchor the first drag sample to the current paper position. A nonzero first translation does not replay travel that occurred before the callback. Subsequent samples use direct deltas, including immediate reversals. Touch takes over the month axis while the entrance projection finishes at its original rate. Prepare selection feedback when the header appears so waking Metal on touch does not initialize the generator.
 
 Check the first drag after opening, after idle and during the incoming glide. Try a tiny reversal, then a flick and catch. Confirm on hardware with feedback enabled and disabled.
+
+### P34-13 · Focused window light · Implemented
+
+A fixed upper-left window warms the raised divider. Cooler ambient fill and a continuous depth falloff keep the neighboring dividers quieter as they slide through the light. The cached background gradient shares the shader's soft edge profile. Focus is evaluated per vertex without another render pass or texture.
+
+The synthetic simulator sweep showed a 16.7 ms median and 16.7 ms P95 capture interval on the final build. One 417 ms gap on the first study did not recur in three subsequent recordings. Device performance remains unmeasured.
