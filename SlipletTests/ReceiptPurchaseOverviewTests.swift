@@ -50,6 +50,7 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
             let motion = ArchiveMotion(4)
             var feedback = ArchiveCenterFeedback()
             XCTAssertFalse(feedback.sample(position: motion.position, manual: motion.userDriven, time: 0))
+            motion.drag(translation: 0, reduced: false)
             motion.drag(translation: 0.65, reduced: false)
             motion.release(speed: 0, reduced: false)
             var pulses = 0
@@ -62,6 +63,7 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
                 }
             }
             XCTAssertEqual(pulses, 1)
+            motion.drag(translation: 0, reduced: true)
             motion.drag(translation: 0.7, reduced: true)
             motion.release(speed: 20, reduced: true)
             XCTAssertTrue(feedback.sample(position: motion.position, manual: motion.userDriven, time: 2))
@@ -71,8 +73,27 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
     }
 
     @MainActor
+    func testFirstDragSampleAnchorsWithoutReplayingCoalescedTravel() {
+        let motion = ArchiveMotion(11)
+        for anchor: CGFloat in [11, 4.37, 0] {
+            motion.place(anchor)
+            let first: CGFloat = anchor == 11 ? -0.42 : 0.36
+            motion.drag(translation: first, reduced: false)
+            XCTAssertEqual(motion.position, anchor)
+            XCTAssertFalse(motion.canTapPaper)
+            let step: CGFloat = anchor == 11 ? -0.06 : 0.06
+            motion.drag(translation: first + step, reduced: false)
+            XCTAssertEqual(motion.position, anchor + step, accuracy: 0.0001)
+            motion.drag(translation: first, reduced: false)
+            XCTAssertEqual(motion.position, anchor, accuracy: 0.0001)
+            motion.release(speed: 0, reduced: false)
+        }
+    }
+
+    @MainActor
     func testArchiveTouchTakesOverVisiblePositionAndReversesImmediately() {
         let motion = ArchiveMotion(4)
+        motion.drag(translation: 0, reduced: false)
         motion.drag(translation: 0.28, reduced: false)
         XCTAssertEqual(motion.position, 4.28, accuracy: 0.001)
         motion.release(speed: 21, reduced: false)
@@ -96,6 +117,7 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
         for edge: CGFloat in [0, 11] {
             let direction: CGFloat = edge == 0 ? -1 : 1
             let motion = ArchiveMotion(edge)
+            motion.drag(translation: 0, reduced: false)
             motion.drag(translation: direction * 7, reduced: false)
             XCTAssertGreaterThan(abs(motion.position - edge), 0)
             XCTAssertLessThan(abs(motion.position - edge), 0.39)
@@ -104,6 +126,7 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
             for _ in 0..<60 { motion.advance(seconds: 1.0 / 60) }
             XCTAssertEqual(motion.position, edge)
             XCTAssertNil(motion.destination)
+            motion.drag(translation: 0, reduced: true)
             motion.drag(translation: -direction * 1.2, reduced: true)
             motion.release(speed: -direction * 40, reduced: true)
             XCTAssertEqual(motion.position, edge - direction)

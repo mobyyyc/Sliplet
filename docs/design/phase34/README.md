@@ -81,3 +81,9 @@ Each sheet projects its lower edge along the window ray. As lift increases the c
 The same Metal draw emits one narrow shadow strip per paper, using the existing sheet buffer. Papers write depth first. Strips blend behind them from back to front without a blur pass or extra textures.
 
 Compare sparse and dense years at rest, mid-drag and during reversal under identical framing. Keep the 108-layer cap and avoid per-frame record work. Compare frame times and missed frames against P34-05 on the same device before accepting extra shader work. Prefer simpler shading if responsiveness regresses.
+
+### P34-12 · First drag handoff · Implemented
+
+Anchor the first drag sample to the current paper position. A nonzero first translation does not replay travel that occurred before the callback. Subsequent samples use direct deltas, including immediate reversals. Touch takes over the month axis while the entrance projection finishes at its original rate. Prepare selection feedback when the header appears so waking Metal on touch does not initialize the generator.
+
+Check the first drag after opening, after idle and during the incoming glide. Try a tiny reversal, then a flick and catch. Confirm on hardware with feedback enabled and disabled.

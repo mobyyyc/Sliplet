@@ -87,7 +87,9 @@ struct ArchiveCenterFeedback {
         if previousTranslation == nil { canTapPaper = destination == nil }
         if abs(translation) > 0.12 { canTapPaper = false }
         destination = nil
-        let delta = translation - (previousTranslation ?? 0)
+        // SwiftUI may coalesce movement before the first callback. Anchor
+        // that sample to the visible pose, including a glide interrupted mid-frame.
+        let delta = translation - (previousTranslation ?? translation)
         previousTranslation = translation
         let next = position + delta
         let edge = min(11, max(0, next))
@@ -471,8 +473,7 @@ private final class ArchiveView: MTKView {
     private var lastPreview: Int?
     private var didReveal = false
     private var entrance: Float = 0
-    private var speed: Float = 1
-    private var fastFinish = false
+    private var hasControl = false
     private var lastFrame: CFTimeInterval?
     private var depth: MTLDepthStencilState?
 
@@ -484,9 +485,8 @@ private final class ArchiveView: MTKView {
         if resume { entrance = 1 } else { motion.preview(CGFloat(lead)) }
         motion.requestFrame = { [weak self] in
             guard let self, !self.unavailable else { return }
-            self.fastFinish = true
+            self.hasControl = true
             if self.isPaused {
-                if self.feedbackEnabled && self.motion.isDragging { self.selectionFeedback.prepare() }
                 self.isPaused = false
             }
         }
@@ -632,7 +632,7 @@ private final class ArchiveView: MTKView {
     }
 
     func configure(reduced: Bool, interacted: Bool) {
-        if interacted { fastFinish = true }
+        if interacted { hasControl = true }
         if reduced && entrance < 1 {
             entrance = 1
             motion.place(interacted ? CGFloat(motion.month) : CGFloat(landing))
@@ -646,15 +646,15 @@ private final class ArchiveView: MTKView {
         let now = CACurrentMediaTime()
         let dt = Float(min(0.05, now - (lastFrame ?? (now - 1.0 / 120))))
         lastFrame = now
-        // A touch can steer the stack immediately. Accelerate the same shot to
-        // its resting pose without cancelling it or snapping the projection.
+        // Touch takes over translation only. Keep the camera on its original
+        // clock until the projection is flat, then skip the unused automatic glide.
         let playing = entrance < 1
         if playing {
-            if fastFinish { speed += (7 - speed) * (1 - exp(-16 * dt)) }
-            entrance = min(1, entrance + dt * speed / 3.1)
+            entrance = min(1, entrance + dt / 3.1)
+            if hasControl && entrance * 3.1 >= 2.05 { entrance = 1 }
         }
         let time = entrance * 3.1
-        if playing && !fastFinish {
+        if playing && !hasControl {
             // Drive the actual stack and month rail together. A drag takes ownership permanently.
             let t = min(1, max(0, (time - 1.76) / 1.30))
             let glide = t * t * t * (10 + t * (6 * t - 15))
@@ -667,6 +667,7 @@ private final class ArchiveView: MTKView {
         let visible = motion.month
         if lastPreview != visible || show != didReveal {
             lastPreview = visible
+            if show && !didReveal && feedbackEnabled { selectionFeedback.prepare() }
             didReveal = show
             preview?(visible, show)
         }
