@@ -46,7 +46,7 @@ Check a sparse year, the empty months at both ends and a dense year. Verify that
 
 ## Phase 34 follow-up plan
 
-### P34-06 · Open a month · Implemented
+### P34-06 · Open a month · Superseded by P34-14
 
 Tap the raised divider or the month row with a chevron. Empty months stay on the rail without a drill-down. A touch that stops momentum should only catch the stack. Use the native zoom transition from the paper surface, or standard navigation with Reduce Motion.
 
@@ -93,3 +93,11 @@ Check the first drag after opening, after idle and during the incoming glide. Tr
 A fixed upper-left window warms the raised divider. Cooler ambient fill and a continuous depth falloff keep the neighboring dividers quieter as they slide through the light. The cached background gradient shares the shader's soft edge profile. Focus is evaluated per vertex without another render pass or texture.
 
 The synthetic simulator sweep showed a 16.7 ms median and 16.7 ms P95 capture interval on the final build. One 417 ms gap on the first study did not recur in three subsequent recordings. Device performance remains unmeasured.
+
+### P34-14 · Unfold a month in place · Implemented
+
+Tap a populated divider or its month row to lift the paper and turn it face-on. The same Metal surface and display clock drive both directions. Keep the window light at full viewport width and let existing floor shadows recede with the stack. Back to year restores the same selection. Reduce Motion goes straight to the final pose.
+
+The paper shows the reviewed count and net spending by currency. View in Wallet closes the overview and focuses the first receipt of that month. Preserve the current wallet and filters when the entire month is visible. Otherwise try All Receipts, then reset restrictive filters and include archived receipts if needed.
+
+On the iPhone 15 Pro simulator, the synthetic archive screenshots before opening and after returning were byte-identical. The recorded sequence showed intermediate poses in both directions. The UI test also verified the wallet handoff. Physical device frame pacing remains unverified.

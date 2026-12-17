@@ -20,8 +20,6 @@ import SwiftUI
     let id = UUID()
     var month: String
     var path: [Destination] = []
-    var archiveReturn: ArchiveMonth?
-    var archivePosition: UUID?
     var receiptPosition: UUID?
     var showingCopies = false
     var overview: ReceiptPurchaseOverview?
@@ -34,10 +32,8 @@ import SwiftUI
 
 struct ReceiptPurchaseOverviewView: View {
     @State private var showingArchive = false
-    @State private var selectedMonth: ArchiveMonth?
-    @State private var pendingReceipt: UUID?
-    @Namespace private var archiveTransition
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var walletMonth: String?
+    let showWalletMonth: (String) -> Void
     @Bindable var navigation: ReceiptOverviewNavigation
     let records: [ReceiptRecord]
     let revision: Int
@@ -79,51 +75,30 @@ struct ReceiptPurchaseOverviewView: View {
             }
         }
         .fullScreenCover(isPresented: $showingArchive, onDismiss: {
-            if let pendingReceipt {
-                self.pendingReceipt = nil
-                openReceipt(pendingReceipt)
-            } else {
-                navigation.archiveReturn = nil
-                navigation.archivePosition = nil
-                selectedMonth = nil
+            if let walletMonth {
+                self.walletMonth = nil
+                showWalletMonth(walletMonth)
             }
         }) {
             if navigation.loadedRevision == revision, let overview = navigation.overview, !overview.years.isEmpty {
-                NavigationStack {
-                    ReceiptAnnualArchive(years: overview.years, initialYear: Int(navigation.month.prefix(4)),
-                                         restoring: navigation.archiveReturn, transition: archiveTransition,
-                                         openMonth: { selectedMonth = $0 }) {
-                        showingArchive = false
+                ReceiptAnnualArchive(years: overview.years, initialYear: Int(navigation.month.prefix(4)),
+                                     summary: { key in
+                    guard let month = overview.months[key] else { return [] }
+                    return month.currencies.keys.sorted().compactMap { code in
+                        guard let currency = month.currencies[code], currency.all.count > 0 else { return nil }
+                        return currency.all.amount(currency: code)
                     }
-                    .toolbar(.hidden, for: .navigationBar)
-                    .navigationDestination(item: $selectedMonth) { selection in
-                        let detail = archiveReceipts(selection, overview: overview)
-                        if reduceMotion {
-                            detail
-                        } else {
-                            detail.navigationTransition(.zoom(sourceID: "papers", in: archiveTransition))
-                        }
-                    }
-                }
-                .onChange(of: selectedMonth) { _, selection in
-                    if selection == nil && pendingReceipt == nil {
-                        navigation.archiveReturn = nil
-                        navigation.archivePosition = nil
-                    }
+                }, openWallet: { key in
+                    walletMonth = key
+                    showingArchive = false
+                }) {
+                    showingArchive = false
                 }
             } else {
-                ProgressView()
-                    .onAppear { showingArchive = false }
+                ProgressView().onAppear { showingArchive = false }
             }
         }
         .task(id: revision) {
-            defer {
-                if !Task.isCancelled, let selection = navigation.archiveReturn,
-                   navigation.overview?.years.contains(where: { $0.id == selection.year }) == true {
-                    selectedMonth = selection
-                    showingArchive = true
-                }
-            }
             guard navigation.loadedRevision != revision else { return }
             let computation = Task.detached(priority: .userInitiated) { [records] in
                 ReceiptPurchaseOverview(records: records)
@@ -350,48 +325,8 @@ struct ReceiptPurchaseOverviewView: View {
         .accessibilityIdentifier("purchaseOverviewReceiptList")
     }
 
-    private func archiveReceipts(_ selection: ArchiveMonth, overview: ReceiptPurchaseOverview) -> some View {
-        let currencies = overview.months[selection.key]?.currencies ?? [:]
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                if currencies.isEmpty {
-                    ContentUnavailableView("No receipts here", systemImage: "doc.text")
-                }
-                ForEach(currencies.keys.sorted(), id: \.self) { code in
-                    if let summary = currencies[code]?.all, summary.count > 0 {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Net spending").font(.subheadline).foregroundStyle(.secondary)
-                            SpendingAmount(value: summary.amount(currency: code), code: code, prominent: true)
-                            Text(receiptCount(summary.count)).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 10)
-                        ForEach(summary.entries) { entry in
-                            receiptRow(entry) {
-                                navigation.archiveReturn = selection
-                                pendingReceipt = entry.id
-                                showingArchive = false
-                            }
-                        }
-                    }
-                }
-            }
-            .scrollTargetLayout()
-            .padding(.horizontal, 20).padding(.bottom, 20)
-        }
-        .scrollPosition(id: $navigation.archivePosition, anchor: .top)
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
-        .navigationTitle(ReceiptHistory.monthTitle(selection.key))
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("annualMonthReceipts")
-    }
-
     private func receiptRow(_ entry: ReceiptPurchaseOverview.Entry) -> some View {
-        receiptRow(entry) { openReceipt(entry.id) }
-    }
-
-    private func receiptRow(_ entry: ReceiptPurchaseOverview.Entry, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { openReceipt(entry.id) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ReceiptSummary(record: entry.record, displayedTotal: entry.record.purchaseOverviewTotal)
                 if entry.isDuplicate {

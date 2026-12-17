@@ -36,25 +36,24 @@ import XCTest
         rail.coordinate(withNormalizedOffset: CGVector(dx: 0.125, dy: 0.6)).tap()
         XCTAssertTrue(month.wait(for: \.isEnabled, toEqual: true, timeout: 3))
         month.tap()
-        let detail = app.navigationBars["February 2024"]
-        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        let wallet = app.buttons["annualWalletMonth"]
+        XCTAssertTrue(wallet.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["February 2024"].exists)
+        XCTAssertTrue(app.staticTexts["Net spending"].exists)
+        XCTAssertTrue(app.buttons["closeAnnualArchive"].exists)
         capture(app, "Annual month detail")
-        let row = receiptRows(app).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-        XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
-        app.buttons["back"].tap()
-        XCTAssertTrue(detail.waitForExistence(timeout: 10))
-        detail.buttons.firstMatch.tap()
+        app.buttons["closeAnnualMonth"].tap()
         XCTAssertTrue(month.waitForExistence(timeout: 5))
         XCTAssertTrue(month.label.contains("February"))
         XCTAssertEqual(app.staticTexts["annualReceiptCount"].label, "1")
+        capture(app, "Annual archive restored")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.51)).tap()
-        XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        detail.buttons.firstMatch.tap()
-        XCTAssertTrue(month.waitForExistence(timeout: 5))
-        app.buttons["closeAnnualArchive"].tap()
-        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        XCTAssertTrue(wallet.waitForExistence(timeout: 5))
+        wallet.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertFalse(archive.exists)
+        XCTAssertTrue(app.buttons["walletSection-2024-02"].waitForExistence(timeout: 5))
+        capture(app, "Annual wallet jump")
     }
 
     func testWalletOpensMonthlyTotalsAndReceiptReturnsToSameMerchant() {

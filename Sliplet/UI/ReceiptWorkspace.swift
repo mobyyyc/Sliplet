@@ -532,6 +532,23 @@ final class ReceiptWorkspace {
 
     func walletOffset(for scope: ReceiptWalletScope) -> CGFloat? { walletPositions[scope] }
 
+    func focusWalletMonth(_ key: String) {
+        guard active, !privacyCovered else { return }
+        let matches = orderedReceipts.filter { ReceiptHistory.monthKey($0) == key }
+        guard !matches.isEmpty else { return }
+        // Preserve the current wallet and filters if they already show the whole month.
+        if matches.contains(where: { walletLayout.indexByID[$0.id] == nil }) {
+            selectWallet(.all)
+            if matches.contains(where: { walletLayout.indexByID[$0.id] == nil }) {
+                applyBrowseFilters(merchant: .all, month: .all, archived: includeArchived || matches.contains(where: \.isArchived),
+                                   scope: "All receipts", extra: ReceiptBrowsingFilter())
+            }
+        }
+        if let first = matches.compactMap({ walletLayout.indexByID[$0.id] }).min() {
+            walletFocus = ReceiptWalletFocus(receiptID: walletLayout.receiptIDs[first], y: nil)
+        }
+    }
+
     func selectWallet(_ scope: ReceiptWalletScope) {
         guard active, !privacyCovered, scope != walletScope, walletSummaries.contains(where: { $0.scope == scope }) else { return }
         let previous = walletScope

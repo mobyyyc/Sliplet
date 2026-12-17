@@ -136,12 +136,6 @@ struct ArchiveCenterFeedback {
     }
 }
 
-struct ArchiveMonth: Hashable {
-    let year: Int
-    let index: Int
-    var key: String { String(format: "%04d-%02d", year, index + 1) }
-}
-
 struct ReceiptAnnualArchive: View {
     typealias Year = ReceiptPurchaseOverview.Year
     let years: [Year]
@@ -151,19 +145,19 @@ struct ReceiptAnnualArchive: View {
     @State private var landing: Int
     @State private var motion: ArchiveMotion
 
-    private let transition: Namespace.ID?
-    private let openMonth: ((ArchiveMonth) -> Void)?
+    private let summary: (String) -> [String]
+    private let openWallet: ((String) -> Void)?
+    @State private var expanded = false
+    @State private var amounts: [String] = []
+    private var key: String { String(format: "%04d-%02d", year.id, month + 1) }
 
-    init(years: [Year], initialYear: Int?, restoring: ArchiveMonth? = nil,
-         transition: Namespace.ID? = nil, openMonth: ((ArchiveMonth) -> Void)? = nil, close: @escaping () -> Void) {
+    init(years: [Year], initialYear: Int?, summary: @escaping (String) -> [String] = { _ in [] },
+         openWallet: ((String) -> Void)? = nil, close: @escaping () -> Void) {
         self.years = years
-        self.transition = transition
-        self.openMonth = openMonth
-        let selected = years.first { $0.id == (restoring?.year ?? initialYear) } ?? years[0]
-        let index = restoring?.index ?? selected.landingMonth()
-        _interacted = State(initialValue: restoring != nil)
-        _headerReady = State(initialValue: restoring != nil)
-        _revealed = State(initialValue: restoring != nil)
+        self.summary = summary
+        self.openWallet = openWallet
+        let selected = years.first { $0.id == initialYear } ?? years[0]
+        let index = selected.landingMonth()
         _year = State(initialValue: selected)
         _landing = State(initialValue: index)
         _month = State(initialValue: index)
@@ -189,13 +183,14 @@ struct ReceiptAnnualArchive: View {
         scrub(CGFloat(landing))
     }
 
-    private var canOpen: Bool { openMonth != nil && year.counts[month] > 0 }
+    private var canOpen: Bool { openWallet != nil && year.counts[month] > 0 }
 
     private func showMonth() {
         guard canOpen else { return }
         interacted = true
         scrub(CGFloat(month))
-        openMonth?(ArchiveMonth(year: year.id, index: month))
+        amounts = summary(key)
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.48)) { expanded = true }
     }
 
     private var monthCount: String {
@@ -209,6 +204,30 @@ struct ReceiptAnnualArchive: View {
     private func barHeight(_ index: Int) -> CGFloat {
         let fraction = CGFloat(year.counts[index]) / CGFloat(max(1, year.peak))
         return 3 + 27 * sqrt(fraction)
+    }
+
+    private var monthSummary: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(ReceiptHistory.monthTitle(key)).font(.title2.bold())
+                Text(monthCount).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Divider().padding(.vertical, 4)
+                Text("Net spending").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                ForEach(amounts, id: \.self) { amount in
+                    Text(amount).font(.title.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.55)
+                }
+                Button { openWallet?(key) } label: {
+                    Label("View in Wallet", systemImage: "arrow.up.right")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.borderedProminent).tint(.black)
+                .accessibilityIdentifier("annualWalletMonth")
+                .padding(.top, 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("annualMonthSummary")
     }
 
     @GestureState private var dragging = false
@@ -259,51 +278,69 @@ struct ReceiptAnnualArchive: View {
             .offset(y: revealed || reduceMotion ? 0 : 12)
             .opacity(revealed || reduceMotion ? 1 : 0)
             .accessibilityHidden(!headerReady && !reduceMotion)
-            .disabled(!headerReady && !reduceMotion)
+            .disabled(expanded || (!headerReady && !reduceMotion))
             Spacer(minLength: 0)
-            GeometryReader { geo in
-                let pitch = max(1, geo.size.width / 393 * ArchiveLayout.monthPitch)
-                PaperSurface(year: year, landing: landing, motion: motion, reduced: reduceMotion,
-                             interacted: interacted, feedbackEnabled: haptics && scenePhase == .active) { next, show in
-                    if month != next { month = next }
-                    if show { reveal() }
-                }
-                .background { ArchiveWindow().padding(.vertical, -geo.size.width * 0.62) }
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .updating($dragging) { _, active, _ in active = true }
-                    .onChanged { value in
-                        if !interacted { interacted = true }
-                        motion.drag(translation: -value.translation.width / pitch, reduced: reduceMotion)
-                    }.onEnded { value in
-                        let x = value.startLocation.x / geo.size.width
-                        let y = value.startLocation.y / geo.size.height
-                        if canOpen, headerReady || reduceMotion, motion.canTapPaper,
-                           abs(value.translation.height) < 8, abs(value.translation.width) < 6,
-                           (0.30...0.70).contains(x), (0.18...0.51).contains(y) {
-                            showMonth()
-                        } else {
-                            motion.release(speed: -value.velocity.width / pitch, reduced: reduceMotion)
+            Color.clear
+                .aspectRatio(393 / 428, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    GeometryReader { geo in
+                        let unit = geo.size.height / 428
+                        let pitch = max(1, unit * ArchiveLayout.monthPitch)
+                        PaperSurface(year: year, landing: landing, motion: motion, reduced: reduceMotion,
+                                     interacted: interacted, feedbackEnabled: haptics && scenePhase == .active,
+                                     expanded: expanded) { next, show in
+                            if month != next { month = next }
+                            if show { reveal() }
                         }
-                    })
-                .onChange(of: dragging) { _, active in
-                    if !active && motion.isDragging {
-                        motion.release(speed: 0, reduced: reduceMotion)
+                        .background { ArchiveWindow(unit: unit).padding(.vertical, -unit * 244) }
+                        .accessibilityHidden(true)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .updating($dragging) { _, active, _ in active = true }
+                            .onChanged { value in
+                                if !interacted { interacted = true }
+                                motion.drag(translation: -value.translation.width / pitch, reduced: reduceMotion)
+                            }.onEnded { value in
+                                let x = 0.5 + (value.startLocation.x - geo.size.width / 2) / max(1, unit * 393)
+                                let y = value.startLocation.y / geo.size.height
+                                if canOpen, headerReady || reduceMotion, motion.canTapPaper,
+                                   abs(value.translation.height) < 8, abs(value.translation.width) < 6,
+                                   (0.30...0.70).contains(x), (0.18...0.51).contains(y) {
+                                    showMonth()
+                                } else {
+                                    motion.release(speed: -value.velocity.width / pitch, reduced: reduceMotion)
+                                }
+                            })
+                        .onChange(of: dragging) { _, active in
+                            if !active && motion.isDragging {
+                                motion.release(speed: 0, reduced: reduceMotion)
+                            }
+                        }
+                        .allowsHitTesting(!expanded)
+                        if expanded {
+                            monthSummary
+                                .frame(width: unit * 286, height: unit * 266)
+                                .position(x: geo.size.width / 2, y: unit * 231)
+                                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.34)),
+                                                        removal: .opacity.animation(.easeOut(duration: 0.09))))
+                        }
                     }
                 }
-            }
-                .aspectRatio(393 / 428, contentMode: .fit)
-                .modifier(ArchiveSource(transition: transition))
                 .zIndex(-1)
-                .accessibilityHidden(true)
             Spacer(minLength: 0)
             Group {
-                Button(action: showMonth) {
+                Button {
+                    if expanded {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.48)) { expanded = false }
+                    } else { showMonth() }
+                } label: {
                     HStack(spacing: 8) {
-                        Text(ArchiveLayout.months[month]).font(.title3.bold())
+                        if expanded { Image(systemName: "chevron.left").font(.subheadline.bold()) }
+                        Text(expanded ? "Back to year" : ArchiveLayout.months[month]).font(.title3.bold())
                         Spacer(minLength: 0)
-                        Text(monthCount).font(.system(.subheadline, design: .monospaced))
-                        if canOpen {
+                        if !expanded { Text(monthCount).font(.system(.subheadline, design: .monospaced)) }
+                        if canOpen && !expanded {
                             Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
                         }
                     }
@@ -312,7 +349,7 @@ struct ReceiptAnnualArchive: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canOpen)
-                .accessibilityIdentifier("openAnnualMonth")
+                .accessibilityIdentifier(expanded ? "closeAnnualMonth" : "openAnnualMonth")
                 .padding(.horizontal, 24)
                 GeometryReader { geo in
                     HStack(alignment: .bottom, spacing: 0) {
@@ -333,9 +370,11 @@ struct ReceiptAnnualArchive: View {
                     }.onEnded { _ in scrub(CGFloat(motion.month), manual: true) })
                 }
                 .frame(height: 72)
+                .allowsHitTesting(!expanded)
                 .padding(.horizontal, 14)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Month")
+                .accessibilityHidden(expanded)
                 .accessibilityIdentifier("annualMonth")
                 .accessibilityValue("\(ArchiveLayout.months[month]), \(monthCount)")
                 .accessibilityAdjustableAction { direction in
@@ -380,6 +419,7 @@ struct ReceiptAnnualArchive: View {
 
 // Anchor the window to the raised tab, including when the header changes height.
 private struct ArchiveWindow: View {
+    let unit: CGFloat
     static let slope: CGFloat = 0.82
     static let reach: CGFloat = 134
     static let core: CGFloat = 0.18
@@ -402,7 +442,6 @@ private struct ArchiveWindow: View {
     var body: some View {
         Canvas(opaque: true) { context, size in
             let plane = Path(CGRect(origin: .zero, size: size))
-            let unit = size.width / 393
             let tab = CGPoint(x: size.width / 2, y: size.height / 2 - 107 * unit)
             // A single soft-edged opening. Use the same signed distance as Metal:
             // dot(point - tab, (1, -slope)) ranges from -reach to +reach.
@@ -429,17 +468,6 @@ private struct ArchiveWindow: View {
     }
 }
 
-private struct ArchiveSource: ViewModifier {
-    let transition: Namespace.ID?
-    @ViewBuilder func body(content: Content) -> some View {
-        if let transition {
-            content.matchedTransitionSource(id: "papers", in: transition)
-        } else {
-            content
-        }
-    }
-}
-
 private struct PaperSurface: UIViewRepresentable {
     let year: ReceiptPurchaseOverview.Year
     let landing: Int
@@ -447,6 +475,7 @@ private struct PaperSurface: UIViewRepresentable {
     let reduced: Bool
     let interacted: Bool
     let feedbackEnabled: Bool
+    let expanded: Bool
 
     let preview: (Int, Bool) -> Void
 
@@ -455,6 +484,7 @@ private struct PaperSurface: UIViewRepresentable {
         if view.preview == nil && view.unavailable {
             DispatchQueue.main.async { preview(landing, true) }
         }
+        view.setExpanded(expanded, reduced: reduced)
         view.feedbackEnabled = feedbackEnabled
         view.preview = preview
         view.updateYear(year, landing: landing)
@@ -475,6 +505,16 @@ private final class ArchiveView: MTKView {
     private var count = 0
     var preview: ((Int, Bool) -> Void)?
     private let motion: ArchiveMotion
+    private var expansion: Float = 0
+    private var targetExpansion: Float = 0
+
+    func setExpanded(_ expanded: Bool, reduced: Bool) {
+        let target: Float = expanded ? 1 : 0
+        guard !unavailable, target != targetExpansion || (reduced && expansion != target) else { return }
+        targetExpansion = target
+        if reduced { expansion = target }
+        isPaused = false
+    }
     var feedbackEnabled = false
     private var centerFeedback = ArchiveCenterFeedback()
     private lazy var selectionFeedback = UISelectionFeedbackGenerator(view: self)
@@ -679,11 +719,17 @@ private final class ArchiveView: MTKView {
             didReveal = show
             preview?(visible, show)
         }
-        if entrance == 1 && !motion.isDragging && motion.destination == nil {
+        // Share the display clock with the stack. Reverse from the current
+        // pose if the user closes the divider while it is still rising.
+        let step = dt / 0.48
+        expansion += min(step, max(-step, targetExpansion - expansion))
+        if expansion == targetExpansion && entrance == 1 && !motion.isDragging && motion.destination == nil {
             isPaused = true
             lastFrame = nil
         }
-        var uniforms = SIMD4<Float>(position, Float(count), Float(ArchiveLayout.monthPitch), 0)
+        var uniforms = SIMD4<Float>(position, Float(count), Float(ArchiveLayout.monthPitch), expansion)
+        var aspect = Float(drawableSize.height / drawableSize.width) * 393 / 428
+        encoder.setVertexBytes(&aspect, length: MemoryLayout<Float>.size, index: 3)
         encoder.setDepthStencilState(depth)
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(sheets, offset: 0, index: 0)
@@ -720,7 +766,7 @@ private final class ArchiveView: MTKView {
         float4 info;
         float3 light;
         float beam;
-        float2 framing;
+        float3 framing;
         float3 index;
     };
 
@@ -732,7 +778,7 @@ private final class ArchiveView: MTKView {
 
     vertex Paper paperVertex(uint v [[vertex_id]], uint id [[instance_id]],
                              constant float4 *sheets [[buffer(0)]], constant float4 &u [[buffer(1)]],
-                             constant float4 &camera [[buffer(2)]]) {
+                             constant float4 &camera [[buffer(2)]], constant float &aspect [[buffer(3)]]) {
         float2 uv = float2(v & 1, v >> 1);
         float2 p;
         // Every sheet uses the same translation, including the end months.
@@ -757,11 +803,13 @@ private final class ArchiveView: MTKView {
             float travel = span/(1.-windowRay.x*(49./154.));
             p = floorPoint + windowRay*(offset+travel);
             float2 clip = p/float2(196.5,214)*float2(1,-1)+float2(-1,1);
+            clip.x *= aspect;
             float spacing = .578*u.z/s.w;
             float gain = min(.20, .22*spacing/(11.+softness)) * (1.-smoothstep(0.,.19,camera.x));
+            gain *= 1.-smoothstep(0.,.32,u.w);
             float z = .5+.5*(float(i)+1.)/(u.y+1.);
-            return {float4(clip,z,1),float2(along,span),float4(-2,softness,gain,height),
-                    float3(0),0,float2(p.y,0),float3(0)};
+            return {float4(clip,z,1),float2(along,span),float4(-2,softness,gain,height+u.w*60.),
+                    float3(0),0,float3(p.y,0,0),float3(0)};
         }
         float hot = s.z >= 0 ? 1.-smoothstep(.34,.62,abs(d)) : 0;
         p = float2(x, 197-.26*x-rise) + float2(154*uv.x, 49*uv.x+126*uv.y);
@@ -799,8 +847,21 @@ private final class ArchiveView: MTKView {
             page.y += arc*(sheets[id].x*1.25-40.);
             p = mix(page,p,turn);
         }
+        // Keep the selected quad in the same draw. Lower the surrounding
+        // papers to clear the lip before straightening its face.
+        bool selected = s.z >= 0. && abs(d) < .5;
+        if (selected) {
+            float unfold = smoothstep(.23,1.,u.w);
+            p = mix(p, float2(28.,31.) + float2(337.,366.)*uv, unfold);
+            p.y -= 32.*u.w*(1.-unfold);
+        } else {
+            // Move faded quads fully out of the depth buffer before
+            // the selected page covers the lower part of the viewport.
+            p.y += 470.*smoothstep(0.,.64,u.w);
+        }
+        p.x = 196.5 + (p.x-196.5)*aspect;
         float3 index = float3(strip,turn,camera.w);
-        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)*.5/(u.y+1),1), uv, info, light, beam, float2(p.y,close),index};
+        return {float4(p/float2(196.5,214)*float2(1,-1)+float2(-1,1),float(id)*.5/(u.y+1),1), uv, info, light, beam, float3(p.y,close,selected ? u.w : -u.w),index};
     }
 
     fragment float4 paperColor(Paper f [[stage_in]], texture2d<float> ink [[texture(0)]],
@@ -861,8 +922,12 @@ private final class ArchiveView: MTKView {
         }
         paper = mix(paper,float3(.965,.946,.907),f.light.z);
         // Share edge coverage through the handoff so the bottom never pops.
+        float flat = smoothstep(.1,.86,f.framing.z);
+        paper = mix(paper, float3(1.,.988,.957) + (fiber-.5)*.018, flat);
+        paper = mix(paper,float3(.94,.39,.105),flat*(1.-smoothstep(.009,.012,q.y)));
         float fadeStart = mix(406.,304.,smoothstep(0.,.08,f.framing.y));
         float coverage = 1.-smoothstep(fadeStart,427.,f.framing.x);
+        coverage *= 1.-smoothstep(.04,.46,-f.framing.z);
         if (turn < .30) {
             float2 printUV = float2(f.index.x,.60+.40*q.y);
             float mask = 1.-ink.sample(samp,printUV).r;

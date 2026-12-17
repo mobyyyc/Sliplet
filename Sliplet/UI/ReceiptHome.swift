@@ -368,7 +368,11 @@ struct ReceiptHome: View {
             if workspace.privacyCovered {
                 ReceiptLockScreen()
             } else {
-                ReceiptPurchaseOverviewView(navigation: navigation, records: workspace.orderedReceipts,
+                ReceiptPurchaseOverviewView(showWalletMonth: { key in
+                    guard workspace.active, !workspace.privacyCovered else { return }
+                    workspace.focusWalletMonth(key)
+                    presentedPurchaseOverview = nil
+                }, navigation: navigation, records: workspace.orderedReceipts,
                                             revision: workspace.purchaseOverviewRevision) { id in
                     overviewReceiptID = id
                     presentedPurchaseOverview = nil
