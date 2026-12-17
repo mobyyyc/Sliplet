@@ -101,3 +101,7 @@ Tap a populated divider or its month row to lift the paper and turn it face-on. 
 The paper shows the reviewed count and net spending by currency. View in Wallet closes the overview and focuses the first receipt of that month. Preserve the current wallet and filters when the entire month is visible. Otherwise try All Receipts, then reset restrictive filters and include archived receipts if needed.
 
 On the iPhone 15 Pro simulator, the synthetic archive screenshots before opening and after returning were byte-identical. The recorded sequence showed intermediate poses in both directions. The UI test also verified the wallet handoff. Physical device frame pacing remains unverified.
+
+### P34-15 · Short stack retreat · Implemented
+
+Surrounding sheets dip at most 36 design points over the first 298 ms of expansion. Quadratic travel accelerates into a soft fade and reverses to settle without overshoot. Drawing the selected divider first at its original depth lets it show through the fading foreground in the same instanced draw. The simulator archive test passed and a synthetic recording showed both directions.

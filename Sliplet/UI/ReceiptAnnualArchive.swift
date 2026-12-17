@@ -503,6 +503,7 @@ private final class ArchiveView: MTKView {
     private var landing: Int
     private var lead: Int { landing == 0 ? 1 : max(0, landing - 2) }
     private var count = 0
+    private var dividers = [Int]()
     var preview: ((Int, Bool) -> Void)?
     private let motion: ArchiveMotion
     private var expansion: Float = 0
@@ -574,7 +575,9 @@ private final class ArchiveView: MTKView {
 
     private func prepareSheets(_ device: MTLDevice) throws {
         var data = [SIMD4<Float>]()
+        dividers.removeAll(keepingCapacity: true)
         for m in year.counts.indices {
+            dividers.append(data.count)
             let n = year.layers(m)
             for i in 0..<n {
                 let phase = Float(i) / Float(n)
@@ -728,8 +731,9 @@ private final class ArchiveView: MTKView {
             lastFrame = nil
         }
         var uniforms = SIMD4<Float>(position, Float(count), Float(ArchiveLayout.monthPitch), expansion)
-        var aspect = Float(drawableSize.height / drawableSize.width) * 393 / 428
-        encoder.setVertexBytes(&aspect, length: MemoryLayout<Float>.size, index: 3)
+        let aspect = Float(drawableSize.height / drawableSize.width) * 393 / 428
+        var layout = SIMD2<Float>(aspect, Float(dividers[visible]))
+        encoder.setVertexBytes(&layout, length: MemoryLayout.size(ofValue: layout), index: 3)
         encoder.setDepthStencilState(depth)
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(sheets, offset: 0, index: 0)
@@ -776,9 +780,16 @@ private final class ArchiveView: MTKView {
         return lift + (s.z >= 0 ? 13 : 1.3*sin(s.x*1.71));
     }
 
-    vertex Paper paperVertex(uint v [[vertex_id]], uint id [[instance_id]],
+    vertex Paper paperVertex(uint v [[vertex_id]], uint instance [[instance_id]],
                              constant float4 *sheets [[buffer(0)]], constant float4 &u [[buffer(1)]],
-                             constant float4 &camera [[buffer(2)]], constant float &aspect [[buffer(3)]]) {
+                             constant float4 &camera [[buffer(2)]], constant float2 &layout [[buffer(3)]]) {
+        float aspect = layout.x;
+        // Draw the divider first at its original depth so translucent foreground
+        // sheets reveal it instead of punching a hole in its face.
+        uint divider = uint(layout.y);
+        uint id = instance;
+        if (u.w > 0. && instance <= divider)
+            id = instance == 0 ? divider : instance - 1;
         float2 uv = float2(v & 1, v >> 1);
         float2 p;
         // Every sheet uses the same translation, including the end months.
@@ -849,15 +860,15 @@ private final class ArchiveView: MTKView {
         }
         // Keep the selected quad in the same draw. Lower the surrounding
         // papers to clear the lip before straightening its face.
-        bool selected = s.z >= 0. && abs(d) < .5;
+        bool selected = id == divider;
         if (selected) {
             float unfold = smoothstep(.23,1.,u.w);
             p = mix(p, float2(28.,31.) + float2(337.,366.)*uv, unfold);
             p.y -= 32.*u.w*(1.-unfold);
         } else {
-            // Move faded quads fully out of the depth buffer before
-            // the selected page covers the lower part of the viewport.
-            p.y += 470.*smoothstep(0.,.64,u.w);
+            // A short accelerating dip plays backwards as a soft ease-out.
+            float dip = saturate(u.w / .62);
+            p.y += 36. * dip * dip;
         }
         p.x = 196.5 + (p.x-196.5)*aspect;
         float3 index = float3(strip,turn,camera.w);
@@ -927,7 +938,7 @@ private final class ArchiveView: MTKView {
         paper = mix(paper,float3(.94,.39,.105),flat*(1.-smoothstep(.009,.012,q.y)));
         float fadeStart = mix(406.,304.,smoothstep(0.,.08,f.framing.y));
         float coverage = 1.-smoothstep(fadeStart,427.,f.framing.x);
-        coverage *= 1.-smoothstep(.04,.46,-f.framing.z);
+        coverage *= 1.-smoothstep(.10,.62,-f.framing.z);
         if (turn < .30) {
             float2 printUV = float2(f.index.x,.60+.40*q.y);
             float mask = 1.-ink.sample(samp,printUV).r;
