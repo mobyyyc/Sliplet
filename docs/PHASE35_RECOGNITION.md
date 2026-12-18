@@ -1,0 +1,48 @@
+# P35-01 · Local receipt recognition baseline
+
+Production snapshot 8ee7497. The audit changes no shipping behavior. All five checked purchases are exposed development data. There are zero held-out purchases. Repeat reads measure stability and never increase the accuracy denominator.
+
+## Reproduce locally
+
+From this checkout on a Mac with Xcode 27.3, Python 3.9+, the original private pilot corpus and Git history containing e3c90e1, run
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer python3 scripts/recognition-baseline.py
+```
+
+The runner recovers the pinned offline audit and scorer from local Git, runs its synthetic tests, compiles the current Swift worker with optimization, and writes a new restricted directory under ignored private-receipts/evaluation. Keep all capture files local. No API, app database, account, or model download is needed. Only aggregate counts and timings go to stdout.
+
+ReceiptWorkspace.localRead uses the original image for identity adjustments. This benchmark exercises ReceiptImage.decode, ReceiptRecognitionJob.run with default settings, and ReceiptParser.parse. The worker records the production row IDs for diagnosis outside parser timing. VisionTextRecognizer uses accurate Vision OCR with supported English, French and Chinese languages, one candidate per observation and language correction off. The adaptive second pass is disabled by default. The parser groups by geometry, applies merchant and line rules, and extracts summary fields. The review editor's manual region reread is outside this path.
+
+## Results
+
+The pinned scorer matches kind and normalized printed description, consumes duplicates once and compares exact integer cents. A changed display name can fail this test. Unknown references are excluded. Each of two runs replayed archived OCR and read each original twice. All five normalized parser results matched the frozen replay and the repeat within each run on scored fields. This does not imply identical OCR, boxes, quantities, or IDs.
+
+| Metric | Earlier P2-01 capture | P35-01 |
+| --- | ---: | ---: |
+| Merchant | 3/5 | 4/5 |
+| Date | 3/5 | 4/5 |
+| Printed subtotal | 4/4 | 4/4 |
+| Printed total | 2/5 | 3/5 |
+| Exact product lines | 57/66 | 57/66 |
+| Exact lines including adjustments | 61/73 | 61/73 |
+| Unmatched reference lines | 12 | 12 |
+| Unmatched output lines | 1 | 7 |
+| Correction operations proxy | 20 | 23 |
+| All line amounts sum to printed total | 0/5 | 0/5 |
+
+Both missing totals were withheld. One had the expected amount token somewhere in OCR. Of the three receipts with a total, none balanced. Strict product precision is 57/61, recall 57/66 and F1 89.8%. No matched product had a wrong amount. Nine product lines and three discounts failed to match. Four products and three discounts appeared as unmatched outputs. Five of those seven shared a kind and amount with an unmatched reference on the same receipt. Do not treat these as confirmed inventions or recover them by amount alone.
+
+Production grouping diagnostics for the 12 unmatched references found both tokens in different rows for six, together for three, only the amount for two and only the description for one. These are search clues. Repeated prices, multiline descriptions, changed names and capture quality prevent causal attribution. Audit name normalization and row association before replacing the OCR engine.
+
+## Performance and evidence limits
+
+Mac process timings across ten fresh reads per run, including worker startup. Run one median 360 ms, maximum 23,239 ms with 23,070 ms in Vision. Run two median 361 ms, maximum 417 ms. Run two stage medians were 7 ms decode, 224 ms Vision and 116 ms parsing. The single long stall has no established cause. Measure cold and warm runs separately on iPhone.
+
+The current capture verifier checked original, archive, source and project hashes, purchase separation, rescoring and repeated outputs. All 15 responses per run conserved the observation IDs through initial grouping and all emitted lines referenced existing observations. The historical five scores were independently reproduced. The old project file hash was unavailable from Git, so full historical signing-project verification remains open.
+
+No iPhone performance, photos newly taken in-app, crop edits, PDFs, human correction time, accessibility, quantities, units, tax flags, discount ownership, cloud models or Apple Intelligence were evaluated. These numbers do not establish release accuracy.
+
+## Next decision
+
+P35-02 should preserve source spans, row geometry, raw and display names, explicit unknowns, currency and exact amounts across readers. Keep signed arithmetic checks independent of model output. Plan the Apple Intelligence image reader as the primary local candidate alongside this baseline. Compare on the same purchases, then on unseen purchases before promotion. Track reconciliation, exact line F1, unsupported amounts and tail latency separately.
