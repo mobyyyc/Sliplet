@@ -131,16 +131,11 @@ struct ReceiptLockScreen: View {
 
     private var lockContent: some View {
         VStack(spacing: 20) {
-            ZStack(alignment: .bottomTrailing) {
-                ReceiptWalletThumbnail(wallet: .init(scope: .all, title: "", color: .brown, receiptCount: 2))
-                    .frame(width: 148, height: 116)
-                Image(systemName: "lock.fill")
-                    .font(.headline)
-                    .frame(width: 38, height: 38)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .circle)
-                    .overlay { Circle().strokeBorder(.primary.opacity(0.12)) }
-                    .offset(x: 7, y: 6)
-            }.accessibilityHidden(true).padding(.bottom, 6)
+            Image(systemName: "wallet.bifold")
+                .font(.system(size: 48, weight: .regular))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(.primary)
+                .accessibilityHidden(true)
             VStack(spacing: 7) {
                 Text("Sliplet is locked").font(.title2.weight(.semibold))
                 Text("Unlock to view your receipts.").font(.subheadline).foregroundStyle(.secondary)
