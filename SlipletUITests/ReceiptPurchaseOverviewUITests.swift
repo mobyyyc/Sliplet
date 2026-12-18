@@ -3,6 +3,31 @@ import XCTest
 @MainActor final class ReceiptPurchaseOverviewUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testAnnualSettingsLight() {
+        checkSettingsCard(dark: false)
+    }
+
+    func testAnnualSettingsCard() {
+        checkSettingsCard(dark: true)
+    }
+
+    private func checkSettingsCard(dark: Bool) {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--annual-years"] + (dark ? ["--t05-dark"] : ["--t05-light"])
+        app.launch()
+        let settings = app.buttons["walletSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 60))
+        settings.tap()
+        let card = app.buttons["settingsAnnualArchive"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        capture(app, dark ? "Annual settings dark" : "Annual settings light")
+        card.tap()
+        let close = app.buttons["closeAnnualArchive"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        close.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+    }
+
     func testAnnualArchiveSwitchesYearsAndScrubsEmptyMonths() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--annual-years", "--t05-dark"]

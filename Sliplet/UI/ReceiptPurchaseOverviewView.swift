@@ -22,17 +22,79 @@ import SwiftUI
     var path: [Destination] = []
     var receiptPosition: UUID?
     var showingCopies = false
-    var overview: ReceiptPurchaseOverview?
-    var loadedRevision: Int?
+    let index = ReceiptOverviewIndex()
 
     init(month: String) {
         self.month = month
     }
 }
 
+@MainActor @Observable final class ReceiptOverviewIndex {
+    var overview: ReceiptPurchaseOverview?
+    var loadedRevision: Int?
+
+    func load(records: [ReceiptRecord], revision: Int) async {
+        guard loadedRevision != revision else { return }
+        let computation = Task.detached(priority: .userInitiated) { [records] in
+            ReceiptPurchaseOverview(records: records)
+        }
+        let result = await withTaskCancellationHandler {
+            await computation.value
+        } onCancel: {
+            computation.cancel()
+        }
+        if !Task.isCancelled {
+            overview = result
+            loadedRevision = revision
+        }
+    }
+}
+
+extension View {
+    func annualArchive(isPresented: Binding<Bool>, overview: ReceiptPurchaseOverview?,
+                       initialYear: Int?, showWalletMonth: @escaping (String) -> Void) -> some View {
+        modifier(AnnualArchivePresentation(isPresented: isPresented, overview: overview,
+                                           initialYear: initialYear, showWalletMonth: showWalletMonth))
+    }
+}
+
+private struct AnnualArchivePresentation: ViewModifier {
+    @Binding var isPresented: Bool
+    let overview: ReceiptPurchaseOverview?
+    let initialYear: Int?
+    let showWalletMonth: (String) -> Void
+    @State private var walletMonth: String?
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: $isPresented, onDismiss: {
+            if let walletMonth {
+                self.walletMonth = nil
+                showWalletMonth(walletMonth)
+            }
+        }) {
+            if let overview, !overview.years.isEmpty {
+                ReceiptAnnualArchive(years: overview.years, initialYear: initialYear,
+                                     summary: { key in
+                    guard let month = overview.months[key] else { return [] }
+                    return month.currencies.keys.sorted().compactMap { code in
+                        guard let currency = month.currencies[code], currency.all.count > 0 else { return nil }
+                        return currency.all.amount(currency: code)
+                    }
+                }, openWallet: { key in
+                    walletMonth = key
+                    isPresented = false
+                }) {
+                    isPresented = false
+                }
+            } else {
+                ProgressView().onAppear { isPresented = false }
+            }
+        }
+    }
+}
+
 struct ReceiptPurchaseOverviewView: View {
     @State private var showingArchive = false
-    @State private var walletMonth: String?
     let showWalletMonth: (String) -> Void
     @Bindable var navigation: ReceiptOverviewNavigation
     let records: [ReceiptRecord]
@@ -44,7 +106,7 @@ struct ReceiptPurchaseOverviewView: View {
     var body: some View {
         NavigationStack(path: $navigation.path) {
             Group {
-                if navigation.loadedRevision == revision, let overview = navigation.overview {
+                if navigation.index.loadedRevision == revision, let overview = navigation.index.overview {
                     summary(overview)
                 } else {
                     ProgressView("Preparing purchase overview")
@@ -53,8 +115,8 @@ struct ReceiptPurchaseOverviewView: View {
             .navigationTitle("Purchase overview")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if navigation.path.isEmpty, navigation.loadedRevision == revision,
-                   navigation.overview?.years.isEmpty == false {
+                if navigation.path.isEmpty, navigation.index.loadedRevision == revision,
+                   navigation.index.overview?.years.isEmpty == false {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Year in Receipts", systemImage: "books.vertical.fill") { showingArchive = true }
                             .accessibilityIdentifier("openAnnualArchive")
@@ -66,7 +128,7 @@ struct ReceiptPurchaseOverviewView: View {
                 }
             }
             .navigationDestination(for: ReceiptOverviewNavigation.Destination.self) { destination in
-                if navigation.loadedRevision == revision, let overview = navigation.overview {
+                if navigation.index.loadedRevision == revision, let overview = navigation.index.overview {
                     drillDown(destination, overview: overview)
                 } else {
                     ProgressView("Loading receipts")
@@ -74,45 +136,10 @@ struct ReceiptPurchaseOverviewView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showingArchive, onDismiss: {
-            if let walletMonth {
-                self.walletMonth = nil
-                showWalletMonth(walletMonth)
-            }
-        }) {
-            if navigation.loadedRevision == revision, let overview = navigation.overview, !overview.years.isEmpty {
-                ReceiptAnnualArchive(years: overview.years, initialYear: Int(navigation.month.prefix(4)),
-                                     summary: { key in
-                    guard let month = overview.months[key] else { return [] }
-                    return month.currencies.keys.sorted().compactMap { code in
-                        guard let currency = month.currencies[code], currency.all.count > 0 else { return nil }
-                        return currency.all.amount(currency: code)
-                    }
-                }, openWallet: { key in
-                    walletMonth = key
-                    showingArchive = false
-                }) {
-                    showingArchive = false
-                }
-            } else {
-                ProgressView().onAppear { showingArchive = false }
-            }
-        }
-        .task(id: revision) {
-            guard navigation.loadedRevision != revision else { return }
-            let computation = Task.detached(priority: .userInitiated) { [records] in
-                ReceiptPurchaseOverview(records: records)
-            }
-            let result = await withTaskCancellationHandler {
-                await computation.value
-            } onCancel: {
-                computation.cancel()
-            }
-            if !Task.isCancelled {
-                navigation.overview = result
-                navigation.loadedRevision = revision
-            }
-        }
+        .annualArchive(isPresented: $showingArchive,
+                       overview: navigation.index.loadedRevision == revision ? navigation.index.overview : nil,
+                       initialYear: Int(navigation.month.prefix(4)), showWalletMonth: showWalletMonth)
+        .task(id: revision) { await navigation.index.load(records: records, revision: revision) }
         .onChange(of: navigation.path) { _, path in
             if path.isEmpty {
                 navigation.receiptPosition = nil

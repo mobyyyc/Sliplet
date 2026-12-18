@@ -105,3 +105,9 @@ On the iPhone 15 Pro simulator, the synthetic archive screenshots before opening
 ### P34-15 · Short stack retreat · Implemented
 
 Surrounding sheets dip at most 36 design points over the first 298 ms of expansion. Quadratic travel accelerates into a soft fade and reverses to settle without overshoot. Drawing the selected divider first at its original depth lets it show through the fading foreground in the same instanced draw. The simulator archive test passed and a synthetic recording showed both directions.
+
+### P34-16 · Year in Receipts in Settings
+
+A single rounded card at the top of Settings opens the latest available year. The subtitle uses the same reviewed count as Purchase overview. Hide the card when no dated year is available. The static illustration leaves room for larger text and drops away at accessibility sizes.
+
+Both entry points use the same archive presentation. Close returns to the originating screen. View in Wallet hands off the selected month after dismissal.
