@@ -323,7 +323,7 @@ import Vision
         app.launch()
         let latest = app.buttons["receipt-2"]
         XCTAssertTrue(latest.waitForExistence(timeout: 30))
-        XCTAssertGreaterThanOrEqual(latest.frame.minY, app.buttons["browseTitle"].frame.maxY)
+        XCTAssertGreaterThanOrEqual(latest.frame.minY, app.buttons["receiptSearch"].frame.maxY)
         let walletShot = XCTAttachment(screenshot: app.screenshot())
         walletShot.name = "Large text wallet"; walletShot.lifetime = .keepAlways; add(walletShot)
         // Only visible papers are mounted. Scroll back to the oldest receipt.

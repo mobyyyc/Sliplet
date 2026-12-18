@@ -10,6 +10,7 @@ final class ReceiptCustomWalletUITests: XCTestCase {
         app.launch()
         let picker = app.buttons["browseTitle"]
         waitForTitle("All Receipts", picker)
+        capture("Dark wallet page indicator", app: app)
         picker.tap()
         let all = app.buttons["walletTile-all"]
         let favorites = app.buttons["walletTile-favorites"]
@@ -133,10 +134,12 @@ final class ReceiptCustomWalletUITests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(.init(dx: distance, dy: 0)),
                         withVelocity: .slow, thenHoldForDuration: 0.15)
         }
+        XCTAssertEqual(picker.value as? String, "Wallet 1 of 2")
         drag(-45)
         waitForTitle("All Receipts", picker)
         drag(-155)
         waitForTitle("Favorites", picker)
+        XCTAssertEqual(picker.value as? String, "Wallet 2 of 2")
         drag(155)
         waitForTitle("All Receipts", picker)
         XCTAssertTrue(app.buttons["receipt-0"].waitForExistence(timeout: 5))

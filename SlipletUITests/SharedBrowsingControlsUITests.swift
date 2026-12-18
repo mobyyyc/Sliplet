@@ -15,7 +15,11 @@ import XCTest
         XCTAssertTrue(app.buttons["receiptSearch"].isHittable)
         XCTAssertLessThan(app.buttons["receiptSearch"].frame.midX, app.buttons["searchFilters"].frame.midX)
         XCTAssertLessThan(app.buttons["searchFilters"].frame.midX, app.buttons["walletSettings"].frame.midX)
-        XCTAssertLessThan(app.buttons["browseTitle"].frame.midX, app.buttons["receiptSearch"].frame.minX)
+        let dots = app.buttons["browseTitle"]
+        XCTAssertTrue(dots.isHittable)
+        XCTAssertEqual(dots.frame.midX, app.frame.midX, accuracy: 2)
+        XCTAssertLessThanOrEqual(dots.frame.maxY, app.buttons["import"].frame.minY)
+        capture(app, "Light wallet page indicator")
         XCTAssertFalse(app.buttons["walletMonths"].exists); XCTAssertFalse(app.buttons["allReceipts"].exists)
         app.buttons["searchFilters"].tap()
         let maximum = app.textFields["filterMaximum"]

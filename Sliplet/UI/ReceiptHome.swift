@@ -2,6 +2,27 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
+// Keep UIKit's paging appearance and overflow behavior. The enclosing button
+// owns taps, while horizontal drags use the same track as the leather pocket.
+private struct WalletPageDots: UIViewRepresentable {
+    let count: Int
+    let index: Int
+
+    func makeUIView(context: Context) -> UIPageControl {
+        let dots = UIPageControl()
+        dots.isUserInteractionEnabled = false
+        dots.currentPageIndicatorTintColor = .label
+        dots.pageIndicatorTintColor = .label.withAlphaComponent(0.32)
+        dots.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return dots
+    }
+
+    func updateUIView(_ dots: UIPageControl, context: Context) {
+        if dots.numberOfPages != count { dots.numberOfPages = count }
+        if dots.currentPage != index { dots.currentPage = index }
+    }
+}
+
 struct ReceiptHome: View {
     @Bindable var workspace: ReceiptWorkspace
     @Binding var hapticFeedbackEnabled: Bool
@@ -691,25 +712,6 @@ struct ReceiptHome: View {
                     .accessibilityIdentifier("cancelSearchReceiptSelection")
             }
         } else if screenFlow == .wallet {
-            if !isSearchRoute {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { walletPresentation = .overview } label: {
-                        HStack(spacing: 5) {
-                            // Keep a long wallet name from moving the entire toolbar into More.
-                            Text(workspace.walletSummary.title).font(.headline).lineLimit(1)
-                                .frame(maxWidth: 116, alignment: .leading)
-                            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-                        }
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .contentShape(.rect)
-                    }
-                    .gesture(walletPaging.gesture(workspace: workspace,
-                                                  reduceMotion: ReceiptAccessibility.reduceMotion(reduceMotion)))
-                    .accessibilityLabel(workspace.walletSummary.title)
-                    .accessibilityHint("Shows all wallets")
-                    .accessibilityIdentifier("browseTitle")
-                }
-            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !isSearchRoute {
                     Button("Search", systemImage: "magnifyingglass", action: openSearch)
@@ -1010,6 +1012,24 @@ struct ReceiptHome: View {
         let pending = workspace.hasPendingImport
         let waiting = workspace.sharedReceiptIDs.count
         VStack(spacing: 8) {
+            let wallets = workspace.walletSummaries
+            if let index = wallets.firstIndex(where: { $0.scope == workspace.walletScope }) {
+                Button { walletPresentation = .overview } label: {
+                    WalletPageDots(count: wallets.count, index: index)
+                        .frame(width: min(196, max(88, CGFloat(wallets.count) * 16 + 32)), height: 44)
+                        .allowsHitTesting(false)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .gesture(walletPaging.gesture(workspace: workspace,
+                                              reduceMotion: ReceiptAccessibility.reduceMotion(reduceMotion)))
+                .accessibilityLabel(wallets[index].title)
+                .accessibilityValue("Wallet \(index + 1) of \(wallets.count)")
+                .accessibilityHint("Shows all wallets and customization options")
+                .accessibilityIdentifier("browseTitle")
+                .padding(.top, -18)
+                .padding(.bottom, -4)
+            }
             if pending, let message = workspace.importCheckpointError {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
             }
