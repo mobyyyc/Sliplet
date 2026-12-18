@@ -596,6 +596,7 @@ final class ReceiptWalletPaging {
     var width: CGFloat = 1
     private(set) var settling = false
     private(set) var tracking = false
+    private(set) var previewScope: ReceiptWalletScope?
 
     func neighbor(_ workspace: ReceiptWorkspace, direction: Int) -> ReceiptWalletSummary? {
         guard let index = workspace.walletSummaries.firstIndex(where: { $0.scope == workspace.walletScope }),
@@ -606,6 +607,7 @@ final class ReceiptWalletPaging {
     func gesture(workspace: ReceiptWorkspace, reduceMotion: Bool) -> WalletHorizontalPan {
         WalletHorizontalPan { [weak self] phase, translation, velocity in
             guard let self, workspace.active, !workspace.privacyCovered, !workspace.searching, workspace.flow == .wallet else {
+                self?.previewScope = nil
                 self?.tracking = false
                 self?.dragX = 0
                 return
@@ -614,10 +616,13 @@ final class ReceiptWalletPaging {
             if phase == .began { self.tracking = !self.settling }
             guard self.tracking else { return }
             if phase != .began && phase != .changed { self.tracking = false }
-            let direction = translation < 0 ? 1 : -1
+            let direction = (translation == 0 ? velocity : translation) < 0 ? 1 : -1
             let next = self.neighbor(workspace, direction: direction)
             switch phase {
             case .began, .changed:
+                // Preview at gesture recognition, without rebasing the live track.
+                let preview = next?.scope ?? workspace.walletScope
+                if self.previewScope != preview { self.previewScope = preview }
                 let x = min(self.width, max(-self.width, translation))
                 self.dragX = reduceMotion ? 0 : (next == nil ? x * 0.15 : x)
             case .ended:
@@ -634,7 +639,9 @@ final class ReceiptWalletPaging {
     }
 
     private func move(to scope: ReceiptWalletScope, workspace: ReceiptWorkspace, direction: Int, reduceMotion: Bool) {
+        previewScope = scope
         guard !reduceMotion else {
+            previewScope = nil
             workspace.selectWallet(scope)
             return
         }
@@ -650,6 +657,7 @@ final class ReceiptWalletPaging {
                 if workspace.walletScope == source, workspace.flow == .wallet, !workspace.searching, !workspace.saving {
                     workspace.selectWallet(scope)
                 }
+                self.previewScope = nil
                 self.dragX = 0
                 self.settling = false
             }
@@ -657,6 +665,7 @@ final class ReceiptWalletPaging {
     }
 
     private func settle() {
+        previewScope = nil
         guard dragX != 0 else { return }
         settling = true
         withAnimation(.smooth(duration: 0.2), completionCriteria: .removed) {

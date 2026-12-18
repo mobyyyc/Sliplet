@@ -3,24 +3,28 @@ import XCTest
 @MainActor final class ReceiptPurchaseOverviewUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testAnnualSettingsLight() {
-        checkSettingsCard(dark: false)
+    func testAnnualOverviewLight() {
+        checkOverviewCard(dark: false)
     }
 
-    func testAnnualSettingsCard() {
-        checkSettingsCard(dark: true)
+    func testAnnualOverviewCard() {
+        checkOverviewCard(dark: true)
     }
 
-    private func checkSettingsCard(dark: Bool) {
+    private func checkOverviewCard(dark: Bool) {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--annual-years"] + (dark ? ["--t05-dark"] : ["--t05-light"])
         app.launch()
         let settings = app.buttons["walletSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 60))
         settings.tap()
-        let card = app.buttons["settingsAnnualArchive"]
+        XCTAssertFalse(app.buttons["settingsAnnualArchive"].exists)
+        app.buttons["Done"].tap()
+        app.buttons["walletPurchaseOverview"].tap()
+        let card = app.buttons["openAnnualArchive"]
+        XCTAssertFalse(app.navigationBars.buttons["openAnnualArchive"].exists)
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        capture(app, dark ? "Annual settings dark" : "Annual settings light")
+        capture(app, dark ? "Annual overview dark" : "Annual overview light")
         card.tap()
         let close = app.buttons["closeAnnualArchive"]
         XCTAssertTrue(close.waitForExistence(timeout: 10))

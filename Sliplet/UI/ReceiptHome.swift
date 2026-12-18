@@ -23,6 +23,45 @@ private struct WalletPageDots: UIViewRepresentable {
     }
 }
 
+private struct WalletSwitcherLabel: View {
+    let paging: ReceiptWalletPaging
+    let wallets: [ReceiptWalletSummary]
+    let index: Int
+    let reduced: Bool
+    @State private var lingering = false
+
+    var body: some View {
+        let moving = paging.tracking || paging.settling
+        let dots = moving || lingering
+        let page = wallets.firstIndex { $0.scope == paging.previewScope } ?? index
+        ZStack {
+            Label("Wallets", systemImage: "wallet.bifold.fill")
+                .font(.subheadline.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .fixedSize()
+                .padding(.horizontal, 14)
+                .opacity(dots ? 0 : 1)
+            WalletPageDots(count: wallets.count, index: page)
+                .frame(width: min(196, CGFloat(wallets.count) * 16 + 32), height: 32)
+                .allowsHitTesting(false)
+                .opacity(dots ? 1 : 0)
+        }
+        .frame(height: 34)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(height: 44)
+        .contentShape(Rectangle())
+        .animation(reduced ? nil : .easeOut(duration: dots ? 0.09 : 0.2), value: dots)
+        .task(id: moving) {
+            if moving {
+                lingering = true
+            } else if lingering {
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { lingering = false }
+            }
+        }
+    }
+}
+
 struct ReceiptHome: View {
     @Bindable var workspace: ReceiptWorkspace
     @Binding var hapticFeedbackEnabled: Bool
@@ -1015,10 +1054,8 @@ struct ReceiptHome: View {
             let wallets = workspace.walletSummaries
             if let index = wallets.firstIndex(where: { $0.scope == workspace.walletScope }) {
                 Button { walletPresentation = .overview } label: {
-                    WalletPageDots(count: wallets.count, index: index)
-                        .frame(width: min(196, max(88, CGFloat(wallets.count) * 16 + 32)), height: 44)
-                        .allowsHitTesting(false)
-                        .contentShape(Rectangle())
+                    WalletSwitcherLabel(paging: walletPaging, wallets: wallets, index: index,
+                                        reduced: ReceiptAccessibility.reduceMotion(reduceMotion))
                 }
                 .buttonStyle(.plain)
                 .gesture(walletPaging.gesture(workspace: workspace,

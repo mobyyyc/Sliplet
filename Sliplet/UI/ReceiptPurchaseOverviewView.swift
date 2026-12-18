@@ -115,13 +115,6 @@ struct ReceiptPurchaseOverviewView: View {
             .navigationTitle("Purchase overview")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if navigation.path.isEmpty, navigation.index.loadedRevision == revision,
-                   navigation.index.overview?.years.isEmpty == false {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Year in Receipts", systemImage: "books.vertical.fill") { showingArchive = true }
-                            .accessibilityIdentifier("openAnnualArchive")
-                    }
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .accessibilityIdentifier("closePurchaseOverview")
@@ -151,7 +144,16 @@ struct ReceiptPurchaseOverviewView: View {
 
     private func summary(_ overview: ReceiptPurchaseOverview) -> some View {
         let month = overview.months[navigation.month] ?? .init()
+        let year = overview.years.first { $0.id == Int(navigation.month.prefix(4)) } ?? overview.years.first
         return List {
+            if let year {
+                Section {
+                    Button { showingArchive = true } label: { AnnualOverviewCard(year: year) }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets())
+                        .accessibilityIdentifier("openAnnualArchive")
+                }
+            }
             Section {
                 monthPicker(overview.monthKeys)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
@@ -412,5 +414,54 @@ struct PurchaseAmountColumns: Layout {
         let amountBaseline = amountSize[VerticalAlignment.firstTextBaseline]
         return (name, amount, nameBaseline, amountBaseline, max(nameBaseline, amountBaseline),
                 max(nameSize.height - nameBaseline, amountSize.height - amountBaseline))
+    }
+}
+
+private struct AnnualOverviewCard: View {
+    let year: ReceiptPurchaseOverview.Year
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Year in Receipts").font(.headline)
+            Text("\(String(year.id)) · " + (year.total == 1 ? "1 receipt" : "\(year.total.formatted()) receipts"))
+                .font(.subheadline).foregroundStyle(.black.opacity(0.65))
+            Image(systemName: "chevron.right").font(.footnote.bold())
+                .foregroundStyle(.white).frame(width: 30, height: 30)
+                .background(.black, in: Circle()).padding(.top, 10)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(.black)
+        .padding(18)
+        .padding(.trailing, typeSize.isAccessibilitySize ? 0 : 118)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottomTrailing) {
+            if !typeSize.isAccessibilitySize {
+                Canvas { context, size in
+                    for i in (0...8).reversed() {
+                        var sheet = context
+                        let lift = [0, 3, 9, 20, 44, 23, 14, 9, 6][i]
+                        sheet.translateBy(x: CGFloat(i * 10), y: size.height - CGFloat(56 + lift + i * 2))
+                        sheet.concatenate(CGAffineTransform(a: 1, b: 0.29, c: 0, d: 1, tx: 0, ty: 0))
+                        let page = Path(CGRect(x: 0, y: 0, width: 76, height: 124))
+                        sheet.drawLayer { layer in
+                            layer.addFilter(.shadow(color: .brown.opacity(0.35), radius: 4, x: 3, y: 2))
+                            layer.fill(page, with: .linearGradient(Gradient(colors: [i == 4 ? Color(red: 1, green: 0.78, blue: 0.46) : .white, .white, Color(red: 0.76, green: 0.69, blue: 0.6)]), startPoint: .zero, endPoint: CGPoint(x: 8, y: 87)))
+                        }
+                        if i == 4 {
+                            sheet.fill(Path(CGRect(x: 0, y: 0, width: 76, height: 2)), with: .color(.orange))
+                        }
+                        sheet.fill(Path(CGRect(x: 5, y: 6, width: 12, height: 3)), with: .color(.black.opacity(0.55)))
+                        for x in [52,54,57,58,61,64,66,69] {
+                            sheet.fill(Path(CGRect(x: x, y: 5, width: 1, height: 6)), with: .color(.black.opacity(0.7)))
+                        }
+                    }
+                }.frame(width: 134, height: 130).accessibilityHidden(true)
+            }
+        }
+        .background(LinearGradient(colors: [Color(red: 0.96, green: 0.94, blue: 0.90), .white,
+                                             Color(red: 0.78, green: 0.75, blue: 0.71)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .contentShape(Rectangle())
     }
 }

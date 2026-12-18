@@ -106,8 +106,14 @@ On the iPhone 15 Pro simulator, the synthetic archive screenshots before opening
 
 Surrounding sheets dip at most 36 design points over the first 298 ms of expansion. Quadratic travel accelerates into a soft fade and reverses to settle without overshoot. Drawing the selected divider first at its original depth lets it show through the fading foreground in the same instanced draw. The simulator archive test passed and a synthetic recording showed both directions.
 
-### P34-16 · Year in Receipts in Settings
+### P34-16 · Year in Receipts in Settings · Superseded by P34-17
 
 A single rounded card at the top of Settings opens the latest available year. The subtitle uses the same reviewed count as Purchase overview. Hide the card when no dated year is available. The static illustration leaves room for larger text and drops away at accessibility sizes.
 
 Both entry points use the same archive presentation. Close returns to the originating screen. View in Wallet hands off the selected month after dismissal.
+
+### P34-17 · Purchase overview and wallet navigation
+
+Purchase overview opens with one Year in Receipts card for the selected month’s year, falling back to the latest available year. The card replaces the toolbar shortcut and Settings entry. Settings no longer builds a purchase index.
+
+Tap the Wallets capsule to manage wallets. A horizontal pan previews the adjacent wallet immediately while the actual selection still commits after settling. Cancellation restores the original dot. Keep the dots visible briefly between swipes, then return to the label without moving the import action.
