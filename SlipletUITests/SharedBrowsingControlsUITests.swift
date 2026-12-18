@@ -18,7 +18,8 @@ import XCTest
         let dots = app.buttons["browseTitle"]
         XCTAssertTrue(dots.isHittable)
         XCTAssertEqual(dots.frame.midX, app.frame.midX, accuracy: 2)
-        XCTAssertLessThanOrEqual(dots.frame.maxY, app.buttons["import"].frame.minY)
+        XCTAssertGreaterThanOrEqual(dots.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(app.buttons["import"].frame.minY - dots.frame.maxY, 12)
         capture(app, "Light wallet page indicator")
         XCTAssertFalse(app.buttons["walletMonths"].exists); XCTAssertFalse(app.buttons["allReceipts"].exists)
         app.buttons["searchFilters"].tap()

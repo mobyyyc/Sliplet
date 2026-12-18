@@ -29,26 +29,31 @@ private struct WalletSwitcherLabel: View {
     let index: Int
     let reduced: Bool
     @State private var lingering = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let moving = paging.tracking || paging.settling
         let dots = moving || lingering
         let page = wallets.firstIndex { $0.scope == paging.previewScope } ?? index
         ZStack {
-            Label("Wallets", systemImage: "wallet.bifold.fill")
-                .font(.subheadline.weight(.semibold))
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .fixedSize()
-                .padding(.horizontal, 14)
-                .opacity(dots ? 0 : 1)
+            HStack(spacing: 4) {
+                Image(systemName: "wallet.bifold").imageScale(.small)
+                Text("Wallets")
+            }
+            .font(.caption.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.76))
+            .fixedSize()
+            .padding(.horizontal, 11)
+            .opacity(dots ? 0 : 1)
             WalletPageDots(count: wallets.count, index: page)
-                .frame(width: min(196, CGFloat(wallets.count) * 16 + 32), height: 32)
+                .frame(width: min(174, CGFloat(wallets.count) * 16 + 18), height: 28)
                 .allowsHitTesting(false)
                 .opacity(dots ? 1 : 0)
         }
-        .frame(height: 34)
+        .frame(height: 28)
         .glassEffect(.regular.interactive(), in: .capsule)
-        .frame(height: 44)
+        .frame(minWidth: 90, minHeight: 44)
         .contentShape(Rectangle())
         .animation(reduced ? nil : .easeOut(duration: dots ? 0.09 : 0.2), value: dots)
         .task(id: moving) {
@@ -1064,8 +1069,10 @@ struct ReceiptHome: View {
                 .accessibilityValue("Wallet \(index + 1) of \(wallets.count)")
                 .accessibilityHint("Shows all wallets and customization options")
                 .accessibilityIdentifier("browseTitle")
-                .padding(.top, -18)
-                .padding(.bottom, -4)
+                // Center the visible capsule between the pocket and import
+                // action without changing the height reserved for the stack.
+                .padding(.top, -29)
+                .padding(.bottom, 7)
             }
             if pending, let message = workspace.importCheckpointError {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
