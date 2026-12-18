@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		C00000000000000000000010 /* SlipletShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C00000000000000000000008 /* SlipletShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C00000000000000000000010 /* SlipletShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C00000000000000000000008 /* SlipletShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C00000000000000000000011 /* ShareExtension/ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000001 /* ShareExtension/ShareViewController.swift */; };
 		C00000000000000000000012 /* Sliplet/Persistence/SharedReceiptInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000003 /* Sliplet/Persistence/SharedReceiptInbox.swift */; };
 		C00000000000000000000013 /* Sliplet/Recognition/ReceiptImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000004 /* Sliplet/Recognition/ReceiptImage.swift */; };
@@ -31,15 +31,15 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		C00000000000000000000018 /* Embed App Extensions */ = {
+		C00000000000000000000018 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				C00000000000000000000010 /* SlipletShare.appex in Embed App Extensions */,
+				C00000000000000000000010 /* SlipletShare.appex in Embed Foundation Extensions */,
 			);
-			name = "Embed App Extensions";
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -127,7 +127,7 @@
 				A00000000000000000000010 /* Sources */,
 				A00000000000000000000011 /* Frameworks */,
 				A00000000000000000000012 /* Resources */,
-				C00000000000000000000018 /* Embed App Extensions */,
+				C00000000000000000000018 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
@@ -206,7 +206,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 2720;
+				LastUpgradeCheck = 2730;
 				TargetAttributes = {
 					A00000000000000000000002 = {
 						CreatedOnToolsVersion = 27.0;
