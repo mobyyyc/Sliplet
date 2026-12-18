@@ -13,8 +13,14 @@ private struct WalletPageDots: UIViewRepresentable {
         dots.isUserInteractionEnabled = false
         dots.currentPageIndicatorTintColor = .label
         dots.pageIndicatorTintColor = .label.withAlphaComponent(0.32)
-        dots.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return dots
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPageControl, context: Context) -> CGSize? {
+        // UIKit includes internal margins in its page capacity. Compressing
+        // the bounds to the visible dot span collapses even two pages to one.
+        let ideal = uiView.size(forNumberOfPages: count)
+        return CGSize(width: min(ideal.width, 190), height: ideal.height)
     }
 
     func updateUIView(_ dots: UIPageControl, context: Context) {
@@ -47,7 +53,8 @@ private struct WalletSwitcherLabel: View {
             .padding(.horizontal, 11)
             .opacity(dots ? 0 : 1)
             WalletPageDots(count: wallets.count, index: page)
-                .frame(width: min(174, CGFloat(wallets.count) * 16 + 18), height: 28)
+                .scaleEffect(0.82)
+                .frame(height: 28)
                 .allowsHitTesting(false)
                 .opacity(dots ? 1 : 0)
         }
