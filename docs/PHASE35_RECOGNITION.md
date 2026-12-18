@@ -1,6 +1,6 @@
 # P35-01 · Local receipt recognition baseline
 
-Production snapshot 8ee7497. The audit changes no shipping behavior. All five checked purchases are exposed development data. There are zero held-out purchases. Repeat reads measure stability and never increase the accuracy denominator.
+Production snapshot 1a12411. The audit changes no shipping behavior. All five checked purchases are exposed development data. There are zero held-out purchases. Repeat reads measure stability and never increase the accuracy denominator.
 
 ## Reproduce locally
 
