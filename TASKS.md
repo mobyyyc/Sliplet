@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 35 · Recognition
+
+- P35-10 · Validate merchant and item selections independently. Keep uncertain headings available for explicit review. See [recognition notes](docs/PHASE35_RECOGNITION.md).
+
 ## Phase 32 · From capture to retrieval
 
 The wallet remains the home screen. Keep the paper projection, anchored open and return, native receipt swipes, pocket paging, section haptics and Reduce Motion path as interaction requirements.

@@ -31,6 +31,7 @@ struct ReceiptFocusedCorrectionView: View {
     @FocusState private var editing: String?
     private let baseline: ReceiptReviewDraft
     private let resolvingMerchant: Bool
+    private let suggestedHeadingID: UUID?
     private let merchantHeadings: [ReceiptOCRLine]
     private let detailLine: ReceiptWorkspace.DetailLine?
     private var browsingSavedPurchase: Bool {
@@ -45,6 +46,7 @@ struct ReceiptFocusedCorrectionView: View {
         self.detailLine = detailLine
         self.workspace = workspace; self.check = check; baseline = detailLine?.input ?? workspace.draft
         resolvingMerchant = check.target == .receipt && baseline.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        suggestedHeadingID = resolvingMerchant ? workspace.extraction?.suggestedMerchantHeading?.id : nil
         merchantHeadings = resolvingMerchant ? ReceiptParser.merchantHeadingCandidates(from: workspace.extraction?.rawOCR ?? []) : []
         _input = State(initialValue: baseline)
         if case .line(let id) = check.target { _lineID = State(initialValue: id) }
@@ -275,7 +277,12 @@ struct ReceiptFocusedCorrectionView: View {
                     input.merchant = text
                 } label: {
                     HStack {
-                        Text(text)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(text)
+                            if heading.id == suggestedHeadingID {
+                                Text("Suggested by Apple Intelligence").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         Image(systemName: input.merchant == text ? "checkmark.circle.fill" : "circle")
                             .accessibilityHidden(true)

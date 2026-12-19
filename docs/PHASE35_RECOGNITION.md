@@ -93,7 +93,7 @@ Fictional simulator fixtures verify policy decisions, fallback, cancellation and
 
 Read on device and Quick capture use Vision first. For a photo with an unknown merchant, up to 500 observations and no conflicting merchant evidence, Sliplet can ask SystemLanguageModel.default to inspect a thumbnail of the prepared photo. It receives up to three candidate headings and twelve possible item-price pairs. No eligible choices means no generation. PDFs keep their existing path. The cloud reader is separate.
 
-The generated schema contains only a heading number and pair numbers. The local parser offers only unused, mutually nearest fragments that are still unresolved. It reads each amount directly from the printed token and retains both observation IDs. No new total, currency, rate, discount or digit can be generated. Invalid or repeated choices and generation failures leave the Vision extraction in place. Selected fields receive source-linked review prompts. Cancellation prevents publication.
+The generated schema contains only a heading number and pair numbers. The local parser offers only unused, mutually nearest fragments that are still unresolved. It reads each amount directly from the printed token and retains both observation IDs. No new total, currency, rate, discount or digit can be generated. Generation failures and responses without usable selections leave the Vision extraction in place. Selected fields receive source-linked review prompts. Cancellation prevents publication.
 
 The simulator tests inject selections, failures and cancellation. A separate macOS smoke test using the actual model and one fictional receipt chose the correct heading and item pair and rejected a distractor using the total. This single result does not measure real purchase accuracy or iPhone latency.
 
@@ -107,8 +107,8 @@ scoring only. Report checked and other finished records separately. Exact file d
 does not establish distinct purchases or held-out performance.
 
 The simulator counts merchant gates, offered candidates, model requests and outcomes.
-A missing candidate prevents selection. A rejected response can discard a valid merchant
-alongside an invalid pair. Rejection subtypes record the first failed check. A PDF can
+A missing candidate prevents selection. Before P35-10 an invalid pair could discard a valid merchant.
+Rejection subtypes now count invalid choices even when others are accepted. A PDF can
 bypass this reader. Model availability alone does not establish that a request was made.
 
 Item matches consume a predicted line once. Independent name and amount hits are unordered
@@ -116,3 +116,18 @@ and cannot establish correct pairing. Miss diagnostics search reconstructed OCR 
 alphanumeric name fragments and two-decimal price tokens. Repeated prices and substring
 matches can overstate evidence. A date miss without a supported date candidate could reflect
 OCR, layout or unsupported syntax. Never assign a total from token presence alone.
+
+## P35-10 · Independent selection validation
+
+When only merchant candidates are available, the on-device model receives a heading-only
+request. Mixed requests still use a single call. Zero means no merchant. Out-of-range
+indices are ignored and a repeated pair number is excluded entirely. Other valid choices
+survive independently. A pair cannot reuse an assigned observation. Each applied choice
+retains its review prompt and source references. The existing merchant eligibility gate,
+date and total parsing, and manual review requirements are unchanged.
+
+A model-selected merchant appears beside its printed heading in the correction view.
+The user must choose or enter a name and apply it. Until then the merchant stays missing.
+During simulator replay, merchantSuggested counts suggestions and pairApplied counts pairs.
+A response with at least one usable choice counts once as applied. A nonempty response
+with no usable choices counts as rejected. Acceptance does not establish correctness.

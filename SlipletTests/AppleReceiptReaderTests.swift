@@ -17,7 +17,7 @@ import Synchronization
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    func testInvalidPairIsDiagnosedWithoutPublishingAHeading() async throws {
+    func testInvalidPairPreservesHeadingSuggestion() async throws {
         let events = Mutex<[String]>([])
         let original = try fixture(), image = try photo()
         let result = try await AppleReceiptReader.$observer.withValue({ event in
@@ -28,7 +28,9 @@ import Synchronization
             }
         }
         XCTAssertNil(result.fields.merchant)
-        XCTAssertEqual(events.withLock { Array($0.suffix(2)) }, ["invalidPair", "rejected"])
+        XCTAssertEqual(result.suggestedMerchantHeading, original.lines[0])
+        XCTAssertEqual(result.fields.items.count, 1)
+        XCTAssertEqual(events.withLock { Array($0.suffix(3)) }, ["invalidPair", "merchantSuggested", "applied"])
         XCTAssertNil(AppleReceiptReader.observer)
     }
     #endif
@@ -36,31 +38,62 @@ import Synchronization
     func testModelCanOnlySelectPrintedEvidenceAndKeepsReviewOpen() async throws {
         let original = try fixture()
         let extraction = try await AppleReceiptReader.read(original, photo: photo()) { _, choices in
-            XCTAssertTrue(choices.contains("1. MAPLE GROVE MARKET"))
-            XCTAssertTrue(choices.contains("1. APPLE JUICE | 2.50"))
-            XCTAssertFalse(choices.contains("GREEN TEA"))
+            XCTAssertTrue(choices.prompt.contains("1. MAPLE GROVE MARKET"))
+            XCTAssertTrue(choices.prompt.contains("1. APPLE JUICE | 2.50"))
+            XCTAssertFalse(choices.prompt.contains("GREEN TEA"))
             return .init(merchant: 1, pairs: [1])
         }
         try extraction.validate()
         XCTAssertEqual(extraction.rawOCR, original.lines)
         let parsed = try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput)
-        XCTAssertEqual(parsed.merchant, original.lines[0].text)
+        XCTAssertNil(parsed.merchant)
+        XCTAssertEqual(extraction.suggestedMerchantHeading, original.lines[0])
         XCTAssertEqual(parsed.lines.map(\.amount), [250, 400])
         XCTAssertEqual(parsed.lines.first?.sourceLineIDs, [original.lines[2].id, original.lines[3].id])
         XCTAssertEqual(parsed.total, 650)
         XCTAssertNil(parsed.currency)
         let draft = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true)
+        XCTAssertTrue(draft.merchant.isEmpty)
         XCTAssertFalse(draft.sourceChecked)
         let checks = ReceiptReviewGuidance.checks(draft: draft, extraction: extraction)
         XCTAssertTrue(checks.contains { $0.target == .line(parsed.lines[0].id) })
         XCTAssertTrue(checks.contains { $0.target == .receipt })
     }
 
+    func testValidPairSurvivesInvalidHeadingAndExtraneousIndices() async throws {
+        let original = try fixture()
+        let result = try await AppleReceiptReader.read(original, photo: photo()) { _, choices in
+            XCTAssertFalse(choices.headingOnly)
+            return .init(merchant: .min, pairs: [0, 1, .max])
+        }
+        try result.validate()
+        XCTAssertNil(result.fields.merchant)
+        XCTAssertEqual(result.rawOCR, original.lines)
+        XCTAssertTrue(result.issues.contains { $0.code == "merchant_missing" })
+        XCTAssertNil(result.suggestedMerchantHeading)
+        let parsed = try JSONDecoder().decode(ParsedReceipt.self, from: result.rawParserOutput)
+        XCTAssertEqual(parsed.lines.map(\.amount), [250, 400])
+        XCTAssertEqual(parsed.lines.first?.sourceLineIDs, [original.lines[2].id, original.lines[3].id])
+    }
+
+    func testHeadingOnlyOmitsPairRequest() async throws {
+        let original = try fixture()
+        let input = OCRResult(lines: Array(original.lines.prefix(2)) + original.lines.suffix(2), revision: 3)
+        let result = try await AppleReceiptReader.read(input, photo: photo()) { _, choices in
+            XCTAssertTrue(choices.headingOnly)
+            XCTAssertFalse(choices.prompt.contains("Item-price pairs"))
+            return .init(merchant: 1, pairs: [])
+        }
+        XCTAssertNil(result.fields.merchant)
+        XCTAssertEqual(result.suggestedMerchantHeading, original.lines[0])
+        XCTAssertEqual(result.fields.items.count, 1)
+    }
+
     func testInvalidSelectionAndModelFailurePreserveVision() async throws {
         let original = try fixture()
         for pairs in [[0], [-1], [2], [1, 1]] {
             let extraction = try await AppleReceiptReader.read(original, photo: photo()) { _, _ in
-                .init(merchant: 1, pairs: pairs)
+                .init(merchant: 0, pairs: pairs)
             }
             XCTAssertNil(extraction.fields.merchant)
             XCTAssertEqual(extraction.fields.items.count, 1)

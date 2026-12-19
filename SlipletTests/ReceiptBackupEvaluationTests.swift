@@ -12,6 +12,15 @@ import XCTest
         var merchants = 0, correctMerchants = 0, dates = 0, correctDates = 0
         var totals = 0, correctTotals = 0, expectedItems = 0, predictedItems = 0, correctItems = 0
 
+        var suggestedMerchants = 0, exactSuggestions = 0, compactSuggestions = 0
+
+        mutating func checkSuggestion(_ heading: ReceiptOCRLine?, against merchant: String?) {
+            guard let heading, let merchant, !normalize(merchant).isEmpty else { return }
+            suggestedMerchants += 1
+            if normalize(heading.text) == normalize(merchant) { exactSuggestions += 1 }
+            if !compact(merchant).isEmpty && compact(heading.text) == compact(merchant) { compactSuggestions += 1 }
+        }
+
         var events: [String: Int] = [:]
         var missingMerchant = 0, missingDate = 0, missingTotal = 0
         var merchantMissInRows = 0, merchantMissInHeadings = 0, dateMissInCandidates = 0
@@ -198,6 +207,7 @@ import XCTest
             let group: WritableKeyPath<Report, Score> = label.checked ? \.reviewed : \.finishedWithoutCheck
             let trace = events.withLock { $0 }
             report[keyPath: group].events.merge(trace, uniquingKeysWith: +)
+            report[keyPath: group].checkSuggestion(reading?.extraction.suggestedMerchantHeading, against: label.fields.merchant)
             report[keyPath: group].add(reading?.draft.fields, against: label.fields, lines: reading?.extraction.rawOCR ?? [])
             if reading?.extraction.recognizer == "Apple Vision + Apple Intelligence" {
                 report[keyPath: group].intelligenceSelections += 1

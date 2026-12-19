@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-10 · On-device selection review
+
+The local reader requests only a heading when no product pairs are available. Invalid choices no longer discard unrelated valid evidence. Simulator replay found unreliable automatic name selection, so users explicitly choose a suggested heading when correcting a missing merchant.
+
 ## Today and Settings refinement · 2026-11-18
 
 Settings combines display options near the top and moves Wallet information to About at the bottom. Wallet/List share a local-date Today group using the existing section treatment. Native search cancellation resets home to newest and suppresses inherited content-transition animation. Twenty-two focused unit methods and three distinct fictional UI journeys passed across scoped runs. Device optical smoothness remains an owner check. Behavior, verification and screenshots.
