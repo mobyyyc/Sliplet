@@ -105,7 +105,7 @@ enum ExactInput {
 }
 
 enum ReceiptParser {
-    static let version = "p7-06-weight-extensions-0.7.2"
+    static let version = "p35-04-price-columns-0.8.0"
     struct Row { var text: String; var ids: [UUID]; var center: Double; var height: Double; var parts: [ReceiptOCRLine] }
     static func matches(_ pattern: String, _ text: String) -> [NSTextCheckingResult] {
         (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
@@ -336,36 +336,89 @@ enum ReceiptParser {
                 && merchant(r.text) == nil && dateCandidates(r.text).isEmpty
                 && first(#"\bCAD\b|CA\$|^\d+\s+(?:ST|AVE|ROAD|RD)\b"#, t) == nil
         }
-        let prices = input.indices.filter { isPrice(input[$0]) || isSummaryPrice(input[$0]) }
-        let descriptions = input.indices.filter { isDescription(input[$0]) }
+        let prices = input.map(isPrice)
+        let summaryPrices = input.map(isSummaryPrice)
+        let candidates = input.indices.filter { prices[$0] || summaryPrices[$0] }
+        guard !candidates.isEmpty else { return input }
+        var descriptions = Set<Int>(), summaries = Set<Int>()
+        for p in candidates {
+            for d in [p - 1, p + 1] where input.indices.contains(d) && isDescription(input[d]) {
+                descriptions.insert(d)
+                if summaryLabel(input[d].text) != nil { summaries.insert(d) }
+            }
+        }
         func distance(_ d: Int, _ p: Int) -> Double? {
             let a = input[d], b = input[p]
-            let summary = summaryLabel(a.text) != nil
-            guard summary ? isSummaryPrice(b) : isPrice(b) else { return nil }
+            let summary = summaries.contains(d)
+            guard descriptions.contains(d), summary ? summaryPrices[p] : prices[p] else { return nil }
             guard let right = a.parts.compactMap(\.boundingBox).map({ $0.x + $0.width }).max(),
                   let left = b.parts.compactMap(\.boundingBox).map(\.x).min(), left > right,
                   abs(a.center - b.center) <= min(a.height, b.height) * (summary ? 1.75 : 1) else { return nil }
-            if input.indices.contains(where: { $0 != d && $0 != p && input[$0].center > min(a.center, b.center)
-                && input[$0].center < max(a.center, b.center) }) { return nil }
             return abs(a.center - b.center) / min(a.height, b.height)
         }
-        func nearest(_ target: Int, _ choices: [Int], reversed: Bool) -> Int? {
-            let candidates = choices.compactMap { i -> (Int, Double)? in
+        // Rows are ordered. Only immediate neighbors can match without crossing a row.
+        func nearest(_ target: Int, reversed: Bool) -> Int? {
+            let neighbors = [target - 1, target + 1].filter(input.indices.contains)
+            let candidates = neighbors.compactMap { i -> (Int, Double)? in
                 (reversed ? distance(target, i) : distance(i, target)).map { (i, $0) }
             }.sorted { $0.1 < $1.1 }
             guard let best = candidates.first, candidates.count == 1 || candidates[1].1 - best.1 > 0.25 else { return nil }
             return best.0
         }
+        var pairs: [(description: Int, price: Int)] = []
+        for p in candidates {
+            guard let d = nearest(p, reversed: false), nearest(d, reversed: true) == p else { continue }
+            pairs.append((d, p))
+        }
+        let supported = knownRetailer ? Set<Int>() : supportedPriceColumn(input, pairs: pairs)
         var merged: [Int: Row] = [:], consumed = Set<Int>()
-        for p in prices {
-            guard let d = nearest(p, descriptions, reversed: false), nearest(d, prices, reversed: true) == p else { continue }
-            // Unknown-store product labels still compete for nearby prices, but
-            // only explicit summary labels may be merged without a retailer profile.
-            guard knownRetailer || summaryLabel(input[d].text) != nil else { continue }
+        for (d, p) in pairs {
+            guard knownRetailer || summaries.contains(d) || supported.contains(d) else { continue }
             var row = input[d]; row.text += " " + input[p].text; row.ids += input[p].ids; row.parts += input[p].parts
             merged[d] = row; consumed.insert(p)
         }
         return input.indices.compactMap { consumed.contains($0) ? nil : (merged[$0] ?? input[$0]) }
+    }
+
+    /// For unfamiliar stores, require three consecutive independent pairs in a
+    /// common layout. Price values and receipt totals never vote for a match.
+    private static func supportedPriceColumn(_ rows: [Row], pairs: [(description: Int, price: Int)]) -> Set<Int> {
+        guard pairs.count >= 3 else { return [] }
+        struct Sample {
+            let index: Int
+            let left, right, offset, height: Double
+        }
+        var supported = Set<Int>()
+        var window: [Sample] = []
+        for (d, p) in pairs {
+            let label = rows[d], amount = rows[p]
+            let height = min(label.height, amount.height)
+            let text = fieldText(label.text)
+            guard summaryLabel(text) == nil,
+                  first(#"^(?:HST|GST|PST|QST|TPS|TVQ|TAX|TAXES|DISCOUNT|COUPON|DEPOSIT|ADJUSTMENT|TIP|FEE|REFUND|RETURN)\b"#, text) == nil,
+                  first(#"^\$?\d{1,7}[.,]\d{2}(?:\s*[AEHN])?$"#, amount.text) != nil,
+                  let left = label.parts.compactMap(\.boundingBox).map(\.x).min(),
+                  let right = amount.parts.compactMap(\.boundingBox).map({ $0.x + $0.width }).max(),
+                  right >= 0.60, right - left >= 0.35 else {
+                window.removeAll()
+                continue
+            }
+            window.append(Sample(index: d, left: left, right: right,
+                                 offset: (label.center - amount.center) / height, height: height))
+            guard window.count == 3 else { continue }
+            defer { window.removeFirst() }
+            let anchor = window[1]
+            guard window.allSatisfy({ sample in
+                let gap = abs(rows[sample.index].center - rows[anchor.index].center)
+                return (sample.index == anchor.index ||
+                        (abs(sample.index - anchor.index) == 2 && gap <= 4 * min(sample.height, anchor.height)))
+                    && abs(sample.left - anchor.left) <= 0.04
+                    && abs(sample.right - anchor.right) <= 0.025
+                    && abs(sample.offset - anchor.offset) <= 0.20
+            }) else { continue }
+            supported.formUnion(window.map(\.index))
+        }
+        return supported
     }
 
     static func extensionMatches(_ quantity: ReceiptDecimal, rate: Int64, amount: Int64) -> Bool {

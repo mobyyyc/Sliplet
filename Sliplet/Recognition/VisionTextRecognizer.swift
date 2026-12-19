@@ -98,12 +98,18 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
         if deadline?.expired == true { throw ReceiptReadingFailure.timedOut }
         let lines = (request.results ?? []).compactMap { observation -> ReceiptOCRLine? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
-            let b = observation.boundingBox
-            let x = max(0, min(1, b.minX)), y = max(0, min(1, b.minY))
-            let box = try? ReceiptOCRBox(x: x, y: y, width: min(b.width, 1 - x), height: min(b.height, 1 - y))
+            let box = Self.visibleBox(observation.boundingBox)
             return ReceiptOCRLine(id: UUID(), text: candidate.string, engineConfidence: candidate.confidence, boundingBox: box)
         }
         return OCRResult(lines: lines, revision: request.revision)
+    }
+
+    /// Clip both edges. Moving the origin alone inflates partially visible rows.
+    static func visibleBox(_ bounds: CGRect) -> ReceiptOCRBox? {
+        let clipped = bounds.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !clipped.isEmpty else { return nil }
+        return try? ReceiptOCRBox(x: clipped.minX, y: clipped.minY, width: min(clipped.width, 1 - clipped.minX),
+                                  height: min(clipped.height, 1 - clipped.minY))
     }
 }
 

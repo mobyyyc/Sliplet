@@ -250,3 +250,53 @@ final class ReceiptRetailerParserTests: XCTestCase {
     }
 
 }
+
+extension ReceiptRetailerParserTests {
+    private func detachedColumn(offset: Double = -0.014) throws -> [ReceiptOCRLine] {
+        var source = [try box("FICTIONAL MARKET", x: 0.1, y: 0.90)]
+        for (index, name) in ["GREEN TEA", "红茶", "OAT MILK"].enumerated() {
+            let y = 0.76 - Double(index) * 0.052
+            source.append(try box(name, x: 0.1, y: y))
+            source.append(try box(index == 2 ? "3.75" : "2.50", x: 0.72, y: y + offset, width: 0.12))
+        }
+        return source
+    }
+
+    func testConsistentDetachedColumnPreservesRepeatedPricesAndGeometry() throws {
+        for offset in [-0.014, 0.014] {
+            let s = try detachedColumn(offset: offset)
+            let parsed = ReceiptParser.parse(Array(s.reversed()))
+            XCTAssertEqual(parsed.lines.map(\.description), ["GREEN TEA", "红茶", "OAT MILK"])
+            XCTAssertEqual(parsed.lines.map(\.amount), [250, 250, 375])
+            XCTAssertEqual(parsed.lines.map(\.sourceLineIDs), [1, 3, 5].map { [s[$0].id, s[$0 + 1].id] })
+            XCTAssertNil(parsed.currency)
+            XCTAssertNil(parsed.total)
+        }
+    }
+
+    func testMissingOrInconsistentPriceBreaksColumnEvidence() throws {
+        let s = try detachedColumn()
+        var missing = s
+        missing.remove(at: 4)
+        var drift = s
+        drift[4] = try box("2.50", x: 0.52, y: 0.694, width: 0.12)
+        var interrupted = s
+        interrupted.insert(try box("MEMBER", x: 0.1, y: 0.73), at: 3)
+        var summary = s
+        summary[5] = try box("TOTAL", x: 0.1, y: 0.656)
+        for values in [missing, drift, interrupted, summary] {
+            let parsed = ReceiptParser.parse(values)
+            XCTAssertTrue(parsed.lines.isEmpty)
+            let rows = ReceiptParser.interpretationRows(ReceiptParser.rows(values), knownRetailer: false)
+            XCTAssertEqual(rows.flatMap(\.ids).count, values.count)
+            XCTAssertEqual(Set(rows.flatMap(\.ids)), Set(values.map(\.id)))
+        }
+    }
+
+    func testVisionClipsPartialTextWithoutShiftingItsCenterInward() throws {
+        let box = try XCTUnwrap(ReceiptRecognitionJob.visibleBox(CGRect(x: -0.02, y: -0.01, width: 0.2, height: 0.04)))
+        XCTAssertEqual(box.width, 0.18, accuracy: 0.0001)
+        XCTAssertEqual(box.height, 0.03, accuracy: 0.0001)
+        XCTAssertNil(ReceiptRecognitionJob.visibleBox(CGRect(x: -0.3, y: 0, width: 0.2, height: 0.1)))
+    }
+}

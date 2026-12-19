@@ -64,3 +64,11 @@ After manual crop and rotation, the local photo reader inspects an oriented gray
 Vision receives transient upright pixels directly. Parsing uses straightened geometry. Both OCR passes map back through inverse deskew, then manual adjustments, for review against the original. Photos above 20 MP, expanded canvases above 22 MP, unsuitable previews and failed renders use the ordinary Vision input. PDF, cloud upload, manual region rereads and the P35-01 baseline harness keep their existing inputs.
 
 Synthetic tests cover both tilt directions, dark and light paper, low contrast, bypasses and a rotated receipt through Vision and review. Real purchase accuracy and on-device latency remain unmeasured.
+
+## P35-04 · Vision row geometry and detached prices
+
+Clip observations at the image boundary before grouping. The original Vision string, confidence and observation ID remain intact. Use adjacent rows for mutual nearest-neighbor matching. A competing candidate within a quarter of a line height keeps the match unresolved.
+
+An unfamiliar merchant can now have a detached price column when three consecutive pairs have consistent left and right edges, spacing and signed vertical offsets. A single loose price remains unresolved. Payment, summary and tax rows cannot establish a product column. Each merged row retains the original observations. Matching never uses a total or the equality of two prices.
+
+The fictional regressions cover repeated prices, inverted observation order, positive and negative offsets, missing amounts, interrupted columns and clipped boxes. Vision still uses the first candidate. Character accuracy and real purchase recall have not been measured for this change.
