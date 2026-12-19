@@ -78,7 +78,8 @@ final class ReceiptPreparedBackup: @unchecked Sendable {
 /// its sequence number and the exact header; the encrypted manifest fixes the number of frames.
 /// No compression, paths, ZIP extraction, or plaintext temporary receipts are used.
 enum ReceiptBackupArchive {
-    static let maximumBytes = 256 * 1024 * 1024
+    // Archive offsets are 64-bit. Individual frames keep the existing small bounds.
+    static let maximumBytes = 8 * 1024 * 1024 * 1024
     static let maximumReceipts = 1_000
     static let rounds: UInt32 = 600_000
     static let magic = Data("SLIPLETBK001".utf8)

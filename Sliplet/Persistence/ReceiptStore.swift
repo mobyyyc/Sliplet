@@ -929,14 +929,16 @@ actor ReceiptStore {
                 try writer.write(JSONEncoder().encode(manifest), maximum: 16_384, permit: permit)
                 // Query identities only. Never load every encrypted image into memory at once.
                 for row in try database.run("SELECT id FROM receipts ORDER BY id") {
-                    try permit.check()
-                    guard case .text(let text) = row[0], let id = UUID(uuidString: text), let record = try load(id) else {
-                        throw ReceiptStoreError.corruptStore
+                    try autoreleasepool {
+                        try permit.check()
+                        guard case .text(let text) = row[0], let id = UUID(uuidString: text), let record = try load(id) else {
+                            throw ReceiptStoreError.corruptStore
+                        }
+                        let bytes = try Self.asset(record, db: database, cipher: cipher)
+                        try Self.validateBackupEntry(record, bytes: bytes)
+                        try writer.write(JSONEncoder().encode(record), maximum: Self.maximumRecordBytes, permit: permit)
+                        try writer.write(bytes, maximum: Self.maximumAssetBytes, permit: permit)
                     }
-                    let bytes = try Self.asset(record, db: database, cipher: cipher)
-                    try Self.validateBackupEntry(record, bytes: bytes)
-                    try writer.write(JSONEncoder().encode(record), maximum: Self.maximumRecordBytes, permit: permit)
-                    try writer.write(bytes, maximum: Self.maximumAssetBytes, permit: permit)
                 }
                 if !list.items.isEmpty {
                     try writer.write(JSONEncoder().encode(list), maximum: Self.maximumRecordBytes, permit: permit)
@@ -1015,16 +1017,18 @@ actor ReceiptStore {
         try database.transaction(permit: permit) {
             var ids = Set<UUID>(), assets = Set<UUID>()
             for _ in 0..<manifest.receiptCount {
-                try permit.check()
-                let record: ReceiptRecord
-                do { record = try JSONDecoder().decode(ReceiptRecord.self, from: reader.read(maximum: Self.maximumRecordBytes, permit: permit)) }
-                catch let error as ReceiptBackupError { throw error }
-                catch is CancellationError { throw CancellationError() }
-                catch { throw ReceiptBackupError.invalidArchive }
-                let bytes = try reader.read(maximum: Self.maximumAssetBytes, permit: permit)
-                guard ids.insert(record.id).inserted, assets.insert(record.asset.id).inserted else { throw ReceiptBackupError.invalidArchive }
-                try Self.validateBackupEntry(record, bytes: bytes)
-                try insertBackupEntry(record, bytes: bytes)
+                try autoreleasepool {
+                    try permit.check()
+                    let record: ReceiptRecord
+                    do { record = try JSONDecoder().decode(ReceiptRecord.self, from: reader.read(maximum: Self.maximumRecordBytes, permit: permit)) }
+                    catch let error as ReceiptBackupError { throw error }
+                    catch is CancellationError { throw CancellationError() }
+                    catch { throw ReceiptBackupError.invalidArchive }
+                    let bytes = try reader.read(maximum: Self.maximumAssetBytes, permit: permit)
+                    guard ids.insert(record.id).inserted, assets.insert(record.asset.id).inserted else { throw ReceiptBackupError.invalidArchive }
+                    try Self.validateBackupEntry(record, bytes: bytes)
+                    try insertBackupEntry(record, bytes: bytes)
+                }
             }
             if let shoppingCount {
                 let bytes = try reader.read(maximum: Self.maximumRecordBytes, permit: permit)
@@ -1169,17 +1173,19 @@ actor ReceiptStore {
                 let (preview, mergedList, mergedWallets) = try backupMergePlan(prepared, staged: staged, stagingCipher: stagingCipher, permit: permit)
                 guard preview == expected else { throw ReceiptBackupError.changedPreview }
                 for row in try staged.run("SELECT id FROM receipts ORDER BY id") {
-                    try permit.check()
-                    guard case .text(let text) = row[0], let id = UUID(uuidString: text) else { throw ReceiptBackupError.invalidArchive }
-                    if try load(id) != nil { continue }
-                    guard let payloadRow = try staged.run("SELECT payload FROM receipts WHERE id = ?", [.text(text)]).first,
-                          case .blob(let payload) = payloadRow[0] else { throw ReceiptBackupError.invalidArchive }
-                    let record = try Self.decode(payload, id: id, cipher: stagingCipher)
-                    let bytes = try Self.asset(record, db: staged, cipher: stagingCipher)
-                    try Self.validateBackupEntry(record, bytes: bytes)
-                    try insertBackupEntry(record, bytes: bytes)
-                    if let reminder = preview.returns[id] {
-                        try writeReturnReminder(reminder, for: id)
+                    try autoreleasepool {
+                        try permit.check()
+                        guard case .text(let text) = row[0], let id = UUID(uuidString: text) else { throw ReceiptBackupError.invalidArchive }
+                        if try load(id) != nil { return }
+                        guard let payloadRow = try staged.run("SELECT payload FROM receipts WHERE id = ?", [.text(text)]).first,
+                              case .blob(let payload) = payloadRow[0] else { throw ReceiptBackupError.invalidArchive }
+                        let record = try Self.decode(payload, id: id, cipher: stagingCipher)
+                        let bytes = try Self.asset(record, db: staged, cipher: stagingCipher)
+                        try Self.validateBackupEntry(record, bytes: bytes)
+                        try insertBackupEntry(record, bytes: bytes)
+                        if let reminder = preview.returns[id] {
+                            try writeReturnReminder(reminder, for: id)
+                        }
                     }
                 }
                 do {

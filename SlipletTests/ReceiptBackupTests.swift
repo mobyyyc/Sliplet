@@ -487,6 +487,35 @@ import CryptoKit
         }
         try await source.close()
     }
+    #if targetEnvironment(simulator)
+    func testBackupBeyondLegacySizeRoundTripsEveryOriginal() async throws {
+        let source = try store()
+        let fixture = SplitFixture.record(amounts: [101, 200], adjustments: [(.tax, 3)])
+        // Padding after the PNG end marker exercises large files without a large raster.
+        var bytes = try SyntheticFixture.imageData()
+        bytes.append(Data(repeating: 0, count: 16 * 1024 * 1024))
+        var originals = [UUID: Data]()
+        for index in 0..<16 {
+            bytes[bytes.count - 1] = UInt8(index)
+            let record = try await source.create(extraction: fixture.original, originalImage: bytes, mediaType: "image/png")
+            originals[record.id] = record.asset.sha256
+        }
+        let file = try await backup(source)
+        try await source.close()
+        XCTAssertGreaterThan(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, 256 * 1024 * 1024)
+        let staged = try await prepare(file)
+        let destination = try store(key: 0x75)
+        let preview = try await destination.previewBackup(staged, permit: ReceiptOperationPermit())
+        XCTAssertEqual(preview.added, originals.count)
+        _ = try await destination.mergeBackup(staged, expected: preview, permit: ReceiptOperationPermit())
+        for (id, digest) in originals {
+            let restored = try await destination.originalImage(receiptID: id)
+            XCTAssertEqual(Data(SHA256.hash(data: restored)), digest)
+        }
+        try await destination.close()
+    }
+    #endif
+
     func testMalformedLengthsUnknownVersionAndLimitsFailBeforeUnboundedRead() async throws {
         let source = try store(); let url = try await backup(source), original = try Data(contentsOf: url)
         var unknown = original; unknown[0] ^= 1
