@@ -21,15 +21,14 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
         lock.lock(); let stopped = cancelled; lock.unlock()
         if stopped || Task.isCancelled { throw CancellationError() }
     }
-    /// Automatic promotion remains off: the development corpus did not demonstrate
-    /// a safe gain. The actual import lab explicitly opts into this bounded engine.
+    /// Photo imports check near-miss headers. Broader retry triggers remain lab-only.
     func run(_ image: ReceiptImage, adaptive: Bool = false, pixels: CGImage? = nil,
-             reader: ((Bool, TimeInterval?) throws -> OCRResult)? = nil) throws -> OCRResult {
+             checkMerchant: Bool = false, reader: ((Bool, TimeInterval?) throws -> OCRResult)? = nil) throws -> OCRResult {
         try checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
         let baseline = try reader?(false, nil) ?? recognize(image, pixels: pixels, correction: false, timeout: nil)
         try checkCancellation()
-        guard adaptive else { return baseline }
+        guard adaptive || (checkMerchant && ReceiptAdaptiveReading.hasRetryTarget(baseline)) else { return baseline }
         let pass = ReceiptReadingPass(lines: baseline.lines, revision: baseline.revision, usesLanguageCorrection: false)
         // Never allow optional extra evidence to make a previously usable import unsavable.
         guard (try? pass.validate()) != nil else { return baseline }
@@ -42,9 +41,13 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
         let uncertain = parsed.total == nil || parsed.lines.isEmpty || parsed.issues.contains {
             ["unpaired_amount", "item_amount_ambiguous", "amount_unparsed_check_source", "unpriced_source_row"].contains($0.code)
         }
-        guard uncertain else { return result(.notNeeded) }
+        if !adaptive {
+            guard parsed.merchant == nil, !parsed.issues.contains(where: {
+                ["merchant_conflicting", "currency_conflicting", "geometry_incomplete"].contains($0.code)
+            }) else { return baseline }
+        } else if !uncertain { return result(.notNeeded) }
         guard ProcessInfo.processInfo.systemUptime - start <= 1.2,
-              Int64(image.pixelWidth) * Int64(image.pixelHeight) <= 20_000_000 else { return result(.budgetExceeded) }
+              Int64(pixels?.width ?? image.pixelWidth) * Int64(pixels?.height ?? image.pixelHeight) <= 20_000_000 else { return result(.budgetExceeded) }
         try checkCancellation()
         do {
             let retryStart = ProcessInfo.processInfo.systemUptime
@@ -53,7 +56,8 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
             guard ProcessInfo.processInfo.systemUptime - retryStart <= 1.25 else { throw ReceiptReadingFailure.timedOut }
             let candidatePass = ReceiptReadingPass(lines: candidate.lines, revision: candidate.revision, usesLanguageCorrection: true)
             try candidatePass.validate()
-            let outcome: ReceiptReadingEvidence.Outcome = ReceiptAdaptiveReading.shouldSelect(baseline: baseline, corrected: candidate) ? .correctionSelected : .baselineRetained
+            let outcome: ReceiptReadingEvidence.Outcome = ReceiptAdaptiveReading.shouldSelect(baseline: baseline, corrected: candidate, parsed: parsed) ? .correctionSelected : .baselineRetained
+            try checkCancellation()
             let output = result(outcome, candidate)
             try output.readingEvidence?.validate(selectedLines: output.lines)
             return output
@@ -144,49 +148,52 @@ private final class ReceiptReadingDeadline: @unchecked Sendable {
 }
 
 enum ReceiptAdaptiveReading {
-    /// Labels, reconciliation and OCR confidence are never selection inputs. Require
-    /// spatially matching observations, unchanged number strings and preservation of
-    /// every baseline interpretation before accepting a strictly additional field.
-    static func shouldSelect(baseline: OCRResult, corrected: OCRResult) -> Bool {
-        guard baseline.lines.count == corrected.lines.count,
+    static func hasRetryTarget(_ baseline: OCRResult) -> Bool {
+        guard baseline.lines.prefix(12).contains(where: { ReceiptMerchantDirectory.retryTarget($0.text) != nil }) else { return false }
+        let headings = ReceiptParser.merchantHeadingCandidates(from: baseline.lines)
+        return headings.filter { ReceiptMerchantDirectory.retryTarget($0.text) != nil }.count == 1
+    }
+
+    /// A second pass may identify one missing merchant. It must preserve all
+    /// financial text, line order, source associations and discount ownership.
+    static func shouldSelect(baseline: OCRResult, corrected: OCRResult, parsed: ParsedReceipt? = nil) -> Bool {
+        guard baseline.revision == corrected.revision, baseline.lines.count == corrected.lines.count,
               Set(baseline.lines.map(\.id)).count == baseline.lines.count,
               Set(corrected.lines.map(\.id)).count == corrected.lines.count else { return false }
+        var changed: UUID?
         for (a, b) in zip(baseline.lines, corrected.lines) {
             guard let x = a.boundingBox, let y = b.boundingBox,
                   abs(x.x-y.x) < 0.02, abs(x.y-y.y) < 0.02,
-                  abs(x.width-y.width) < 0.04, abs(x.height-y.height) < 0.02 else { return false }
-            func numbers(_ text: String) -> [String] {
-                ReceiptParser.matches(#"[-+]?\s*[$€£¥]?\s*\d+(?:[.,:/-]\d+)*(?:\s*%)?-?"#, text).compactMap {
-                    Range($0.range, in: text).map { String(text[$0]).filter { !$0.isWhitespace } }
-                }
+                  abs(x.width-y.width) < 0.04, abs(x.height-y.height) < 0.02,
+                  abs((x.y + x.height / 2) - (y.y + y.height / 2)) < min(x.height, y.height) * 0.4 else { return false }
+            guard a.text != b.text else { continue }
+            guard changed == nil, let target = ReceiptMerchantDirectory.retryTarget(a.text),
+                  ReceiptMerchantDirectory.match(b.text) != nil,
+                  let confidence = b.engineConfidence, confidence >= 0.75, confidence >= (a.engineConfidence ?? 0) else { return false }
+            // Match the entire expected header, preserving any printed currency.
+            func compact(_ text: String) -> String { ReceiptParser.fieldText(text).filter { !$0.isWhitespace } }
+            let currency = ReceiptParser.first(#"\s+(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)\s*$"#, a.text) ?? ""
+            guard compact(b.text) == target + compact(currency) else { return false }
+            changed = a.id
+        }
+        guard let changed, ReceiptParser.merchantHeadingCandidates(from: baseline.lines).contains(where: { $0.id == changed }) else { return false }
+        let a = parsed ?? ReceiptParser.parse(baseline.lines), b = ReceiptParser.parse(corrected.lines)
+        guard a.merchant == nil, b.merchant != nil,
+              !a.issues.contains(where: { ["merchant_conflicting", "currency_conflicting"].contains($0.code) }),
+              a.date == b.date, a.currency == b.currency, a.subtotal == b.subtotal, a.total == b.total,
+              a.lines.count == b.lines.count else { return false }
+        let sources = Dictionary(uniqueKeysWithValues: zip(corrected.lines, baseline.lines).map { ($0.id, $1.id) })
+        let items = Dictionary(uniqueKeysWithValues: zip(b.lines, a.lines).map { ($0.id, $1.id) })
+        for (before, after) in zip(a.lines, b.lines) {
+            var mapped = after
+            mapped.id = before.id
+            mapped.sourceLineIDs = after.sourceLineIDs.compactMap { sources[$0] }
+            if case let .item(id) = after.discountScope {
+                guard let original = items[id] else { return false }
+                mapped.discountScope = .item(original)
             }
-            func currencies(_ text: String) -> [String] {
-                ReceiptParser.matches(#"\b(?:CAD|USD|EUR|GBP|CNY|HKD|JPY)\b|CA\$|US\$|HK\$"#, text).compactMap {
-                    Range($0.range, in: text).map { String(text[$0]).uppercased() }
-                }
-            }
-            guard numbers(a.text) == numbers(b.text), currencies(a.text) == currencies(b.text) else { return false }
+            guard mapped == before else { return false }
         }
-        let a = ReceiptParser.parse(baseline.lines), b = ReceiptParser.parse(corrected.lines)
-        guard !a.issues.contains(where: { $0.code == "currency_conflicting" }),
-              a.merchant == nil || a.merchant == b.merchant,
-              a.date == nil || a.date == b.date, a.currency == nil || a.currency == b.currency,
-              a.subtotal == nil || a.subtotal == b.subtotal, a.total == nil || a.total == b.total else { return false }
-        let baselineIDs = Dictionary(uniqueKeysWithValues: zip(corrected.lines, baseline.lines).map { ($0.id, $1.id) })
-        func signature(_ line: ParsedReceipt.Line, mapping: [UUID: UUID] = [:]) -> Data? {
-            guard let data = try? JSONEncoder().encode(line),
-                  var value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-            value.removeValue(forKey: "id")
-            value["sourceLineIDs"] = line.sourceLineIDs.map { (mapping[$0] ?? $0).uuidString }.sorted()
-            return try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
-        }
-        var remaining = b.lines.compactMap { signature($0, mapping: baselineIDs) }
-        for line in a.lines {
-            guard let key = signature(line), let index = remaining.firstIndex(of: key) else { return false }
-            remaining.remove(at: index)
-        }
-        return b.lines.count > a.lines.count || (a.merchant == nil && b.merchant != nil)
-            || (a.date == nil && b.date != nil) || (a.currency == nil && b.currency != nil)
-            || (a.subtotal == nil && b.subtotal != nil) || (a.total == nil && b.total != nil)
+        return true
     }
 }

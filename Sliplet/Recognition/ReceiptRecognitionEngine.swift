@@ -56,7 +56,7 @@ struct VisionReceiptReader: ReceiptReader {
         if prepared.pdfBytes != nil {
             extraction = try ReceiptPDF.read(prepared) { try job.run(prepared, adaptive: adaptive) }
         } else {
-            let result = try job.run(prepared, adaptive: adaptive, pixels: enhanced?.pixels)
+            let result = try job.run(prepared, adaptive: adaptive, pixels: enhanced?.pixels, checkMerchant: !adaptive)
             ReceiptImportTiming.end(.localVision, since: visionStarted)
             try Task.checkCancellation()
             extraction = try adjustment.sourceEvidence(ReceiptParser.extraction(result), undoDeskew: enhanced?.originalBox)

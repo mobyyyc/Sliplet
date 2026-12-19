@@ -32,6 +32,20 @@ enum ReceiptMerchantDirectory {
         }
         return previous.last ?? 0
     }
+    /// A near miss can request another Vision pass, never establish an identity.
+    static func retryTarget(_ text: String) -> String? {
+        guard text.count <= 32 else { return nil }
+        let header = ReceiptParser.fieldText(text).trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: #"\s+(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)$"#, with: "", options: .regularExpression)
+            .filter { !$0.isWhitespace }
+        guard header.allSatisfy({ $0.isLetter || $0 == "&" }) else { return nil }
+        for name in ["NOFRILLS", "COSTCO", "COSTCOWHOLESALE", "T&TSUPERMARKET"]
+            where abs(header.count - name.count) <= 1 && editDistance(header, name) == 1 {
+            return name
+        }
+        return nil
+    }
+
     static func match(_ text: String) -> Match? {
         var normalized = text.precomposedStringWithCompatibilityMapping
             .trimmingCharacters(in: .whitespacesAndNewlines)

@@ -80,3 +80,11 @@ The local review draft can omit a trailing multiplication or weight expression f
 A separated minus can be joined to a single printed amount on explicitly labeled discount rows. Only explicit order, basket or subtotal discount and coupon labels assign subtotal scope automatically. Item references still require one unique matching product. Tax rows now include printed marker definitions and sales tax labels. Rates come from printed percentages. No tax is computed from the basket.
 
 Coverage uses fictional rows and simulator review, import and split tests. This change has no live model dependency or measured real-world accuracy delta.
+
+## P35-06 · Confidence and local correction
+
+Photo import allows one extra local Vision pass with language correction for a single header one letter away from a supported long merchant name. Edit distance only triggers a reread. The second pass must independently identify the expected merchant, retain the currency and change no other observation text. Selection requires aligned boxes, confidence at least 0.75 without regression on the header, and identical parsed financial fields, dates, item order, source references and discount ownership. Both reads are retained. The existing 1.2-second first-pass gate, 20 MP pixel budget and 1.25-second retry deadline limit additional work. Broader retry triggers remain for evaluation only.
+
+Review calls attention to a corrected merchant and linked amounts or inline summaries on Vision lines below 0.5 confidence. The initial warning survives an accepted merchant correction. These thresholds are heuristics, not calibrated probabilities. Advisories do not modify amounts, mark the source checked or waive reconciliation.
+
+Fictional simulator fixtures verify policy decisions, fallback, cancellation and persistence. Real-world improvement, frequency of eligible headers and phone latency are unmeasured.

@@ -2,7 +2,7 @@ import Foundation
 
 /// Optional comparison and correction guidance alongside the finish requirements.
 struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
-    enum Target: Equatable, Sendable { case receipt, currency, date, subtotal, total, line(UUID), source }
+    enum Target: Hashable, Sendable { case receipt, currency, date, subtotal, total, line(UUID), source }
     let id: String
     let title: String
     let message: String
@@ -145,6 +145,47 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
                     sourceLineIDs: Array(Set(required.sourceLineIDs + group.sourceLineIDs)).sorted { $0.uuidString < $1.uuidString },
                     requiresCorrection: true)
             } else { result.append(group) }
+        }
+        // Vision confidence is a review hint, never a probability or an edit.
+        if let extraction {
+            let original = extraction.readingEvidence.flatMap {
+                $0.outcome == .correctionSelected ? $0.baseline.lines : nil
+            }
+            if let original, !result.contains(where: { $0.target == .receipt }) {
+                let ids = zip(original, extraction.rawOCR).compactMap { old, new in
+                    old.text != new.text && ReceiptParser.merchant(new.text) != nil ? new.id : nil
+                }
+                if !ids.isEmpty {
+                    append("merchant-reread", "Check the merchant", "A second reading identified the store. Compare it with the header.",
+                           .receipt, ids, required: false)
+                }
+            }
+            let weak = extraction.rawOCR.enumerated().compactMap { index, line -> ReceiptOCRLine? in
+                let previous = original.flatMap { $0.indices.contains(index) ? $0[index] : nil }
+                let priorScore = previous?.text == line.text ? previous?.engineConfidence : nil
+                guard min(priorScore ?? 1, line.engineConfidence ?? 1) < 0.5,
+                      !ReceiptParser.monetaryTokens(line.text).isEmpty else { return nil }
+                return line
+            }
+            if !weak.isEmpty {
+                let weakIDs = Set(weak.map(\.id))
+                var covered = Set(result.map(\.target))
+                for line in draft.lines where !weakIDs.isDisjoint(with: line.sourceLineIDs) {
+                    guard covered.insert(.line(line.id)).inserted else { continue }
+                    append("weak-price-" + line.id.uuidString, "Check the line amount",
+                           "The printed amount was hard to read. Compare its digits and sign with the original.",
+                           .line(line.id), line.sourceLineIDs, required: false)
+                }
+                for observation in weak {
+                    guard let label = ReceiptParser.summaryLabel(observation.text) else { continue }
+                    let target: Target = label.kind == .subtotal ? .subtotal : .total
+                    guard covered.insert(target).inserted else { continue }
+                    append(target == .total ? "weak-total" : "weak-subtotal",
+                           target == .total ? "Check the total" : "Check the subtotal",
+                           "Compare the amount with the original, even if the numbers add up.",
+                           target, [observation.id], required: false)
+                }
+            }
         }
         if let difference = (reconciliation ?? draft.reconciliation).difference, difference != 0 {
             append("difference", "Check the difference", "Compare every purchase and adjustment with the original. Matching totals alone never confirms accuracy.", .total)

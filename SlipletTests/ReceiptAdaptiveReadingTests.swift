@@ -45,6 +45,68 @@ import XCTest
         } catch ReceiptValidationError.invalidEvidence {}
     }
 
+    func testPhotoRetryRequiresANearMissAndKeepsBothReads() throws {
+        let (baseline, candidate) = try pair()
+        let output = try ReceiptRecognitionJob().run(image(), checkMerchant: true) { correction, _ in
+            correction ? candidate : baseline
+        }
+        XCTAssertEqual(output.readingEvidence?.outcome, .correctionSelected)
+        XCTAssertEqual(output.readingEvidence?.baseline.lines, baseline.lines)
+        let extraction = try ReceiptParser.extraction(output)
+        let draft = ReceiptReviewDraft(parsed: ReceiptParser.parse(output.lines))
+        let check = ReceiptReviewGuidance.checks(draft: draft, extraction: extraction).first { $0.id == "merchant-reread" }
+        XCTAssertEqual(check?.sourceLineIDs, [candidate.lines[0].id])
+        XCTAssertEqual(check?.requiresCorrection, false)
+        for title in ["NO FRILLS CAD", "UNKNOWN MARKET", "COMPARE WITH COSTCO", "C0STCO"] {
+            let original = try result([title, "APPLES 1.00"])
+            let read = try ReceiptRecognitionJob().run(image(), checkMerchant: true) { correction, _ in
+                XCTAssertFalse(correction)
+                return original
+            }
+            XCTAssertNil(read.readingEvidence)
+        }
+    }
+
+    func testMerchantCannotWinByChangingOtherTextOrLosingConfidence() throws {
+        let (baseline, candidate) = try pair()
+        for (index, text, confidence) in [(0, "COSTCO CAD", Float(1)), (0, "NO FRILLS CAD", 0.4),
+                                          (0, "NO FRILLS USD", 1), (3, "TOTAL 1.23", 1)] {
+            var lines = candidate.lines
+            lines[index] = ReceiptOCRLine(id: UUID(), text: text, engineConfidence: confidence, boundingBox: lines[index].boundingBox)
+            XCTAssertFalse(ReceiptAdaptiveReading.shouldSelect(baseline: baseline, corrected: OCRResult(lines: lines, revision: 3)))
+        }
+    }
+
+    func testMerchantRereadCannotClearWeakAmountWarning() throws {
+        let (baseline, candidate) = try pair()
+        var lines = baseline.lines
+        let price = lines[2]
+        lines[2] = ReceiptOCRLine(id: price.id, text: price.text, engineConfidence: 0.2, boundingBox: price.boundingBox)
+        let read = try ReceiptRecognitionJob().run(image(), checkMerchant: true) { correction, _ in
+            correction ? candidate : OCRResult(lines: lines, revision: 3)
+        }
+        XCTAssertEqual(read.readingEvidence?.outcome, .correctionSelected)
+        let extraction = try ReceiptParser.extraction(read)
+        let draft = ReceiptReviewDraft(parsed: try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput))
+        let checks = ReceiptReviewGuidance.checks(draft: draft, extraction: extraction)
+        XCTAssertEqual(checks.first { $0.id.hasPrefix("weak-price-") }?.sourceLineIDs, [candidate.lines[2].id])
+    }
+
+    func testWeakPricesAreAdvisoryEvenWhenReconciled() throws {
+        let lines = try result(["NO FRILLS CAD", "2026-10-07", "APPLES 1.23", "SUBTOTAL 1.23", "TOTAL 1.23"]).lines
+        let weak = lines.enumerated().map { index, line in
+            ReceiptOCRLine(id: line.id, text: line.text, engineConfidence: index == 3 ? nil : 0.25, boundingBox: line.boundingBox)
+        }
+        let extraction = try ReceiptParser.extraction(OCRResult(lines: weak, revision: 3))
+        let parsed = try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput)
+        let draft = ReceiptReviewDraft(parsed: parsed)
+        let checks = ReceiptReviewGuidance.checks(draft: draft, extraction: extraction).filter { $0.id.hasPrefix("weak-") }
+        XCTAssertEqual(checks.map(\.sourceLineIDs), [[lines[2].id], [lines[4].id]])
+        XCTAssertTrue(checks.allSatisfy { !$0.requiresCorrection })
+        XCTAssertEqual(draft.lines.first?.amount, "1.23")
+        XCTAssertFalse(draft.sourceChecked)
+    }
+
     func testDefaultPathRunsOnlyBaselineAndLeavesEvidenceAbsent() throws {
         let baseline = try incomplete(), job = ReceiptRecognitionJob()
         var calls: [Bool] = []

@@ -3,7 +3,7 @@ import Foundation
 /// T03's geometric row grouping and deterministic parser, ported to Swift.
 /// OCR observations and parser output are retained separately. No inferred tax arithmetic.
 struct ParsedReceipt: Codable, Sendable {
-    struct Line: Codable, Sendable {
+    struct Line: Codable, Equatable, Sendable {
         var kind: String
         var description: String
         var amount: Int64
