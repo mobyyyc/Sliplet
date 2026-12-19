@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Local simulator replay. Use --smoke or pass one .slipletbackup. Only aggregate results leave staging."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+import threading
+
+SUITE = "SlipletTests/ReceiptBackupEvaluationTests"
+
+
+def run(root, args):
+    destination = "platform=iOS Simulator,id=" + args.simulator
+    build = root / "build"
+    common = ["-destination", destination, "-only-testing:" + SUITE, "-parallel-testing-enabled", "NO"]
+
+    def xcode(*flags):
+        with (root / "xcode.log").open("wb") as log:
+            result = subprocess.run(["xcodebuild", *flags, *common], stdout=log, stderr=log)
+        if result.returncode:
+            if args.smoke:
+                print((root / "xcode.log").read_text(errors="replace")[-2000:])
+            raise SystemExit("Evaluation failed at " + flags[0] + ". Check simulator, archive and password.")
+
+    xcode("build-for-testing", "-scheme", "Sliplet", "-derivedDataPath", str(build))
+    runner, = (build / "Build/Products").glob("*.xctestrun")
+    plan = plistlib.loads(runner.read_bytes())
+    plan["SlipletTests"].setdefault("EnvironmentVariables", {})["SLIPLET_EVALUATION_ROOT"] = str(root)
+    runner.write_bytes(plistlib.dumps(plan))
+    if args.smoke:
+        (root / "smoke").touch()
+        password = b"fictional-smoke-password"
+    else:
+        shutil.copyfile(args.archive, root / "input.slipletbackup")
+        dialog = 'text returned of (display dialog "Sliplet · Local backup evaluation" default answer "" with hidden answer)'
+        result = subprocess.run(["osascript", "-e", dialog], stdout=subprocess.PIPE)
+        if result.returncode or not result.stdout.rstrip(b"\n"):
+            raise SystemExit("Cancelled.")
+        password = result.stdout.removesuffix(b"\n")
+    pipe = root / "password"
+    os.mkfifo(pipe, 0o600)
+
+    def deliver():
+        with pipe.open("wb") as stream:
+            stream.write(password)
+
+    threading.Thread(target=deliver, daemon=True).start()
+    xcode("test-without-building", "-xctestrun", str(runner))
+    report = json.loads((root / "report.json").read_bytes())
+    print(json.dumps(report, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", nargs="?", type=Path)
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--simulator", required=True, help="iOS Simulator UDID")
+    options = parser.parse_args()
+    if options.smoke == bool(options.archive):
+        parser.error("Specify exactly one archive or --smoke")
+    if options.archive:
+        options.archive = options.archive.resolve(strict=True)
+    os.chdir(Path(__file__).resolve().parents[1])
+    with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
+        run(Path(directory), options)
