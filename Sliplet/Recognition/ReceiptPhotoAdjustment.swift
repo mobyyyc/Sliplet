@@ -69,11 +69,12 @@ struct ReceiptPhotoAdjustment: Codable, Equatable, Sendable {
         let y = max(0, 1 - bottom)
         return try ReceiptOCRBox(x: x, y: y, width: min(right - x, 1 - x), height: min(bottom - top, 1 - y))
     }
-    func sourceEvidence(_ extraction: ReceiptExtraction) throws -> ReceiptExtraction {
-        guard !isIdentity else { return extraction }
+    func sourceEvidence(_ extraction: ReceiptExtraction,
+                        undoDeskew: ((ReceiptOCRBox) throws -> ReceiptOCRBox)? = nil) throws -> ReceiptExtraction {
+        guard !isIdentity || undoDeskew != nil else { return extraction }
         func lines(_ values: [ReceiptOCRLine]) throws -> [ReceiptOCRLine] {
             try values.map { ReceiptOCRLine(id: $0.id, text: $0.text, engineConfidence: $0.engineConfidence,
-                                           boundingBox: try $0.boundingBox.map(originalBox)) }
+                                           boundingBox: try $0.boundingBox.map { box in try originalBox(undoDeskew?(box) ?? box) }) }
         }
         func pass(_ p: ReceiptReadingPass) throws -> ReceiptReadingPass {
             try ReceiptReadingPass(lines: lines(p.lines), revision: p.revision, usesLanguageCorrection: p.usesLanguageCorrection)

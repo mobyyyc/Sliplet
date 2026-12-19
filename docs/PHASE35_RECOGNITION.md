@@ -56,3 +56,11 @@ ReceiptRecognitionEngine runs one caller-selected reader and checks cancellation
 - ReceiptReading retains the checkpoint keys extraction and draft. Existing review and arithmetic gates still apply.
 
 Simulator tests exercise fictional input and mock transports. Apple Intelligence inference and accuracy comparisons remain future work.
+
+## P35-03 · Local photo preprocessing
+
+After manual crop and rotation, the local photo reader inspects an oriented grayscale thumbnail up to 512 pixels on its long side. It estimates text slope from horizontal edge projections over ±10 degrees. Rotation requires at least 1 degree and a score gain above 20%. Uneven tile highlights trigger illumination correction. Weak edges trigger mild sharpening. These are heuristics and cannot recover missing text.
+
+Vision receives transient upright pixels directly. Parsing uses straightened geometry. Both OCR passes map back through inverse deskew, then manual adjustments, for review against the original. Photos above 20 MP, expanded canvases above 22 MP, unsuitable previews and failed renders use the ordinary Vision input. PDF, cloud upload, manual region rereads and the P35-01 baseline harness keep their existing inputs.
+
+Synthetic tests cover both tilt directions, dark and light paper, low contrast, bypasses and a rotated receipt through Vision and review. Real purchase accuracy and on-device latency remain unmeasured.

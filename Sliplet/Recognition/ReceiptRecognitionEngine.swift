@@ -49,16 +49,17 @@ struct VisionReceiptReader: ReceiptReader {
         try Task.checkCancellation()
         let imageStarted = ReceiptImportTiming.begin()
         let prepared = try adjustment.prepare(image)
+        let enhanced = try ReceiptPhotoPreprocessor.prepare(prepared)
         ReceiptImportTiming.end(.localImage, since: imageStarted)
         let visionStarted = ReceiptImportTiming.begin()
         let extraction: ReceiptExtraction
         if prepared.pdfBytes != nil {
             extraction = try ReceiptPDF.read(prepared) { try job.run(prepared, adaptive: adaptive) }
         } else {
-            let result = try job.run(prepared, adaptive: adaptive)
+            let result = try job.run(prepared, adaptive: adaptive, pixels: enhanced?.pixels)
             ReceiptImportTiming.end(.localVision, since: visionStarted)
             try Task.checkCancellation()
-            extraction = try adjustment.sourceEvidence(ReceiptParser.extraction(result))
+            extraction = try adjustment.sourceEvidence(ReceiptParser.extraction(result), undoDeskew: enhanced?.originalBox)
         }
         return .parsed(extraction)
     }

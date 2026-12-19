@@ -23,11 +23,11 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
     }
     /// Automatic promotion remains off: the development corpus did not demonstrate
     /// a safe gain. The actual import lab explicitly opts into this bounded engine.
-    func run(_ image: ReceiptImage, adaptive: Bool = false,
+    func run(_ image: ReceiptImage, adaptive: Bool = false, pixels: CGImage? = nil,
              reader: ((Bool, TimeInterval?) throws -> OCRResult)? = nil) throws -> OCRResult {
         try checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
-        let baseline = try reader?(false, nil) ?? recognize(image, correction: false, timeout: nil)
+        let baseline = try reader?(false, nil) ?? recognize(image, pixels: pixels, correction: false, timeout: nil)
         try checkCancellation()
         guard adaptive else { return baseline }
         let pass = ReceiptReadingPass(lines: baseline.lines, revision: baseline.revision, usesLanguageCorrection: false)
@@ -48,7 +48,7 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
         try checkCancellation()
         do {
             let retryStart = ProcessInfo.processInfo.systemUptime
-            let candidate = try reader?(true, 1.25) ?? recognize(image, correction: true, timeout: 1.25)
+            let candidate = try reader?(true, 1.25) ?? recognize(image, pixels: pixels, correction: true, timeout: 1.25)
             try checkCancellation()
             guard ProcessInfo.processInfo.systemUptime - retryStart <= 1.25 else { throw ReceiptReadingFailure.timedOut }
             let candidatePass = ReceiptReadingPass(lines: candidate.lines, revision: candidate.revision, usesLanguageCorrection: true)
@@ -64,7 +64,7 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
             return result(error is ReceiptReadingFailure ? .timedOut : .failed)
         }
     }
-    private func recognize(_ image: ReceiptImage, correction: Bool, timeout: TimeInterval?) throws -> OCRResult {
+    private func recognize(_ image: ReceiptImage, pixels: CGImage?, correction: Bool, timeout: TimeInterval?) throws -> OCRResult {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = correction
@@ -76,11 +76,19 @@ final class ReceiptRecognitionJob: @unchecked Sendable {
         lock.unlock()
         guard !stopped else { throw CancellationError() }
         defer { lock.lock(); self.request = nil; lock.unlock() }
-        guard let source = CGImageSourceCreateWithData(image.bytes as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { throw ImportFailure.unsupportedImage }
+        let handler: VNImageRequestHandler
+        if let pixels {
+            handler = VNImageRequestHandler(cgImage: pixels, orientation: .up)
+        } else {
+            guard let source = CGImageSourceCreateWithData(image.bytes as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+                throw ImportFailure.unsupportedImage
+            }
+            handler = VNImageRequestHandler(cgImage: cgImage, orientation: image.orientation)
+        }
         let deadline = timeout.map { ReceiptReadingDeadline(request: request, seconds: $0) }
         defer { deadline?.finish() }
-        do { try VNImageRequestHandler(cgImage: cgImage, orientation: image.orientation).perform([request]) }
+        do { try handler.perform([request]) }
         catch {
             try checkCancellation()
             if deadline?.expired == true { throw ReceiptReadingFailure.timedOut }
