@@ -1,4 +1,5 @@
 import XCTest
+import Synchronization
 @testable import Sliplet
 
 @MainActor final class AppleReceiptReaderTests: XCTestCase {
@@ -14,6 +15,23 @@ import XCTest
                            boundingBox: try ReceiptOCRBox(x: x, y: y, width: x > 0.5 ? 0.12 : 0.4, height: 0.02))
         }, revision: 3)
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testInvalidPairIsDiagnosedWithoutPublishingAHeading() async throws {
+        let events = Mutex<[String]>([])
+        let original = try fixture(), image = try photo()
+        let result = try await AppleReceiptReader.$observer.withValue({ event in
+            events.withLock { $0.append(event.rawValue) }
+        }) {
+            try await AppleReceiptReader.read(original, photo: image) { _, _ in
+                .init(merchant: 1, pairs: [999])
+            }
+        }
+        XCTAssertNil(result.fields.merchant)
+        XCTAssertEqual(events.withLock { Array($0.suffix(2)) }, ["invalidPair", "rejected"])
+        XCTAssertNil(AppleReceiptReader.observer)
+    }
+    #endif
 
     func testModelCanOnlySelectPrintedEvidenceAndKeepsReviewOpen() async throws {
         let original = try fixture()

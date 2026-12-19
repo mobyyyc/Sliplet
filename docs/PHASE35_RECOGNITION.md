@@ -96,3 +96,23 @@ Read on device and Quick capture use Vision first. For a photo with an unknown m
 The generated schema contains only a heading number and pair numbers. The local parser offers only unused, mutually nearest fragments that are still unresolved. It reads each amount directly from the printed token and retains both observation IDs. No new total, currency, rate, discount or digit can be generated. Invalid or repeated choices and generation failures leave the Vision extraction in place. Selected fields receive source-linked review prompts. Cancellation prevents publication.
 
 The simulator tests inject selections, failures and cancellation. A separate macOS smoke test using the actual model and one fictional receipt chose the correct heading and item pair and rejected a distractor using the total. This single result does not measure real purchase accuracy or iPhone latency.
+
+## P35-09 · Local diagnostic replay
+
+Run `python3 scripts/evaluate-backup.py --simulator <UDID> --smoke` for fictional data.
+Replace `--smoke` with a local encrypted .slipleteval path for an explicitly authorized
+development run. Enter the password in the Mac dialog. Keep the file outside Git.
+Replay uses the original, default photo adjustments and the local reader. Labels enter
+scoring only. Report checked and other finished records separately. Exact file deduplication
+does not establish distinct purchases or held-out performance.
+
+The simulator counts merchant gates, offered candidates, model requests and outcomes.
+A missing candidate prevents selection. A rejected response can discard a valid merchant
+alongside an invalid pair. Rejection subtypes record the first failed check. A PDF can
+bypass this reader. Model availability alone does not establish that a request was made.
+
+Item matches consume a predicted line once. Independent name and amount hits are unordered
+and cannot establish correct pairing. Miss diagnostics search reconstructed OCR rows for
+alphanumeric name fragments and two-decimal price tokens. Repeated prices and substring
+matches can overstate evidence. A date miss without a supported date candidate could reflect
+OCR, layout or unsupported syntax. Never assign a total from token presence alone.
