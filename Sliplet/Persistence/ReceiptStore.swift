@@ -907,6 +907,56 @@ actor ReceiptStore {
 
 
     /// Snapshot records and encoded originals under one database lock; only encrypted frames touch disk.
+    #if DEBUG || SLIPLET_EVALUATION
+    struct EvaluationLabel: Codable {
+        let fields: ReceiptFields
+        let review: ReceiptRevision.Review
+        let checked: Bool
+        let sha256: Data
+
+        init(_ record: ReceiptRecord) {
+            fields = record.current.fields
+            review = record.current.review
+            checked = review == .sourceReviewed || record.current.reviewInput.flatMap {
+                try? JSONDecoder().decode(ReceiptReviewDraft.self, from: $0)
+            }?.sourceChecked == true
+            sha256 = record.asset.sha256
+        }
+    }
+
+    struct EvaluationManifest: Codable {
+        let format: String
+        let count: Int
+    }
+
+    /// Uses the backup frame encryption, with a distinct manifest that cannot be restored as a wallet.
+    func exportEvaluation(to url: URL, password: String, permit: ReceiptOperationPermit) throws {
+        try permit.check()
+        guard !FileManager.default.fileExists(atPath: url.path) else { throw ReceiptBackupError.unavailable }
+        do {
+            try database.transaction(permit: permit) {
+                let rows = try database.run("SELECT id FROM receipts ORDER BY updated_at DESC, id")
+                let writer = try ReceiptBackupArchive.Writer(url: url, password: password)
+                let manifest = EvaluationManifest(format: "sliplet-evaluation-v1", count: rows.count)
+                try writer.write(JSONEncoder().encode(manifest), maximum: 1024, permit: permit)
+                for row in rows {
+                    try autoreleasepool {
+                        try permit.check()
+                        guard case .text(let key) = row[0], let id = UUID(uuidString: key),
+                              let record = try load(id) else { throw ReceiptStoreError.corruptStore }
+                        let bytes = try Self.asset(record, db: database, cipher: cipher)
+                        guard bytes.count == record.asset.byteCount, Data(SHA256.hash(data: bytes)) == record.asset.sha256
+                        else { throw ReceiptStoreError.corruptStore }
+                        try writer.write(JSONEncoder().encode(EvaluationLabel(record)), maximum: Self.maximumRecordBytes, permit: permit)
+                        try writer.write(bytes, maximum: Self.maximumAssetBytes, permit: permit)
+                    }
+                }
+                try writer.finish()
+            }
+        } catch { try? FileManager.default.removeItem(at: url); throw error }
+    }
+    #endif
+
     func exportBackup(to url: URL, password: String, permit: ReceiptOperationPermit) throws {
         try permit.check()
         guard !FileManager.default.fileExists(atPath: url.path) else { throw ReceiptBackupError.unavailable }
@@ -979,7 +1029,8 @@ actor ReceiptStore {
                 do { draft = try JSONDecoder().decode(ReceiptReviewDraft.self, from: input) }
                 catch { throw ReceiptBackupError.invalidArchive }
                 guard draft.lines.count <= 10_000, (draft.guidanceChecks?.count ?? 0) <= 10_000,
-                      draft.guidanceChecks?.allSatisfy({ $0.key.utf8.count <= 1_024 && $0.value.utf8.count <= 1_024 }) ?? true else {
+                      // A source check signs every line. Its value is already bounded by the review input.
+                      draft.guidanceChecks?.allSatisfy({ $0.key.utf8.count <= 1_024 }) ?? true else {
                     throw ReceiptBackupError.limit
                 }
                 guard draft.fields == revision.fields, draft.canSaveDraft,

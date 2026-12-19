@@ -1964,7 +1964,7 @@ final class ReceiptWorkspace {
             }
         }
     }
-    func beginBackupExport(password: String) {
+    func beginBackupExport(password: String, mode: ReceiptBackupMode = .export) {
         guard active, availability == .ready, !privacyCovered, !saving, !backupBusy, let store else { return }
         cancelBackup()
         let lease = ReceiptOperationPermit(), session = sessionID
@@ -1973,8 +1973,14 @@ final class ReceiptWorkspace {
             var outputDirectory: URL?
             do {
                 let directory = try ReceiptBackupArchive.temporaryDirectory(); outputDirectory = directory
-                let url = directory.appendingPathComponent("Sliplet-backup.slipletbackup")
-                try await store.exportBackup(to: url, password: password, permit: lease)
+                let url = directory.appendingPathComponent(mode.isEvaluation ? "Sliplet-recognition.slipleteval" : "Sliplet-backup.slipletbackup")
+                switch mode {
+                #if DEBUG || SLIPLET_EVALUATION
+                case .evaluation: try await store.exportEvaluation(to: url, password: password, permit: lease)
+                #endif
+                case .export: try await store.exportBackup(to: url, password: password, permit: lease)
+                case .restore: throw ReceiptBackupError.unsupported
+                }
                 try lease.check()
                 guard let self, self.isCurrent(session) else { try? FileManager.default.removeItem(at: directory); return }
                 self.backupExportDirectory = directory; self.backupExportURL = url; self.backupBusy = false
@@ -2005,7 +2011,12 @@ final class ReceiptWorkspace {
         return archive
     }
 
-    func finishBackupExport(saved: Bool) {
+    func finishBackupExport(saved: Bool, mode: ReceiptBackupMode = .export) {
+        if mode.isEvaluation {
+            cancelBackup()
+            backupMessage = saved ? "Recognition data saved. Keep its password separately." : "Export cancelled."
+            return
+        }
         cancelBackup(); backupMessage = saved ? "Encrypted backup saved. Keep its password separately." : "Export cancelled. No backup was saved by Sliplet."
     }
     func prepareBackupRestore(url: URL, password: String) {

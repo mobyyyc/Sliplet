@@ -1,4 +1,5 @@
-#if targetEnvironment(simulator)
+#if targetEnvironment(simulator) && (DEBUG || SLIPLET_EVALUATION)
+import CryptoKit
 import XCTest
 @testable import Sliplet
 
@@ -61,20 +62,28 @@ import XCTest
         XCTAssertEqual(score.failures, 1)
     }
 
-    private func evaluate(_ store: ReceiptStore) async throws -> Report {
-        var report = Report(), seen = Set<Data>()
-        let records = try await store.receipts()
-        // Prefer checked copies when the same bytes were imported multiple times.
-        func checked(_ record: ReceiptRecord) -> Bool {
-            record.current.review == .sourceReviewed || record.current.reviewInput.flatMap {
-                try? JSONDecoder().decode(ReceiptReviewDraft.self, from: $0)
-            }?.sourceChecked == true
+    private func evaluate(_ url: URL, password: String, smoke: Bool) async throws -> Report {
+        let reader = try ReceiptBackupArchive.Reader(url: url, password: password)
+        let permit = ReceiptOperationPermit()
+        let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
+            from: reader.read(maximum: 1024, permit: permit))
+        guard manifest.format == "sliplet-evaluation-v1", manifest.count >= 0 else {
+            throw ReceiptBackupError.unsupported
         }
-        for record in records.filter(checked) + records.filter({ !checked($0) }) {
+        var report = Report(), seen = Set<Data>()
+        for _ in 0..<manifest.count {
             try Task.checkCancellation()
-            guard record.current.review.isFinished else { report.drafts += 1; continue }
-            guard seen.insert(record.asset.sha256).inserted else { report.duplicates += 1; continue }
-            let bytes = try await store.originalImage(receiptID: record.id)
+            let label = try JSONDecoder().decode(ReceiptStore.EvaluationLabel.self,
+                from: reader.read(maximum: ReceiptStore.maximumRecordBytes, permit: permit))
+            let bytes = try reader.read(maximum: ReceiptStore.maximumAssetBytes, permit: permit)
+            guard Data(SHA256.hash(data: bytes)) == label.sha256 else { throw ReceiptBackupError.invalidArchive }
+            if smoke {
+                let fixture = SplitFixture.record(amounts: [101, 200], adjustments: [(.tax, 3)])
+                XCTAssertTrue(label.fields.total == fixture.current.fields.total)
+                XCTAssertTrue(label.checked)
+            }
+            guard label.review.isFinished else { report.drafts += 1; continue }
+            guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
             let reading: ReceiptReading?
             do {
                 let reader = VisionReceiptReader(adjustment: ReceiptPhotoAdjustment(), adaptive: false, job: ReceiptRecognitionJob())
@@ -83,12 +92,13 @@ import XCTest
                 try Task.checkCancellation()
                 reading = nil
             }
-            let group: WritableKeyPath<Report, Score> = checked(record) ? \.reviewed : \.finishedWithoutCheck
-            report[keyPath: group].add(reading?.draft.fields, against: record.current.fields)
+            let group: WritableKeyPath<Report, Score> = label.checked ? \.reviewed : \.finishedWithoutCheck
+            report[keyPath: group].add(reading?.draft.fields, against: label.fields)
             if reading?.extraction.recognizer == "Apple Vision + Apple Intelligence" {
                 report[keyPath: group].intelligenceSelections += 1
             }
         }
+        try reader.finish()
         return report
     }
 
@@ -100,7 +110,7 @@ import XCTest
         let pipe = try FileHandle(forReadingFrom: root.appendingPathComponent("password"))
         defer { try? pipe.close() }
         let password = String(decoding: try pipe.readToEnd() ?? Data(), as: UTF8.self)
-        let archive = root.appendingPathComponent("input.slipletbackup")
+        let archive = root.appendingPathComponent("input.slipleteval")
         let smoke = FileManager.default.fileExists(atPath: root.appendingPathComponent("smoke").path)
         if smoke {
             let directory = try ReceiptBackupArchive.temporaryDirectory()
@@ -109,16 +119,19 @@ import XCTest
             let fixture = SplitFixture.record(amounts: [101, 200], adjustments: [(.tax, 3)])
             _ = try await source.create(extraction: fixture.original, originalImage: SyntheticFixture.imageData(),
                                         mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
-            try await source.exportBackup(to: archive, password: password, permit: ReceiptOperationPermit())
+            try await source.exportEvaluation(to: archive, password: password, permit: ReceiptOperationPermit())
             try await source.close()
         }
-        let prepared = try await ReceiptBackupPreparation.prepare(url: archive, password: password, permit: ReceiptOperationPermit())
-        defer { withExtendedLifetime(prepared) {} }
-        let store = try ReceiptStore(directory: prepared.directory, keyProvider: ReceiptBackupTemporaryKey(bytes: prepared.key))
-        let report: Report
-        do { report = try await evaluate(store) }
-        catch { try? await store.close(); throw error }
-        try await store.close()
+        if !FileManager.default.fileExists(atPath: archive.path) {
+            let backup = root.appendingPathComponent("input.slipletbackup")
+            let prepared = try await ReceiptBackupPreparation.prepare(url: backup, password: password, permit: ReceiptOperationPermit())
+            defer { withExtendedLifetime(prepared) {} }
+            let store = try ReceiptStore(directory: prepared.directory, keyProvider: ReceiptBackupTemporaryKey(bytes: prepared.key))
+            do { try await store.exportEvaluation(to: archive, password: password, permit: ReceiptOperationPermit()) }
+            catch { try? await store.close(); throw error }
+            try await store.close()
+        }
+        let report = try await evaluate(archive, password: password, smoke: smoke)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke { XCTAssertEqual(report.reviewed.attempted, 1) }
     }

@@ -96,6 +96,58 @@ import CryptoKit
         let reopened = try ReceiptStore(directory: destinationDirectory, keyProvider: ReceiptBackupTemporaryKey(bytes: Data(repeating: 0x72, count: 32)))
         let again = try await reopened.receipt(id: expected.id); XCTAssertEqual(again, expected); try await reopened.close()
     }
+    #if DEBUG || SLIPLET_EVALUATION
+    func testEvaluationOnlyContainsCurrentLabelsAndOriginals() async throws {
+        let source = try store()
+        let finished = try await record(source, finalized: true)
+        let draft = try await record(source)
+        let url = try directory().appendingPathComponent("sample.slipleteval")
+        let permit = ReceiptOperationPermit()
+        try await source.exportEvaluation(to: url, password: password, permit: permit)
+        let reader = try ReceiptBackupArchive.Reader(url: url, password: password)
+        let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
+            from: reader.read(maximum: 1024, permit: permit))
+        XCTAssertEqual(manifest.count, 2)
+        var expected = [finished, draft]
+        for _ in 0..<manifest.count {
+            let data = try reader.read(maximum: ReceiptStore.maximumRecordBytes, permit: permit)
+            let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(Set(keys.keys), ["review", "checked", "fields", "sha256"])
+            let label = try JSONDecoder().decode(ReceiptStore.EvaluationLabel.self, from: data)
+            let index = try XCTUnwrap(expected.firstIndex { $0.current.review == label.review })
+            let original = expected.remove(at: index)
+            XCTAssertEqual(label.fields, original.current.fields)
+            XCTAssertEqual(label.sha256, original.asset.sha256)
+            let bytes = try await source.originalImage(receiptID: original.id)
+            XCTAssertEqual(try reader.read(maximum: ReceiptStore.maximumAssetBytes, permit: permit), bytes)
+        }
+        try reader.finish()
+        await fails(url)
+        try await source.close()
+    }
+    #endif
+
+    func testLongSourceCheckSignatureSurvivesBackup() async throws {
+        let source = try store(), target = try store(key: 0x71)
+        let fixture = SplitFixture.record(amounts: Array(repeating: 123, count: 12))
+        var draft = ReceiptReviewDraft(fields: fixture.current.fields)
+        draft.subtotalNotPrinted = draft.subtotal.isEmpty
+        let check = ReceiptReviewGuidance(id: "source", title: "", message: "", target: .source,
+                                          sourceLineIDs: [], requiresCorrection: false)
+        let signature = check.signature(in: draft)
+        XCTAssertGreaterThan(signature.utf8.count, 1_024)
+        draft.guidanceChecks = [check.id: signature]
+        let record = try await source.create(extraction: fixture.original, originalImage: SyntheticFixture.imageData(),
+            mediaType: "image/png", correction: draft.fields, review: .finished, reviewInput: JSONEncoder().encode(draft))
+        let prepared = try await prepare(backup(source))
+        let preview = try await target.previewBackup(prepared, permit: ReceiptOperationPermit())
+        _ = try await target.mergeBackup(prepared, expected: preview, permit: ReceiptOperationPermit())
+        let restored = try await target.receipt(id: record.id)
+        XCTAssertEqual(restored, record)
+        try await source.close()
+        try await target.close()
+    }
+
     func testFinishedWithoutSourceConfirmationSurvivesBackupAndRemainsSplittable() async throws {
         let source = try store(), target = try store(key: 0x71)
         let fixture = SplitFixture.record(amounts: [125, 275])

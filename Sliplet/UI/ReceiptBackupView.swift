@@ -2,7 +2,20 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-enum ReceiptBackupMode: String, Identifiable { case export, restore; var id: String { rawValue } }
+enum ReceiptBackupMode: String, Identifiable {
+    case export, restore
+    #if DEBUG || SLIPLET_EVALUATION
+    case evaluation
+    #endif
+    var id: String { rawValue }
+    var isEvaluation: Bool {
+        #if DEBUG || SLIPLET_EVALUATION
+        self == .evaluation
+        #else
+        false
+        #endif
+    }
+}
 struct ReceiptBackupSettingsView: View {
     @Binding var mode: ReceiptBackupMode?
 
@@ -20,6 +33,14 @@ struct ReceiptBackupSettingsView: View {
             } footer: {
                 Text("Export before changing devices or deleting Sliplet. Keep your password safe. You’ll need it to restore.")
             }
+            #if DEBUG || SLIPLET_EVALUATION
+            Section("Developer") {
+                Button { mode = .evaluation } label: {
+                    SlipSettingsRow(title: "Export recognition data", symbol: "doc.text.magnifyingglass",
+                                    detail: "Originals and current labels only. Cannot restore a wallet.")
+                }.accessibilityIdentifier("exportRecognitionData")
+            }
+            #endif
         }
         .navigationTitle("Encrypted backups")
         .navigationBarTitleDisplayMode(.inline)
@@ -39,7 +60,7 @@ struct ReceiptBackupView: View {
     private var passwordFeedback: String? {
         if !password.isEmpty && password.count < 12 { return "Use at least 12 characters." }
         if password.utf8.count > 1_024 { return "This password is too long. Use a shorter password." }
-        if mode == .export && !confirmation.isEmpty && password != confirmation { return "Passwords don’t match." }
+        if mode != .restore && !confirmation.isEmpty && password != confirmation { return "Passwords don’t match." }
         return nil
     }
     var body: some View {
@@ -86,9 +107,9 @@ struct ReceiptBackupView: View {
                         }
                     } else {
                         Section {
-                            SecureField("Backup password", text: $password).textContentType(mode == .export ? .newPassword : .password)
+                            SecureField("Backup password", text: $password).textContentType(mode != .restore ? .newPassword : .password)
                                 .accessibilityIdentifier("backupPassword")
-                            if mode == .export {
+                            if mode != .restore {
                                 SecureField("Confirm password", text: $confirmation).textContentType(.newPassword)
                                     .accessibilityIdentifier("backupPasswordConfirmation")
                             }
@@ -97,7 +118,7 @@ struct ReceiptBackupView: View {
                                     .font(.footnote).foregroundStyle(.secondary)
                                     .accessibilityIdentifier("backupPasswordFeedback")
                             }
-                        } header: { Text(mode == .export ? "Choose a backup password" : "Enter the backup password") } footer: {
+                        } header: { Text(mode != .restore ? "Choose a backup password" : "Enter the backup password") } footer: {
                             Text("Use at least 12 characters. Keep the password separately: a forgotten backup password cannot be recovered. Sliplet does not save it.")
                         }
                         Section {
@@ -107,9 +128,9 @@ struct ReceiptBackupView: View {
                                     .accessibilityIdentifier("useFictionalBackup")
                             }
                             #endif
-                            if mode == .export {
+                            if mode != .restore {
                                 Button("Choose where to save") {
-                                    workspace.beginBackupExport(password: password); clearPasswords()
+                                    workspace.beginBackupExport(password: password, mode: mode); clearPasswords()
                                 }.buttonStyle(ReceiptProminentStyle())
                                     .disabled(!passwordValid || password != confirmation || workspace.backupBusy)
                                     .accessibilityIdentifier("chooseBackupDestination")
@@ -120,10 +141,14 @@ struct ReceiptBackupView: View {
                                     .disabled(!passwordValid || workspace.backupBusy).accessibilityIdentifier("chooseBackupFile")
                             }
                         } footer: {
-                            Text(mode == .export ? "Includes receipts and originals, edits, review notes, stars, archive and split choices, return dates and handled status, custom wallets and their rules and assignments, wallet preferences, and your Shopping List. Sliplet encrypts the file before saving to Files." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
+                            if mode.isEvaluation {
+                                Text("Encrypted .slipleteval file for local testing. Includes every original, current receipt fields and review status, including drafts. No edit history or wallet settings. This is not a backup.")
+                            } else {
+                                Text(mode != .restore ? "Includes receipts and originals, edits, review notes, stars, archive and split choices, return dates and handled status, custom wallets and their rules and assignments, wallet preferences, and your Shopping List. Sliplet encrypts the file before saving to Files." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
+                            }
                         }
                     }
-                    if workspace.backupBusy { Section { ProgressView(mode == .export ? "Encrypting backup…" : "Checking or restoring backup…") } }
+                    if workspace.backupBusy { Section { ProgressView(mode != .restore ? "Encrypting backup…" : "Checking or restoring backup…") } }
                     if let message = localMessage ?? workspace.backupMessage {
                         Section { Text(message).accessibilityIdentifier("backupMessage") }
                     }
@@ -131,7 +156,7 @@ struct ReceiptBackupView: View {
             }
             .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
             .slipEditorScrolling()
-            .navigationTitle(mode == .export ? "Export backup" : "Restore backup").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(mode.isEvaluation ? "Recognition data" : mode != .restore ? "Export backup" : "Restore backup").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
                 Button("Close") { clearPasswords(); workspace.cancelBackup(); dismiss() }.accessibilityIdentifier("closeBackup")
             } }
@@ -160,7 +185,7 @@ struct ReceiptBackupView: View {
                 if let url = exportedURL {
                     ReceiptFilesExporter(url: url) { saved in
                         guard workspace.active, workspace.sessionID == exportSession, workspace.backupExportURL == url else { return }
-                        workspace.finishBackupExport(saved: saved)
+                        workspace.finishBackupExport(saved: saved, mode: mode)
                     }
                 }
             }

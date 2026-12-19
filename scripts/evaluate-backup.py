@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local simulator replay. Use --smoke or pass one .slipletbackup. Only aggregate results leave staging."""
+"""Local simulator replay. Use --smoke or pass one .slipleteval or .slipletbackup. Only aggregate results leave staging."""
 import argparse
 import json
 import os
@@ -35,7 +35,7 @@ def run(root, args):
         (root / "smoke").touch()
         password = b"fictional-smoke-password"
     else:
-        shutil.copyfile(args.archive, root / "input.slipletbackup")
+        shutil.copyfile(args.archive, root / ("input" + args.archive.suffix.lower()))
         dialog = 'text returned of (display dialog "Sliplet · Local backup evaluation" default answer "" with hidden answer)'
         result = subprocess.run(["osascript", "-e", dialog], stdout=subprocess.PIPE)
         if result.returncode or not result.stdout.rstrip(b"\n"):
@@ -64,6 +64,8 @@ if __name__ == "__main__":
         parser.error("Specify exactly one archive or --smoke")
     if options.archive:
         options.archive = options.archive.resolve(strict=True)
+        if options.archive.suffix.lower() not in (".slipleteval", ".slipletbackup"):
+            parser.error("Select a .slipleteval or .slipletbackup file")
     os.chdir(Path(__file__).resolve().parents[1])
     with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:
         run(Path(directory), options)
