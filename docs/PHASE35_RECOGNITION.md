@@ -88,3 +88,11 @@ Photo import allows one extra local Vision pass with language correction for a s
 Review calls attention to a corrected merchant and linked amounts or inline summaries on Vision lines below 0.5 confidence. The initial warning survives an accepted merchant correction. These thresholds are heuristics, not calibrated probabilities. Advisories do not modify amounts, mark the source checked or waive reconciliation.
 
 Fictional simulator fixtures verify policy decisions, fallback, cancellation and persistence. Real-world improvement, frequency of eligible headers and phone latency are unmeasured.
+
+## P35-07 · On-device image understanding
+
+Read on device and Quick capture use Vision first. For a photo with an unknown merchant, up to 500 observations and no conflicting merchant evidence, Sliplet can ask SystemLanguageModel.default to inspect a thumbnail of the prepared photo. It receives up to three candidate headings and twelve possible item-price pairs. No eligible choices means no generation. PDFs keep their existing path. The cloud reader is separate.
+
+The generated schema contains only a heading number and pair numbers. The local parser offers only unused, mutually nearest fragments that are still unresolved. It reads each amount directly from the printed token and retains both observation IDs. No new total, currency, rate, discount or digit can be generated. Invalid or repeated choices and generation failures leave the Vision extraction in place. Selected fields receive source-linked review prompts. Cancellation prevents publication.
+
+The simulator tests inject selections, failures and cancellation. A separate macOS smoke test using the actual model and one fictional receipt chose the correct heading and item pair and rejected a distractor using the total. This single result does not measure real purchase accuracy or iPhone latency.

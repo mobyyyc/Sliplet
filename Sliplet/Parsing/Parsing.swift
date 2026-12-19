@@ -354,7 +354,8 @@ enum ReceiptParser {
 
     /// Interpret an unpriced description and a separate single printed amount only when geometry
     /// gives a unique local pair. Existing priced rows and original grouping remain untouched.
-    static func interpretationRows(_ input: [Row], knownRetailer: Bool) -> [Row] {
+    static func interpretationRows(_ input: [Row], knownRetailer: Bool,
+                                   unresolved: ((Row, Row) -> Void)? = nil) -> [Row] {
         guard input.allSatisfy({ $0.height > 0 }) else { return input }
         let input = knownRetailer ? purchaseContinuationRows(input) : input
         func isPrice(_ r: Row) -> Bool {
@@ -417,7 +418,10 @@ enum ReceiptParser {
         let supported = knownRetailer ? Set<Int>() : supportedPriceColumn(input, pairs: pairs)
         var merged: [Int: Row] = [:], consumed = Set<Int>()
         for (d, p) in pairs {
-            guard knownRetailer || summaries.contains(d) || supported.contains(d) else { continue }
+            guard knownRetailer || summaries.contains(d) || supported.contains(d) else {
+                unresolved?(input[d], input[p])
+                continue
+            }
             var row = input[d]; row.text += " " + input[p].text; row.ids += input[p].ids; row.parts += input[p].parts
             merged[d] = row; consumed.insert(p)
         }
@@ -808,8 +812,9 @@ enum ReceiptParser {
         issue("source_review_required", observations.map(\.id))
         return result
     }
-    static func extraction(_ result: OCRResult, recognizer: String = "Apple Vision accurate") throws -> ReceiptExtraction {
-        let parsed = parse(result.lines)
+    static func extraction(_ result: OCRResult, recognizer: String = "Apple Vision accurate",
+                           interpretation: ParsedReceipt? = nil) throws -> ReceiptExtraction {
+        let parsed = interpretation ?? parse(result.lines)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         return ReceiptExtraction(capturedAt: Date(), recognizer: recognizer, recognizerVersion: String(result.revision),
             parser: "Deterministic retailer Swift parser", parserVersion: version, rawOCR: result.lines,

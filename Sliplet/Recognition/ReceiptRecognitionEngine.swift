@@ -59,7 +59,8 @@ struct VisionReceiptReader: ReceiptReader {
             let result = try job.run(prepared, adaptive: adaptive, pixels: enhanced?.pixels, checkMerchant: !adaptive)
             ReceiptImportTiming.end(.localVision, since: visionStarted)
             try Task.checkCancellation()
-            extraction = try adjustment.sourceEvidence(ReceiptParser.extraction(result), undoDeskew: enhanced?.originalBox)
+            let local = try await AppleReceiptReader.read(result, photo: prepared)
+            extraction = try adjustment.sourceEvidence(local, undoDeskew: enhanced?.originalBox)
         }
         return .parsed(extraction)
     }

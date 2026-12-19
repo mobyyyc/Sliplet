@@ -88,6 +88,10 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
         for issue in extraction?.issues ?? [] {
             let title: String, message: String, target: Target
             switch issue.code {
+            case "apple_merchant_review":
+                title = "Check the merchant"; message = "Apple Intelligence selected this name from the receipt header."; target = .receipt
+            case "apple_pair_review":
+                title = "Check the matched price"; message = "Apple Intelligence paired this item with a printed amount. Compare both with the original."; target = .source
             case "merchant_conflicting":
                 title = "Verify the merchant"; message = "Different store names were read. Compare the receipt header and choose the merchant shown there."; target = .receipt
             case "currency_conflicting":
