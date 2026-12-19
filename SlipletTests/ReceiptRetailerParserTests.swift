@@ -300,3 +300,63 @@ extension ReceiptRetailerParserTests {
         XCTAssertNil(ReceiptRecognitionJob.visibleBox(CGRect(x: -0.3, y: 0, width: 0.2, height: 0.1)))
     }
 }
+
+extension ReceiptRetailerParserTests {
+    func testReviewSeparatesVerifiedRatesAndKeepsPrintedDescription() throws {
+        for suffix in ["2 × 3.50", "2x3.50", "2 @ $3.50", "2 X 3,50"] {
+            let label = "123456 APPLE JUICE " + suffix
+            let rows = source("COSTCO CAD\n" + label + " 7.00 H")
+            let parsed = ReceiptParser.parse(rows)
+            let line = try XCTUnwrap(ReceiptReviewDraft(parsed: parsed).lines.first)
+            XCTAssertEqual(line.name, "123456 APPLE JUICE")
+            XCTAssertEqual(line.sku, "123456")
+            XCTAssertEqual(line.taxMarker, "H")
+            XCTAssertEqual(line.unitPriceText, "3.50")
+            XCTAssertEqual(line.quantity, "2")
+            XCTAssertEqual(line.sourceLineIDs, [rows[1].id])
+            XCTAssertEqual(parsed.lines.first?.description, label)
+        }
+    }
+
+    func testPackSizesRemainPartOfProductNames() throws {
+        for name in ["WATER 2×500ml", "2 X 500 ML JUICE", "SNACK 3x100G", "SODA 6 × 12 OZ"] {
+            let line = try XCTUnwrap(ReceiptParser.parse(source(name + " 4.00")).lines.first)
+            XCTAssertEqual(line.reviewName, name)
+            XCTAssertNil(line.quantity)
+            XCTAssertNil(line.unitPrice)
+            XCTAssertEqual(line.amount, 400)
+        }
+    }
+
+    func testMetricCommaWeightAndMismatchedUnits() throws {
+        let parsed = ReceiptParser.parse(source("PEARS 0,375kg @ 8,00/kg 3,00"))
+        let item = try XCTUnwrap(parsed.lines.first)
+        XCTAssertEqual(item.quantity, ExactInput.decimal("0.375"))
+        XCTAssertEqual(item.unit, "KG")
+        XCTAssertEqual(item.unitPrice, 800)
+        XCTAssertEqual(item.reviewName, "PEARS")
+        for text in ["PEARS 0.375 KG @ 8.00", "PEARS 0.375 KG @ 8.00/LB 3.00",
+                     "SOAP 2×3.50", "SOAP 2×3.50 8.00", "SOAP 2 X 2 X 3.50 7.00"] {
+            let result = ReceiptParser.parse(source(text))
+            XCTAssertTrue(result.lines.isEmpty, text)
+            XCTAssertTrue(result.issues.contains { ["extension_missing", "item_amount_ambiguous"].contains($0.code) })
+        }
+    }
+
+    func testSplitDiscountSignsAndExplicitScope() throws {
+        let rows = source("COSTCO CAD\n123456 SOAP 9.00\nCOUPON SKU 123456 - 1.00\nORDER DISCOUNT 0.50 −\nRABAIS 0,25-\nCOUPON 0.75")
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.lines.map(\.amount), [900, -100, -50, -25, 75])
+        XCTAssertEqual(parsed.lines.map(\.kind), ["purchase", "discount", "discount", "discount", "other"])
+        let item = try XCTUnwrap(parsed.lines.first)
+        XCTAssertEqual(parsed.lines.map(\.discountScope), [nil, .item(item.id), .subtotal, nil, nil])
+        XCTAssertTrue(parsed.issues.contains { $0.code == "adjustment_sign_check" })
+    }
+
+    func testTaxLegendAndSalesTaxRetainExplicitRates() throws {
+        let parsed = ReceiptParser.parse(source("SOAP 10.00 H\nH=HST 13% 1.30\nSALES TAX 7,50% 0.75"))
+        XCTAssertEqual(parsed.lines.map(\.kind), ["purchase", "tax", "tax"])
+        XCTAssertEqual(parsed.lines.map(\.rate), [nil, ExactInput.decimal("0.13"), ExactInput.decimal("0.0750")])
+        XCTAssertEqual(parsed.lines.map(\.amount), [1000, 130, 75])
+    }
+}

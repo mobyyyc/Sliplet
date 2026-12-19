@@ -72,3 +72,11 @@ Clip observations at the image boundary before grouping. The original Vision str
 An unfamiliar merchant can now have a detached price column when three consecutive pairs have consistent left and right edges, spacing and signed vertical offsets. A single loose price remains unresolved. Payment, summary and tax rows cannot establish a product column. Each merged row retains the original observations. Matching never uses a total or the equality of two prices.
 
 The fictional regressions cover repeated prices, inverted observation order, positive and negative offsets, missing amounts, interrupted columns and clipped boxes. Vision still uses the first candidate. Character accuracy and real purchase recall have not been measured for this change.
+
+## P35-05 · Item and adjustment semantics
+
+The local review draft can omit a trailing multiplication or weight expression from a purchase name when the parsed quantity, unit price and printed extension agree in integer minor units. The parser description, SKU and OCR evidence remain available. Compact multiplication, decimal commas and common package sizes have separate regression cases. Missing extensions and conflicting weight units stay unresolved.
+
+A separated minus can be joined to a single printed amount on explicitly labeled discount rows. Only explicit order, basket or subtotal discount and coupon labels assign subtotal scope automatically. Item references still require one unique matching product. Tax rows now include printed marker definitions and sales tax labels. Rates come from printed percentages. No tax is computed from the basket.
+
+Coverage uses fictional rows and simulator review, import and split tests. This change has no live model dependency or measured real-world accuracy delta.

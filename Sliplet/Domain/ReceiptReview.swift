@@ -62,7 +62,7 @@ struct ReceiptReviewDraft: Codable, Equatable, Sendable {
         subtotal = parsed.subtotal.map { ExactInput.format($0) } ?? ""
         total = parsed.total.map { ExactInput.format($0) } ?? ""
         lines = parsed.lines.map {
-            EditableReceiptLine(id: $0.id, kind: $0.kind, name: $0.description,
+            EditableReceiptLine(id: $0.id, kind: $0.kind, name: $0.reviewName,
                 quantity: ExactInput.quantity($0.quantity), amount: ExactInput.format($0.amount), sourceLineIDs: $0.sourceLineIDs,
                 sku: $0.sku, unitPriceText: $0.unitPrice.map { ExactInput.format($0) }, taxMarker: $0.taxMarker, rate: $0.rate, unit: $0.unit?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 discountScope: $0.discountScope)

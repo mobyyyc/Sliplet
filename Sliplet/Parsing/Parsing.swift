@@ -17,6 +17,16 @@ struct ParsedReceipt: Codable, Sendable {
         var rate: ReceiptDecimal? = nil
         var unit: String? = nil
         var discountScope: ReceiptDiscountScope? = nil
+
+        /// Keep the full printed description in evidence. Omit a verified rate
+        /// suffix from the editable name only when its fields are also present.
+        var reviewName: String {
+            guard kind == "purchase", let quantity, let unitPrice,
+                  ReceiptParser.extensionMatches(quantity, rate: unitPrice, amount: amount),
+                  let split = ReceiptParser.rateSuffix(description),
+                  split.quantity == quantity, split.price == unitPrice else { return description }
+            return split.name
+        }
     }
     var merchant: String?
     var date: ReceiptDate?
@@ -105,7 +115,7 @@ enum ExactInput {
 }
 
 enum ReceiptParser {
-    static let version = "p35-04-price-columns-0.8.0"
+    static let version = "p35-05-line-semantics-0.9.0"
     struct Row { var text: String; var ids: [UUID]; var center: Double; var height: Double; var parts: [ReceiptOCRLine] }
     static func matches(_ pattern: String, _ text: String) -> [NSTextCheckingResult] {
         (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
@@ -158,7 +168,7 @@ enum ReceiptParser {
         matches(moneyPattern, text).filter { token in
             guard let range = Range(token.range, in: text) else { return false }
             let tail = text[range.upperBound...].trimmingCharacters(in: .whitespaces)
-            return !tail.hasPrefix("%") && first(#"^(?:KG|LBS|LB|X)\b|^@"#, tail) == nil
+            return !tail.hasPrefix("%") && first(#"^(?:KG\b|LBS?\b|X(?=\b|\d)|×|@)"#, tail) == nil
         }
     }
     static func firstPrintedMoney(_ text: String) -> Int64? {
@@ -176,7 +186,7 @@ enum ReceiptParser {
     }
     static func printedUnit(_ text: String) -> String? {
         guard let quantity = first(quantityPattern, text) else { return nil }
-        return first(#"\b(?:KG|LBS|LB)\b"#, quantity)?.uppercased()
+        return first(#"(?:KG|LBS?)\b"#, quantity)?.uppercased()
     }
     static func printedTaxRate(_ text: String) -> ReceiptDecimal? {
         let tokens = matches(#"(?<![\d.,])\d{1,3}(?:[.,]\d{1,6})?\s*%"#, text)
@@ -189,7 +199,41 @@ enum ReceiptParser {
         guard scale <= 6 else { return nil }
         return try? ReceiptDecimal(coefficient: coefficient, scale: UInt8(scale + 2))
     }
-    static let quantityPattern = #"\b\d+(?:\.\d+)?\s*(?:(?:KG|LB|LBS|X)\b|@)"#
+    // A pack size such as 2×500 mL belongs to the name, not the purchased count.
+    static let quantityPattern = #"\b(?<![.,])\d+(?:[.,]\d+)?\s*(?:KG\b|LBS?\b|(?:X(?=\b|\d)|×)(?!\s*\d+(?:[.,]\d+)?\s*(?:ML|L|G|OZ|CT|PCS)\b)|@)"#
+
+    static func printedQuantity(_ literal: String) -> ReceiptDecimal? {
+        guard let number = first(#"^\d+(?:[.,]\d+)?"#, literal) else { return nil }
+        return ExactInput.decimal(number.replacingOccurrences(of: ",", with: "."))
+    }
+
+    static func rateSuffix(_ text: String) -> (name: String, quantity: ReceiptDecimal, price: Int64)? {
+        guard let match = matches(#"\s+(\d+(?:[.,]\d+)?\s*(?:(?:KG|LBS?)\s*@|[X×@]))\s*(\$?\d+[.,]\d{2})(?:\s*/\s*(?:KG|LBS?))?$"#, text).first,
+              let suffix = Range(match.range, in: text),
+              let q = Range(match.range(at: 1), in: text), let r = Range(match.range(at: 2), in: text),
+              let quantity = printedQuantity(String(text[q])), let price = printedMoney(String(text[r])) else { return nil }
+        let name = String(text[..<suffix.lowerBound]).trimmingCharacters(in: .whitespaces)
+        guard first(#"\p{L}"#, name) != nil else { return nil }
+        return (name, quantity, price)
+    }
+
+    private static func unitsAgree(_ text: String) -> Bool {
+        guard let denominator = first(#"/\s*(?:KG|LBS?)\b"#, text) else { return true }
+        guard let unit = printedUnit(text) else { return false }
+        return denominator.uppercased().hasSuffix(unit) || (unit.hasPrefix("LB") && denominator.uppercased().contains("LB"))
+    }
+
+    private static let discountLabel = #"^(?:(?:ORDER|BASKET|SUBTOTAL)\s+)?(?:DISCOUNT|COUPON|REBATE|RABAIS|REMISE)\b"#
+
+    /// Vision can return a printed minus as its own observation. Join only
+    /// explicit discount labels with one amount and one unambiguous sign.
+    private static func discountText(_ text: String) -> String {
+        guard text.contains("-") || text.contains("−"),
+              first(discountLabel, fieldText(text)) != nil, monetaryTokens(text).count == 1 else { return text }
+        return text.replacingOccurrences(of: #"(?<=\s)[−-]\s*(?=\$?\d+[.,]\d{2}$)"#, with: "-", options: .regularExpression)
+            .replacingOccurrences(of: #"(?<=\d)\s*[−-]$"#, with: "-", options: .regularExpression)
+    }
+
     static let metadataPattern = #"^(?:CASH|VISA|MASTERCARD|DEBIT|CREDIT|CHANGE|TENDER|BALANCE|SAVINGS|YOU SAVED|MEMBER|REGISTER|AUTH|TRANSACTION|STORE|TERMINAL|TEL|PHONE|DATE|TIME|ITEMS SOLD|TOTAL ITEMS|TOTAL NUMBER OF ITEMS|TOTAL SAVINGS|TOTAL DISCOUNT)\b"#
 
     /// Strip decoration for field classification only; purchase descriptions/SKUs stay intact.
@@ -433,7 +477,7 @@ enum ReceiptParser {
     static func linkedQuantity(_ rateRow: Row, purchase: Row, amount: Int64) -> ReceiptDecimal? {
         guard rateRow.height > 0, purchase.height > 0, rateRow.center > purchase.center,
               rateRow.center - purchase.center <= 2 * min(rateRow.height, purchase.height),
-              let q = first(quantityPattern, rateRow.text).flatMap({ first(#"\d+(?:\.\d+)?"#, $0) }).flatMap(ExactInput.decimal),
+              let q = first(quantityPattern, rateRow.text).flatMap(printedQuantity), unitsAgree(rateRow.text),
               monetaryTokens(rateRow.text).count == 1,
               let rate = firstPrintedMoney(rateRow.text),
               extensionMatches(q, rate: rate, amount: amount) else { return nil }
@@ -592,7 +636,7 @@ enum ReceiptParser {
             issue("geometry_incomplete", observations.filter { $0.boundingBox == nil }.map(\.id))
         }
         for row in interpretationRows(grouped, knownRetailer: merchantMatch != nil) {
-            let text = row.text.trimmingCharacters(in: .whitespacesAndNewlines), upper = fieldText(text)
+            let text = discountText(row.text.trimmingCharacters(in: .whitespacesAndNewlines)), upper = fieldText(text)
             // Pending quantity belongs only to the next purchase; every intervening boundary clears it.
             let previousQuantity = pendingQuantity; pendingQuantity = nil
             var quantityLinked = false
@@ -630,8 +674,8 @@ enum ReceiptParser {
             let tokens = monetaryTokens(text)
             let summaryField = summaryLabel(text)
             let summary = summaryField != nil
-            let tax = first(#"^(?:HST|GST|PST|QST|TPS|TVQ|TAX|TAXES)\b"#, upper) != nil
-            let adjustment = first(#"^(?:DISCOUNT|COUPON|DEPOSIT|ADJUSTMENT)\b"#, upper) != nil
+            let tax = first(#"^(?:[A-Z]\s*=\s*)?(?:HST|GST|PST|QST|TPS|TVQ|SALES TAX|TAX(?:ES)?)(?=\s|:|$)"#, upper) != nil
+            let adjustment = first(discountLabel, upper) != nil || first(#"^(?:DEPOSIT|ADJUSTMENT)\b"#, upper) != nil
             // A complete final-total label establishes the footer boundary even
             // when its amount needs review. Subtotals can precede another department.
             if summaryField?.kind == .total && !tokens.isEmpty { finished = true }
@@ -644,7 +688,7 @@ enum ReceiptParser {
             guard let last = tokens.last, let range = Range(last.range, in: text),
                   let amount = printedMoney(String(text[range])) else {
                 if first(#"\d+[.,]\d+"#, text) != nil { issue("amount_unparsed_check_source", row.ids) }
-                if first(#"^\d+(?:\.\d+)?\s*(?:(?:KG|LB|LBS|X)\b|@)"#, upper) != nil && !finished { pendingQuantity = row }
+                if first("^" + quantityPattern, upper) != nil && !finished { pendingQuantity = row }
                 else if !finished && !summary && first(#"\p{L}"#, text) != nil { issue("unpriced_source_row", row.ids) }
                 continue
             }
@@ -680,7 +724,7 @@ enum ReceiptParser {
                 continue
             }
             // A standalone rate never supplies a purchase or a calculated extension.
-            if first(#"^\d+(?:\.\d+)?\s*(?:(?:KG|LB|LBS|X)\b|@)"#, upper) != nil { pendingQuantity = row; continue }
+            if first("^" + quantityPattern, upper) != nil { pendingQuantity = row; continue }
             // Costco prints coupon code / item code on signed discount rows.
             let costcoCoupon = result.merchant == "COSTCO" && amount < 0 && tokens.count == 1
                 && ReceiptDiscountReferences.costcoItemCode(in: prefix) != nil
@@ -688,11 +732,12 @@ enum ReceiptParser {
                 issue("unpaired_amount", row.ids); continue
             }
             let inlineQuantity = first(quantityPattern, prefix)
-            let inlineRate = inlineQuantity.map { first(#"(?:\bX\b|@)"#, $0) != nil } ?? false
+            let inlineRate = inlineQuantity.map { first(#"[X×@]"#, $0) != nil } == true
+                || (inlineQuantity != nil && first(#"(?:KG|LBS?)\s*@"#, prefix) != nil)
             var unitPrice: Int64?
             if tokens.count > 1 {
                 guard tokens.count == 2, let qText = inlineQuantity,
-                      let q = first(#"\d+(?:\.\d+)?"#, qText).flatMap(ExactInput.decimal),
+                      let q = printedQuantity(qText), unitsAgree(prefix), matches(quantityPattern, prefix).count == 1,
                       let qRange = prefix.range(of: qText), let rateRange = Range(tokens[0].range, in: text),
                       qRange.upperBound <= rateRange.lowerBound,
                       let rate = printedMoney(String(text[rateRange])), extensionMatches(q, rate: rate, amount: amount) else {
@@ -702,7 +747,7 @@ enum ReceiptParser {
             } else if inlineRate { issue("extension_missing", row.ids); continue }
             let suffix = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
             if !suffix.isEmpty && first(#"^[AEHN]$"#, suffix) == nil { issue("item_amount_ambiguous", row.ids); continue }
-            var quantity = inlineQuantity.flatMap { first(#"\d+(?:\.\d+)?"#, $0) }.flatMap(ExactInput.decimal)
+            var quantity = inlineQuantity.flatMap(printedQuantity)
             var unit = printedUnit(prefix)
             var qIDs: [UUID] = []
             if let previousQuantity, inlineQuantity == nil, !tax, !adjustment, amount >= 0 {
@@ -722,6 +767,9 @@ enum ReceiptParser {
                 line.taxMarker = suffix.isEmpty ? nil : suffix.uppercased()
             }
             if kind == "tax" { line.rate = printedTaxRate(prefix) }
+            if kind == "discount", first(#"^(?:ORDER|BASKET|SUBTOTAL)\s+(?:DISCOUNT|COUPON)$"#, fieldText(prefix)) != nil {
+                line.discountScope = .subtotal
+            }
             if costcoCoupon { numericCostcoCoupons.insert(line.id) }
             result.lines.append(line)
         }
