@@ -2,10 +2,7 @@ import Foundation
 
 /// An encrypted local checkpoint. Prepared upload bytes and consent are session-only.
 struct ReceiptImportCheckpoint: Codable, Equatable, Sendable {
-    struct Review: Codable, Equatable, Sendable {
-        let extraction: ReceiptExtraction
-        let draft: ReceiptReviewDraft
-    }
+    typealias Review = ReceiptReading
 
     let id: UUID
     let fromCamera: Bool

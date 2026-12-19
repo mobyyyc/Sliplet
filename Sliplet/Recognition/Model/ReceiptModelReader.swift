@@ -1,17 +1,27 @@
 import CoreFoundation
 import Foundation
 
-/// Implementations receive only the explicitly selected image. No OCR, labels or credentials
-/// enter the canonical adapter. Settings/consent will supply a transport in a later milestone.
-protocol ReceiptModelReader: Sendable {
+/// Transports see only the selected image. Credentials stay outside the adapter.
+protocol ReceiptModelReader: ReceiptReader {
     var provider: String { get }
     var model: String { get }
-    func read(image: ReceiptImage) async throws -> ReceiptModelReading
+    func payload(for image: ReceiptImage) async throws -> ReceiptModelPayload
 }
 
-struct ReceiptModelReading: Sendable {
-    let extraction: ReceiptExtraction
-    let draft: ReceiptReviewDraft
+extension ReceiptModelReader {
+    func recognize(_ image: ReceiptImage) async throws -> ReceiptRecognitionOutput {
+        .structured(try await payload(for: image), provider: provider, model: model)
+    }
+}
+
+/// Preserve existing Gemini records verbatim. Other readers can supply canonical JSON directly.
+enum ReceiptModelPayload: Sendable {
+    case gemini(Data)
+    case json(Data)
+
+    static let geminiParser = "Sliplet image model adapter"
+    static let jsonParser = "Sliplet structured receipt"
+    static let maxBytes = 262_144
 }
 
 enum ReceiptModelError: Error { case malformedResponse, incompleteResponse, unsupportedShape }
@@ -24,7 +34,7 @@ enum ReceiptModelAdapter {
     static let kinds: Set<String> = ["purchase", "return", "discount", "tax", "tip", "fee", "payment", "change", "other"]
 
     static func candidate(from envelope: Data) throws -> Data {
-        guard envelope.count <= 262_144,
+        guard envelope.count <= ReceiptModelPayload.maxBytes,
               let object = try JSONSerialization.jsonObject(with: envelope) as? [String: Any],
               let candidates = object["candidates"] as? [[String: Any]], candidates.count == 1,
               candidates[0]["finishReason"] as? String == "STOP",
@@ -170,8 +180,21 @@ enum ReceiptModelAdapter {
         return String(raw[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func decode(_ envelope: Data, provider: String, model: String) throws -> ReceiptModelReading {
-        let bytes = try candidate(from: envelope)
+    static func decode(_ payload: ReceiptModelPayload, provider: String, model: String) throws -> ReceiptReading {
+        guard !provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ReceiptModelError.unsupportedShape }
+        let bytes: Data, original: Data, parser: String
+        switch payload {
+        case .gemini(let envelope):
+            bytes = try candidate(from: envelope)
+            original = envelope
+            parser = ReceiptModelPayload.geminiParser
+        case .json(let data):
+            guard data.count <= ReceiptModelPayload.maxBytes else { throw ReceiptModelError.incompleteResponse }
+            bytes = data
+            original = data
+            parser = ReceiptModelPayload.jsonParser
+        }
         guard var object = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
             throw ReceiptModelError.unsupportedShape
         }
@@ -254,11 +277,11 @@ enum ReceiptModelAdapter {
         // Preserve recognized fields before applying a visible user default; never claim CAD was read.
         let fields = draft.fields
         let extraction = ReceiptExtraction(capturedAt: Date(), recognizer: provider, recognizerVersion: model,
-            parser: "Sliplet image model adapter", parserVersion: version, rawOCR: [], rawParserOutput: envelope,
+            parser: parser, parserVersion: version, rawOCR: [], rawParserOutput: original,
             fields: fields, issues: issues)
         try extraction.validate()
         draft.applyDefaultCurrency()
-        return ReceiptModelReading(extraction: extraction, draft: draft)
+        return ReceiptReading(extraction: extraction, draft: draft)
     }
 }
 
@@ -268,14 +291,8 @@ struct GeminiReceiptReader: ReceiptModelReader {
     let provider = "Google Gemini"
     let model: String
     let response: @Sendable (ReceiptImage) async throws -> Data
-    func read(image: ReceiptImage) async throws -> ReceiptModelReading {
-        try Task.checkCancellation()
-        let bytes = try await response(image)
-        try Task.checkCancellation()
-        let started = ReceiptImportTiming.begin()
-        let reading = try ReceiptModelAdapter.decode(bytes, provider: provider, model: model)
-        ReceiptImportTiming.end(.aiDecode, since: started)
-        return reading
+    func payload(for image: ReceiptImage) async throws -> ReceiptModelPayload {
+        .gemini(try await response(image))
     }
 }
 
@@ -312,8 +329,16 @@ extension ReceiptExtraction {
     }
 
     private var modelTaxCandidate: [String: Any]? {
-        guard parser == "Sliplet image model adapter",
-              let bytes = try? ReceiptModelAdapter.candidate(from: rawParserOutput) else { return nil }
+        let bytes: Data
+        switch parser {
+        case ReceiptModelPayload.geminiParser:
+            guard let candidate = try? ReceiptModelAdapter.candidate(from: rawParserOutput) else { return nil }
+            bytes = candidate
+        case ReceiptModelPayload.jsonParser:
+            guard rawParserOutput.count <= ReceiptModelPayload.maxBytes else { return nil }
+            bytes = rawParserOutput
+        default: return nil
+        }
         return (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any]
     }
 }

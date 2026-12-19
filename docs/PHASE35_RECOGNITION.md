@@ -46,3 +46,13 @@ No iPhone performance, photos newly taken in-app, crop edits, PDFs, human correc
 ## Next decision
 
 P35-02 should preserve source spans, row geometry, raw and display names, explicit unknowns, currency and exact amounts across readers. Keep signed arithmetic checks independent of model output. Plan the Apple Intelligence image reader as the primary local candidate alongside this baseline. Compare on the same purchases, then on unseen purchases before promotion. Track reconciliation, exact line F1, unsupported amounts and tail latency separately.
+
+## P35-02 · Shared recognition engine
+
+ReceiptRecognitionEngine runs one caller-selected reader and checks cancellation before reading, after recognition and before publishing a review. Authorization and credential checks remain in the workspace. A failed local read never initiates a network request.
+
+- Vision and PDF preserve parser bytes and original line geometry. The engine checks source references and compares decoded fields and issues with the extraction before creating a draft.
+- Gemini retains its original response envelope. Other readers may provide bounded canonical JSON through the same model adapter. Neither format supplies invented OCR boxes. Default currency belongs to the editable draft only.
+- ReceiptReading retains the checkpoint keys extraction and draft. Existing review and arithmetic gates still apply.
+
+Simulator tests exercise fictional input and mock transports. Apple Intelligence inference and accuracy comparisons remain future work.

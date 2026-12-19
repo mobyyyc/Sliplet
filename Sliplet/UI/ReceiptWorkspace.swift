@@ -1190,7 +1190,7 @@ final class ReceiptWorkspace {
         draft = ReceiptReviewDraft(); extraction = nil; sourceVisible = false
         flow = .reading; errorMessage = nil; lastAIReadFailure = nil
         let session = sessionID
-        let work = Task.detached(priority: .userInitiated) { try await reader.read(image: image) }
+        let work = Task.detached(priority: .userInitiated) { try await ReceiptRecognitionEngine.read(image, using: reader) }
         task = Task { [weak self] in
             do {
                 let reading = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
@@ -1235,22 +1235,8 @@ final class ReceiptWorkspace {
                                               adaptive: Bool, job: ReceiptRecognitionJob,
                                               priority: TaskPriority) -> Task<ReceiptImportCheckpoint.Review, Error> {
         Task.detached(priority: priority) {
-            try Task.checkCancellation()
-            let imageStarted = ReceiptImportTiming.begin()
-            let prepared = try adjustment.prepare(image)
-            ReceiptImportTiming.end(.localImage, since: imageStarted)
-            let visionStarted = ReceiptImportTiming.begin()
-            let extraction: ReceiptExtraction
-            if prepared.pdfBytes != nil {
-                extraction = try ReceiptPDF.read(prepared) { try job.run(prepared, adaptive: adaptive) }
-            } else {
-                let result = try job.run(prepared, adaptive: adaptive)
-                ReceiptImportTiming.end(.localVision, since: visionStarted)
-                try Task.checkCancellation()
-                extraction = try adjustment.sourceEvidence(ReceiptParser.extraction(result))
-            }
-            let parsed = try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput)
-            return .init(extraction: extraction, draft: ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true))
+            let reader = VisionReceiptReader(adjustment: adjustment, adaptive: adaptive, job: job)
+            return try await ReceiptRecognitionEngine.read(image, using: reader)
         }
     }
 

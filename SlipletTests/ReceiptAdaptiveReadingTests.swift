@@ -24,6 +24,27 @@ import XCTest
     private func pass(_ result: OCRResult, corrected: Bool) -> ReceiptReadingPass {
         ReceiptReadingPass(lines: result.lines, revision: result.revision, usesLanguageCorrection: corrected)
     }
+    private struct ParsedReader: ReceiptReader {
+        let extraction: ReceiptExtraction
+        func recognize(_ image: ReceiptImage) async throws -> ReceiptRecognitionOutput { .parsed(extraction) }
+    }
+
+    func testEnginePreservesGeometryAndRejectsMismatchedParserBytes() async throws {
+        let original = try ReceiptParser.extraction(incomplete())
+        let source = try image()
+        let reading = try await ReceiptRecognitionEngine.read(source, using: ParsedReader(extraction: original))
+        XCTAssertEqual(reading.extraction.rawOCR, original.rawOCR)
+        XCTAssertEqual(reading.draft.lines.first?.sourceLineIDs, [original.rawOCR[2].id])
+        let other = try ReceiptParser.extraction(incomplete())
+        let mixed = ReceiptExtraction(capturedAt: original.capturedAt, recognizer: original.recognizer,
+            recognizerVersion: original.recognizerVersion, parser: original.parser, parserVersion: original.parserVersion,
+            rawOCR: original.rawOCR, rawParserOutput: other.rawParserOutput, fields: original.fields, issues: original.issues)
+        do {
+            _ = try await ReceiptRecognitionEngine.read(source, using: ParsedReader(extraction: mixed))
+            XCTFail("Accepted a different parse")
+        } catch ReceiptValidationError.invalidEvidence {}
+    }
+
     func testDefaultPathRunsOnlyBaselineAndLeavesEvidenceAbsent() throws {
         let baseline = try incomplete(), job = ReceiptRecognitionJob()
         var calls: [Bool] = []

@@ -19,7 +19,53 @@ import XCTest
         let text = String(decoding: try JSONSerialization.data(withJSONObject: candidate), as: UTF8.self)
         return try JSONSerialization.data(withJSONObject: ["candidates": [["finishReason": "STOP", "content": ["parts": [["text": text]]]]]])
     }
-    func decode(_ bytes: Data) throws -> ReceiptModelReading { try ReceiptModelAdapter.decode(bytes, provider: "Fictional", model: "fixture") }
+    func decode(_ bytes: Data) throws -> ReceiptReading { try ReceiptModelAdapter.decode(.gemini(bytes), provider: "Fictional", model: "fixture") }
+    private struct FixtureReader: ReceiptModelReader {
+        let provider = "Fictional"
+        let model = "local-fixture"
+        let data: Data
+        func payload(for image: ReceiptImage) async throws -> ReceiptModelPayload { .json(data) }
+    }
+
+    func testStructuredReaderPreservesEvidenceThroughCheckpoint() async throws {
+        let envelope = try envelope { $0["tax_legend"] = "H = TAXED" }
+        let data = try ReceiptModelAdapter.candidate(from: envelope)
+        let image = try ReceiptImage.decode(SyntheticFixture.imageData())
+        let reading = try await ReceiptRecognitionEngine.read(image, using: FixtureReader(data: data))
+        XCTAssertEqual(reading.extraction.rawParserOutput, data)
+        XCTAssertEqual(reading.extraction.recognizerVersion, "local-fixture")
+        XCTAssertEqual(reading.extraction.paperTaxedMarkers, ["H"])
+        XCTAssertNil(reading.extraction.fields.currency)
+        XCTAssertEqual(reading.draft.currencyOrigin, .defaultCAD)
+        XCTAssertEqual(reading.draft.lines.first?.amount, "2.50")
+        XCTAssertFalse(reading.draft.sourceChecked)
+        let saved = try JSONEncoder().encode(reading)
+        XCTAssertEqual(try JSONDecoder().decode(ReceiptImportCheckpoint.Review.self, from: saved), reading)
+    }
+
+    func testStructuredReaderRejectsWrongFormatOversizeAndBlankIdentity() throws {
+        let envelope = try envelope()
+        let data = try ReceiptModelAdapter.candidate(from: envelope)
+        XCTAssertThrowsError(try ReceiptModelAdapter.decode(.json(envelope), provider: "Test", model: "test"))
+        XCTAssertThrowsError(try ReceiptModelAdapter.decode(.json(data), provider: " ", model: "test"))
+        let padded = data + Data(repeating: 32, count: ReceiptModelPayload.maxBytes)
+        XCTAssertThrowsError(try ReceiptModelAdapter.decode(.json(padded), provider: "Test", model: "test"))
+    }
+
+    func testReaderCancellationDiscardsCompletedResponse() async throws {
+        let data = try envelope()
+        let reader = GeminiReceiptReader(model: "fixture") { _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return data
+        }
+        let image = try ReceiptImage.decode(SyntheticFixture.imageData())
+        let task = Task { try await ReceiptRecognitionEngine.read(image, using: reader) }
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled reader produced a draft")
+        } catch is CancellationError {}
+    }
+
     func testMissingCurrencyIsVisibleDefaultNotRecognizedAndEvidenceIsExact() throws {
         let bytes = try envelope(); let r = try decode(bytes)
         XCTAssertNil(r.extraction.fields.currency); XCTAssertEqual(r.draft.currencyOrigin, .defaultCAD)
