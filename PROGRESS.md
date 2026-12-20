@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 35 · PaddleOCR feasibility and plan
+
+The [offline comparison plan](docs/PHASE35_RECOGNITION.md#p35-11-through-p35-15--offline-ocr-comparison-plan) schedules an iOS prototype and a controlled Vision comparison before parser changes. No PaddleOCR models or runtime have been added. Vision remains the shipping reader.
+
 ## P35-10 · On-device selection review
 
 The local reader requests only a heading when no product pairs are available. Invalid choices no longer discard unrelated valid evidence. Simulator replay found unreliable automatic name selection, so users explicitly choose a suggested heading when correcting a missing merchant.

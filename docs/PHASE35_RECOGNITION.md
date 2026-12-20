@@ -131,3 +131,36 @@ The user must choose or enter a name and apply it. Until then the merchant stays
 During simulator replay, merchantSuggested counts suggestions and pairApplied counts pairs.
 A response with at least one usable choice counts once as applied. A nonempty response
 with no usable choices counts as rejected. Acceptance does not establish correctness.
+
+## P35-11 through P35-15 · Offline OCR comparison plan
+
+**Decision** — Prototype PaddleOCR as an offline photo reader. Keep Vision as the default pending measured results. Move the proposed total/date and product pairing tasks to P35-13 and P35-14 so the comparison starts with one unchanged parser.
+
+### P35-11 · Isolated iOS prototype
+
+Start with [PaddleOCR's SwiftUI example](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/inference_deployment/cross_platform/ios_deployment.en.md) and its [model presets](https://github.com/PaddlePaddle/PaddleOCR/blob/main/deploy/ios_demo/scripts/fetch_ios_demo_models.sh). Run PP-OCRv6 small first and tiny as the size and latency alternative. The [language table](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/pipeline_usage/OCR.en.md) includes English, French and simplified/traditional Chinese. Test mixed scripts, accented text, decimal separators, faint thermal print and narrow prices explicitly. The [published detector and recognizer sizes](https://paddlepaddle.github.io/PaddleX/latest/en/pipeline_usage/tutorials/ocr_pipelines/OCR.html) sum to about 30 MB for small and 6.3 MB for tiny. Measure actual ONNX assets, dictionary and runtime separately.
+
+- Pin upstream revision, runtime, weights and dictionary checksums. Review redistribution terms and third-party notices. Stage local assets at build time in an evaluation target only. Test with networking disabled. No production binary, share extension, wallet, account or cloud changes.
+- Feed identical oriented and deskewed photo pixels to both engines. Implement detector, box postprocessing, rectified line crops and recognition decoding. Map quadrilaterals back to the original oriented image and convert to normalized lower-left boxes for ReceiptOCRLine. Carry unique source IDs, engine, model version and pass identity. Keep raw scores separate across engines. Preserve PDF embedded text handling.
+- Verify fixture overlays under rotation, deskew and cropping. Confirm cancellation, background cleanup, bounded memory and no partial publication on failure. Run inference off the main thread. Require offline simulator smoke tests before device profiling.
+
+### P35-12 · Paired benchmark
+
+Freeze the parser and preprocessing at the comparison commit. Use the same encrypted .slipleteval originals and scoring code for all arms. Disable Apple Intelligence and optional retries for the controlled OCR comparison. Report the current shipping workflow separately. Keep PDF results separate. Exclude drafts, deduplicate originals and group recaptures by purchase. Report checked and other finished labels separately. The existing 24 records are development data. Reserve fresh purchases before tuning.
+
+- Compare Vision accurate, PP-OCRv6 small and tiny. Score exact merchant, date, subtotal and signed total with currency. Separate wrong values from omissions. Report item precision, recall and F1 with one-to-one duplicate matching, adjustment errors and paired wins/losses. Count failures. Inspect OCR evidence and row grouping separately. Corrected fields alone cannot measure full-page character error rate.
+- Keep labels unavailable to readers. Report only aggregates. Pin OS, device, model and settings. Repeat for stability without increasing sample counts. On iPhone 15 Pro measure cold launch, warm median and p95, peak memory, app size delta, sustained batch heat and scrolling responsiveness. Compare ONNX Runtime CPU, XNNPACK and Core ML where supported and record CPU fallback. Simulator timings cannot establish device performance.
+
+### P35-13 · Totals and dates
+
+Replay frozen OCR from each arm. Separate missing text, broken rows, unsupported date formats and selection errors. Test competing totals, tender, tax, change, refunds and ambiguous day/month order. Preserve uncertainty. A matching number elsewhere cannot establish a printed total.
+
+### P35-14 · Products and prices
+
+Compare split columns, wrapped names, duplicate items, SKU prefixes, discounts, quantities and unit rates. Require recoverable source IDs for each proposed pair. Test against the frozen baseline after each change. Keep OCR changes separate from parser changes.
+
+### P35-15 · Decide the shipping path
+
+Compare Vision alone, PaddleOCR alone and Vision with selective PaddleOCR rereads of unresolved regions. Define triggers from observable evidence before evaluating fresh purchases. Map crops to original coordinates and keep disagreements available for review. Never resolve conflicting money by confidence averaging. Avoid two unconditional full passes.
+
+Retain Vision if gains are inconclusive, wrong totals increase, source links regress or device costs are unacceptable. Consider regional rereads for localized gains. Consider a new default only after reproducible improvements on fresh purchases, a physical-device performance review and explicit release approval.

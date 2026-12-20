@@ -5,6 +5,11 @@
 ## Phase 35 · Recognition
 
 - P35-10 · Validate merchant and item selections independently. Keep uncertain headings available for explicit review. See [recognition notes](docs/PHASE35_RECOGNITION.md).
+- P35-11 · Prototype offline PP-OCRv6 small and tiny in an isolated iOS evaluation target. Verify geometry and cancellation.
+- P35-12 · Compare Apple Vision and PaddleOCR on identical originals with the same frozen parser. Measure quality and device costs separately.
+- P35-13 · Improve printed total selection and date parsing using evidence from both readers.
+- P35-14 · Improve product names and price pairing across both readers.
+- P35-15 · Evaluate selective rereading and choose the shipping route using fresh purchases and device measurements.
 
 ## Phase 32 · From capture to retrieval
 
