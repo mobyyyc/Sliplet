@@ -115,7 +115,7 @@ enum ExactInput {
 }
 
 enum ReceiptParser {
-    static let version = "p35-13-summary-date-0.10.0"
+    static let version = "p35-14-item-assembly-0.11.0"
     struct Row { var text: String; var ids: [UUID]; var center: Double; var height: Double; var parts: [ReceiptOCRLine] }
     static func matches(_ pattern: String, _ text: String) -> [NSTextCheckingResult] {
         (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
@@ -149,6 +149,7 @@ enum ReceiptParser {
         return groups.sorted { $0.center > $1.center }.map { group in
             var group = group
             let parts = group.parts.sorted { ($0.boundingBox?.x ?? 0) < ($1.boundingBox?.x ?? 0) }
+            group.parts = parts
             group.text = parts.map(\.text).joined(separator: " ")
             group.ids = parts.map(\.id)
             return group
@@ -337,6 +338,38 @@ enum ReceiptParser {
         }
     }
 
+    /// Some printers put the price on the first line and continue the item below it.
+    /// Require the following SKU to re-establish the original product column.
+    private static func pricedHeadContinuation(_ head: Row, _ tail: Row, next: Row) -> Row? {
+        guard printedSKU(fieldText(head.text)) != nil,
+              printedSKU(fieldText(next.text)) != nil,
+              monetaryTokens(next.text).count == 1,
+              matches(moneyPattern, head.text).count == 1,
+              let price = monetaryTokens(head.text).first,
+              let range = Range(price.range, in: head.text),
+              first(#"^\s*[AEHN]?\s*$"#, String(head.text[range.upperBound...])) != nil,
+              first(quantityPattern, head.text) == nil,
+              let amount = firstPrintedMoney(head.text), amount >= 0,
+              first(#"^\p{L}"#, tail.text) != nil,
+              first(#"\d+[.,]\d+|[@%$]|^(?:TAX|HST|GST|PST|QST|TVQ|TPS|FEE|RETURN|REFUND|TIP|DEPOSIT|ADJUSTMENT|SAVINGS|TOTAL|SUBTOTAL|SKU)\b"#, tail.text) == nil,
+              first(metadataPattern, tail.text) == nil, first(discountLabel, tail.text) == nil,
+              first(quantityPattern, tail.text) == nil, summaryLabel(tail.text) == nil,
+              merchant(tail.text) == nil, dateCandidates(tail.text).isEmpty,
+              let left = head.parts.compactMap(\.boundingBox).map(\.x).min(),
+              let indent = tail.parts.compactMap(\.boundingBox).map(\.x).min(),
+              let nextLeft = next.parts.compactMap(\.boundingBox).map(\.x).min() else { return nil }
+        let h = min(head.height, tail.height, next.height)
+        guard h > 0, abs(left - nextLeft) <= 0.5 * h,
+              (0.5...4).contains((indent - left) / h),
+              (0.45...1.6).contains((head.center - tail.center) / h),
+              (0.45...2.5).contains((tail.center - next.center) / h) else { return nil }
+        var row = head
+        row.text = String(head.text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces) + " " + tail.text + " " + String(head.text[range.lowerBound...])
+        row.ids += tail.ids
+        row.parts += tail.parts
+        return row
+    }
+
     /// Join only an explicit SKU description with its immediately following,
     /// indented priced continuation. Unanchored wrapping remains reviewable.
     static func purchaseContinuationRows(_ input: [Row]) -> [Row] {
@@ -344,6 +377,10 @@ enum ReceiptParser {
         var index = 0
         while index < input.count {
             let head = input[index]
+            if index + 2 < input.count,
+               let joined = pricedHeadContinuation(head, input[index + 1], next: input[index + 2]) {
+                result.append(joined); index += 2; continue
+            }
             guard index + 1 < input.count,
                   printedSKU(fieldText(head.text)) != nil,
                   matches(moneyPattern, head.text).isEmpty,
@@ -382,7 +419,7 @@ enum ReceiptParser {
     static func interpretationRows(_ input: [Row], knownRetailer: Bool,
                                    unresolved: ((Row, Row) -> Void)? = nil) -> [Row] {
         guard input.allSatisfy({ $0.height > 0 }) else { return input }
-        let input = knownRetailer ? purchaseContinuationRows(input) : input
+
         func isPrice(_ r: Row) -> Bool {
             guard matches(moneyPattern, r.text).count == 1, let token = first(moneyPattern, r.text) else { return false }
             let rest = r.text.replacingOccurrences(of: token, with: "").trimmingCharacters(in: .whitespaces)
@@ -409,7 +446,7 @@ enum ReceiptParser {
         let prices = input.map(isPrice)
         let summaryPrices = input.map(isSummaryPrice)
         let candidates = input.indices.filter { prices[$0] || summaryPrices[$0] }
-        guard !candidates.isEmpty else { return input }
+        guard !candidates.isEmpty else { return knownRetailer ? purchaseContinuationRows(input) : input }
         var descriptions = Set<Int>(), summaries = Set<Int>()
         for p in candidates {
             for d in [p - 1, p + 1] where input.indices.contains(d) && isDescription(input[d]) {
@@ -443,14 +480,44 @@ enum ReceiptParser {
         let supported = knownRetailer ? Set<Int>() : supportedPriceColumn(input, pairs: pairs)
         var merged: [Int: Row] = [:], consumed = Set<Int>()
         for (d, p) in pairs {
-            guard knownRetailer || summaries.contains(d) || supported.contains(d) else {
+            guard knownRetailer || summaries.contains(d) || supported.contains(d)
+                    || bracketedPrice(input, label: d, price: p) else {
                 unresolved?(input[d], input[p])
                 continue
             }
             var row = input[d]; row.text += " " + input[p].text; row.ids += input[p].ids; row.parts += input[p].parts
             merged[d] = row; consumed.insert(p)
         }
-        return input.indices.compactMap { consumed.contains($0) ? nil : (merged[$0] ?? input[$0]) }
+        let paired = input.indices.compactMap { consumed.contains($0) ? nil : (merged[$0] ?? input[$0]) }
+        return knownRetailer ? purchaseContinuationRows(paired) : paired
+    }
+
+    /// A detached pair between two complete purchases can inherit their column
+    /// alignment. Require independent boxes for both surrounding printed prices.
+    private static func bracketedPrice(_ rows: [Row], label: Int, price: Int) -> Bool {
+        let lower = min(label, price) - 1, upper = max(label, price) + 1
+        let description = rows[label], value = rows[price]
+        let excluded = #"^(?:TAX|HST|GST|PST|QST|TVQ|TPS|SALES TAX|TIP|FEE|RETURN|REFUND|DISCOUNT|COUPON|DEPOSIT|ADJUSTMENT|AMOUNT)\b"#
+        guard first(excluded, fieldText(description.text)) == nil,
+              rows.indices.contains(lower), rows.indices.contains(upper),
+              let left = description.parts.first?.boundingBox?.x,
+              let right = value.parts.last?.boundingBox,
+              right.x >= 0.55, right.x - left >= 0.3,
+              first(#"^\$?\d{1,7}[.,]\d{2}(?:\s*[AEHN])?$"#, value.text) != nil else { return false }
+        let h = min(description.height, value.height)
+        for index in [lower, upper] {
+            let neighbor = rows[index]
+            guard first(excluded, fieldText(neighbor.text)) == nil,
+                  neighbor.parts.count >= 2, first(#"\p{L}"#, neighbor.parts[0].text) != nil, abs(neighbor.center - description.center) <= 3 * h,
+                  first(metadataPattern, fieldText(neighbor.text)) == nil, summaryLabel(neighbor.text) == nil,
+                  monetaryTokens(neighbor.text).count == 1,
+                  let start = neighbor.parts.first?.boundingBox,
+                  let end = neighbor.parts.last, let box = end.boundingBox,
+                  first(#"^\$?\d{1,7}[.,]\d{2}(?:\s*[AEHN])?$"#, end.text) != nil,
+                  abs(start.x - left) <= 0.035, abs(box.x + box.width - right.x - right.width) <= 0.025
+            else { return false }
+        }
+        return true
     }
 
     /// For unfamiliar stores, require three consecutive independent pairs in a
@@ -640,6 +707,34 @@ enum ReceiptParser {
         return candidates
     }
 
+    /// Identify repeated price-column flags from independent OCR boxes. A
+    /// marker stays literal metadata and never establishes a tax rate.
+    private static func priceFlags(_ rows: [Row]) -> [UUID: String] {
+        var samples: [String: [(id: UUID, right: Double)]] = [:]
+        for row in rows {
+            guard row.parts.count >= 2, let part = row.parts.last, let box = part.boundingBox,
+                  box.x > 0.45, monetaryTokens(row.text).count == 1,
+                  let price = first(moneyPattern, part.text) else { continue }
+            let text = part.text.trimmingCharacters(in: .whitespaces)
+            guard first(#"\p{L}"#, row.parts.dropLast().map(\.text).joined(separator: " ")) != nil,
+                  summaryLabel(row.text) == nil, first(metadataPattern, fieldText(row.text)) == nil else { continue }
+            let flag = text.replacingOccurrences(of: price, with: "").trimmingCharacters(in: .whitespaces)
+            guard first(#"^[A-Z]$"#, flag) != nil, flag == flag.uppercased(),
+                  !"SMLXG".contains(flag),
+                  text == flag + " " + price || text == price + " " + flag || text == price + flag else { continue }
+            samples[flag, default: []].append((part.id, box.x + box.width))
+        }
+        var flags = [UUID: String]()
+        for (flag, group) in samples where group.count >= 2 {
+            let sorted = group.sorted { $0.right < $1.right }
+            for (a, b) in zip(sorted, sorted.dropFirst()) where b.right - a.right <= 0.035 {
+                flags[a.id] = flag
+                flags[b.id] = flag
+            }
+        }
+        return flags
+    }
+
     static func parse(_ observations: [ReceiptOCRLine]) -> ParsedReceipt {
         var result = ParsedReceipt()
         let grouped = rows(observations)
@@ -665,7 +760,17 @@ enum ReceiptParser {
         if observations.contains(where: { $0.boundingBox == nil }) {
             issue("geometry_incomplete", observations.filter { $0.boundingBox == nil }.map(\.id))
         }
-        for row in interpretationRows(grouped, knownRetailer: merchantMatch != nil) {
+        let interpreted = interpretationRows(grouped, knownRetailer: merchantMatch != nil)
+        let flags = priceFlags(interpreted)
+        // A short leading number is not sufficient. Require another distinct
+        // code at the same left margin and keep the complete printed text.
+        let productCodes = interpreted.compactMap { row -> (String, Double)? in
+            guard let code = first(#"^(?!19\d\d\b|20\d\d\b)\d{4,14}(?=\s+\p{L})"#, row.text),
+                  let x = row.parts.first?.boundingBox?.x,
+                  monetaryTokens(row.text).count == 1 else { return nil }
+            return (code, x)
+        }
+        for row in interpreted {
             let text = discountText(row.text.trimmingCharacters(in: .whitespacesAndNewlines)), upper = fieldText(text)
             // Pending quantity belongs only to the next purchase; every intervening boundary clears it.
             let previousQuantity = pendingQuantity; pendingQuantity = nil
@@ -781,7 +886,14 @@ enum ReceiptParser {
                 unitPrice = rate
             } else if inlineRate { issue("extension_missing", row.ids); continue }
             let suffix = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-            if !suffix.isEmpty && first(#"^[AEHN]$"#, suffix) == nil { issue("item_amount_ambiguous", row.ids); continue }
+            var marker = suffix
+            var itemName = prefix
+            let flag = !tax && !adjustment && amount >= 0 ? row.parts.last.flatMap { flags[$0.id] } : nil
+            if suffix.isEmpty, let flag, prefix.hasSuffix(" " + flag) {
+                itemName = String(prefix.dropLast(flag.count + 1))
+                marker = flag
+            }
+            if !suffix.isEmpty && flag != suffix && first(#"^[AEHN]$"#, suffix) == nil { issue("item_amount_ambiguous", row.ids); continue }
             var quantity = inlineQuantity.flatMap(printedQuantity)
             var unit = printedUnit(prefix)
             var qIDs: [UUID] = []
@@ -796,10 +908,16 @@ enum ReceiptParser {
             var kind = tax ? "tax" : (amount < 0 ? "discount" : "purchase")
             if adjustment { kind = upper.hasPrefix("DEPOSIT") ? "deposit" : (amount < 0 ? "discount" : "other") }
             if adjustment && amount >= 0 && !upper.hasPrefix("DEPOSIT") { issue("adjustment_sign_check", row.ids) }
-            var line = ParsedReceipt.Line(kind: kind, description: prefix, amount: amount, quantity: quantity, sourceLineIDs: qIDs + row.ids)
+            var line = ParsedReceipt.Line(kind: kind, description: itemName, amount: amount, quantity: quantity, sourceLineIDs: qIDs + row.ids)
             if kind == "purchase" {
                 line.sku = printedSKU(prefix); line.unitPrice = unitPrice; line.unit = unit
-                line.taxMarker = suffix.isEmpty ? nil : suffix.uppercased()
+                if line.sku == nil, let code = first(#"^(?!19\d\d\b|20\d\d\b)\d{4}(?=\s+\p{L})"#, prefix),
+                   first(#"^\d{4}\s+(?:ML|L|G|KG|OZ|LB|CT|PCS|X)\b"#, prefix) == nil,
+                   let x = row.parts.first?.boundingBox?.x,
+                   productCodes.contains(where: { $0.0 != code && abs($0.1 - x) < 0.035 }) {
+                    line.sku = code
+                }
+                line.taxMarker = marker.isEmpty ? nil : marker.uppercased()
             }
             if kind == "tax" { line.rate = printedTaxRate(prefix) }
             if kind == "discount", first(#"^(?:ORDER|BASKET|SUBTOTAL)\s+(?:DISCOUNT|COUPON)$"#, fieldText(prefix)) != nil {

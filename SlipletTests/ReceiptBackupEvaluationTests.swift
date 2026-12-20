@@ -29,6 +29,8 @@ import CoreImage
         var totalMissNoLabel = 0, dateMissNumeric = 0, dateMissNamed = 0
         var totalMissInTokens = 0, totalMissOnTotalRow = 0
         var itemAmountHits = 0, itemNameHits = 0, itemMissSameRow = 0
+        var itemMissAdjacent = 0, itemMissWrapped = 0, itemMissMultipleAmounts = 0
+        var itemMissSameNameOtherPrice = 0, itemMissSamePriceCompactName = 0
         var itemMissBothSeparate = 0, itemMissOnlyPrice = 0, itemMissOnlyName = 0, itemMissNeither = 0
 
         private func compact(_ text: String) -> String {
@@ -131,9 +133,25 @@ import CoreImage
                         guard let amount = item.amount, amount.currency.minorUnitScale == 2 else { return false }
                         return prices[i].contains(amount.minorUnits)
                     })
-                    if !n.isDisjoint(with: m) { itemMissSameRow += 1 }
-                    else if !n.isEmpty && !m.isEmpty { itemMissBothSeparate += 1 }
-                    else if !m.isEmpty { itemMissOnlyPrice += 1 }
+                    if let amount = item.amount, !name.isEmpty {
+                        let items = predicted?.items ?? []
+                        if items.contains(where: { normalize($0.paperName) == normalize(item.paperName) && $0.amount != amount }) {
+                            itemMissSameNameOtherPrice += 1
+                        }
+                        if items.contains(where: { compact($0.paperName) == name && $0.amount == amount }) {
+                            itemMissSamePriceCompactName += 1
+                        }
+                    }
+                    if n.isEmpty, !name.isEmpty, names.indices.dropFirst().contains(where: { i in
+                        (names[i - 1] + names[i]).contains(name)
+                    }) { itemMissWrapped += 1 }
+                    if !n.isDisjoint(with: m) {
+                        itemMissSameRow += 1
+                        if n.intersection(m).contains(where: { prices[$0].count > 1 }) { itemMissMultipleAmounts += 1 }
+                    } else if !n.isEmpty && !m.isEmpty {
+                        itemMissBothSeparate += 1
+                        if n.contains(where: { m.contains($0 - 1) || m.contains($0 + 1) }) { itemMissAdjacent += 1 }
+                    } else if !m.isEmpty { itemMissOnlyPrice += 1 }
                     else if !n.isEmpty { itemMissOnlyName += 1 }
                     else { itemMissNeither += 1 }
                     continue
@@ -168,6 +186,7 @@ import CoreImage
         XCTAssertEqual(score.totalMissOnTotalRow, 1)
         XCTAssertEqual(score.itemMissSameRow, 1)
         XCTAssertEqual(score.itemMissBothSeparate, 1)
+        XCTAssertEqual(score.itemMissAdjacent, 1)
         XCTAssertEqual(score.itemMissOnlyName, 1)
         XCTAssertEqual(score.itemMissOnlyPrice, 1)
         XCTAssertEqual(score.itemMissNeither, 1)

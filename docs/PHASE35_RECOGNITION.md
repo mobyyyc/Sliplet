@@ -234,7 +234,35 @@ performance claim follows from this replay.
 
 ### P35-14 · Products and prices
 
-Compare split columns, wrapped names, duplicate items, SKU prefixes, discounts, quantities and unit rates. Require recoverable source IDs for each proposed pair. Test against the frozen baseline after each change. Keep OCR changes separate from parser changes.
+Replayed the same frozen observations against d26bc80 and the revised parser.
+Each reader saw 24 finished development photos, including 12 marked checked.
+All 154 reference items participate in one-to-one normalized printed-name and
+signed-price scoring. No held-out purchases or device benchmarks.
+
+| Reader | Checked matches / 96 | Other matches / 58 | All matches | Predicted | Precision % | Recall % | F1 % |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Vision | 42 → 51 | 31 → 36 | 73 → 87 | 129 → 129 | 56.6 → 67.4 | 47.4 → 56.5 | 51.6 → 61.5 |
+| Small | 43 → 52 | 31 → 36 | 74 → 88 | 140 → 140 | 52.9 → 62.9 | 48.1 → 57.1 | 50.3 → 59.9 |
+| Tiny | 35 → 40 | 25 → 25 | 60 → 65 | 138 → 140 | 43.5 → 46.4 | 39.0 → 42.2 | 41.1 → 44.2 |
+
+The paired development check lost zero previously matched reference items across
+all three arms. Merchant, date, subtotal, total and adjustment match counts stayed
+unchanged. Independent price hits stayed at 107 and 115 for Vision and Small.
+Tiny rose from 108 to 110. Most gains came from separating names from column
+metadata. No evidence here establishes better raw image transcription.
+
+- Keep OCR boxes and IDs in the same horizontal order as the row text. Use
+  repeated, aligned price boxes for single-letter flags. Preserve multi-letter
+  suffixes in names. Removing those caused regressions during replay.
+- Retain printed four-digit prefixes in source descriptions. Offer a separate
+  SKU only with another distinct aligned code, excluding years and pack units.
+- Pair detached prices before resolving SKU-led continuations. Two complete
+  surrounding rows can establish the price column for an unfamiliar store.
+  A first-line price needs an indented continuation and another aligned SKU.
+  Synthetic tests cover both wrap directions, repeated prices and absent evidence.
+- Diagnostic name fragments, adjacent price hits and wrapped strings can overlap.
+  They are not proof of a correct pair. The controlled replay found few literal
+  wrapped-name misses. Evaluate more of those layouts on new purchases.
 
 ### P35-15 · Decide the shipping path
 

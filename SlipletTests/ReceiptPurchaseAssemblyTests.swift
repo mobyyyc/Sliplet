@@ -32,6 +32,65 @@ final class ReceiptPurchaseAssemblyTests: XCTestCase {
         let rows=ReceiptParser.interpretationRows(ReceiptParser.rows(s),knownRetailer:true)
         XCTAssertEqual(rows.flatMap(\.ids).count,s.count); XCTAssertEqual(Set(rows.flatMap(\.ids)),Set(s.map(\.id)))
     }
+    func testFirstLinePriceKeepsIndentedNameAndNextSKUSeparate() throws {
+        let lines = try [box("COSTCO",0.1,0.9), box("123456 ORGANIC 5.00 H",0.1,0.7),
+                         box("ALMOND MILK",0.14,0.674), box("987654 BREAD 2.00",0.1,0.64)]
+        let parsed = ReceiptParser.parse(lines)
+        XCTAssertEqual(parsed.lines.map(\.description), ["123456 ORGANIC ALMOND MILK", "987654 BREAD"])
+        XCTAssertEqual(parsed.lines.map(\.amount), [500,200])
+        XCTAssertEqual(parsed.lines.first?.taxMarker,"H")
+        XCTAssertEqual(parsed.lines.flatMap(\.sourceLineIDs), lines.dropFirst().map(\.id))
+        for invalid in ["HST", "CASH", "COUPON", "TOTAL", "2 X 3.00", "BREAD 1.00", "SKU 1234"] {
+            var changed = lines
+            changed[2] = try box(invalid,0.14,0.674)
+            XCTAssertEqual(ReceiptParser.parse(changed).lines.first?.description,"123456 ORGANIC",invalid)
+        }
+    }
+    func testContinuationWithDetachedPriceUsesThreeDistinctObservations() throws {
+        let lines = try [box("COSTCO",0.1,0.9), box("123456 ORGANIC",0.1,0.7),
+                         box("ALMOND MILK",0.14,0.67), box("5.00",0.7,0.657,0.1)]
+        let parsed = ReceiptParser.parse(lines)
+        XCTAssertEqual(parsed.lines.map(\.description), ["123456 ORGANIC ALMOND MILK"])
+        XCTAssertEqual(parsed.lines.first?.amount,500)
+        XCTAssertEqual(parsed.lines.flatMap(\.sourceLineIDs), lines.dropFirst().map(\.id))
+    }
+    func testPriceFlagsRequireARepeatedIndependentColumn() throws {
+        let input = try [box("TEA",0.1,0.7), box("B 3.00",0.7,0.704,0.14),
+                         box("MILK",0.1,0.6), box("B 4.00",0.7,0.6,0.14)]
+        let lines = ReceiptParser.parse(input).lines
+        XCTAssertEqual(lines.map(\.description), ["TEA","MILK"])
+        XCTAssertEqual(lines.map(\.taxMarker), ["B","B"])
+        XCTAssertEqual(lines.flatMap(\.sourceLineIDs), input.map(\.id))
+        XCTAssertEqual(ReceiptParser.parse(Array(input.prefix(2))).lines.first?.description,"TEA B")
+        var shifted = input
+        shifted[3] = try box("B 4.00",0.5,0.6,0.14)
+        XCTAssertEqual(ReceiptParser.parse(shifted).lines.first?.description,"TEA B")
+        let sizes = try [box("SHIRT",0.1,0.7), box("M 3.00",0.7,0.7,0.14),
+                         box("HAT",0.1,0.6), box("M 4.00",0.7,0.6,0.14)]
+        XCTAssertEqual(ReceiptParser.parse(sizes).lines.map(\.description),["SHIRT M","HAT M"])
+    }
+    func testShortProductCodesNeedColumnSupportAndKeepOriginal() throws {
+        let input = try [box("4011 FRUIT 1.50",0.1,0.7),box("4321 SOAP 2.00",0.1,0.6),
+                         box("2026 CALENDAR 3.00",0.1,0.5),box("1000 ML JUICE 1.00",0.1,0.4)]
+        let lines = ReceiptParser.parse(input).lines
+        XCTAssertEqual(lines.map(\.sku), ["4011","4321",nil,nil])
+        XCTAssertEqual(lines.first?.description,"4011 FRUIT")
+        XCTAssertNil(ReceiptParser.parse([input[0]]).lines.first?.sku)
+    }
+    func testDetachedPriceBetweenTwoIndependentColumns() throws {
+        let input = try [box("TEA",0.1,0.75),box("1.00",0.7,0.75,0.1),
+                         box("MILK",0.1,0.70),box("2.00",0.7,0.687,0.1),
+                         box("SOAP",0.1,0.65),box("3.00",0.7,0.65,0.1)]
+        let lines = ReceiptParser.parse(input).lines
+        XCTAssertEqual(lines.map(\.amount),[100,200,300])
+        XCTAssertEqual(lines.flatMap(\.sourceLineIDs),input.map(\.id))
+        var changed = input
+        changed[5] = try box("3.00",0.55,0.65,0.1)
+        XCTAssertEqual(ReceiptParser.parse(changed).lines.map(\.amount),[100,300])
+        changed[5] = input[5]
+        changed[4] = try box("TOTAL",0.1,0.65)
+        XCTAssertEqual(ReceiptParser.parse(changed).lines.map(\.amount),[100])
+    }
     func testUnanchoredOrUnindentedNamesNeverJoin() throws {
         for (head,x) in [("ORGANIC",0.14),("123456 ORGANIC",0.1)] {
             let s = try [box("COSTCO",0.1,0.9),box(head,0.1,0.7),box("MILK 5.00",x,0.67)]

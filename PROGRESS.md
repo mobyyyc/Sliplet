@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-14 · Item assembly
+
+[Paired item replay](docs/PHASE35_RECOGNITION.md#p35-14--products-and-prices) improved exact matches by 14 for Vision and Small and 5 for Tiny. Keep Vision as default. P35-15 needs fresh purchases and separate device evidence.
+
 ## P35-13 · Printed totals and dates
 
 [Paired rescoring](docs/PHASE35_RECOGNITION.md#p35-13--totals-and-dates) gained three dates and one total per reader on 24 development photos, all in the other finished group. Checked results were flat. Keep Vision as default. P35-14 addresses item pairing next.
