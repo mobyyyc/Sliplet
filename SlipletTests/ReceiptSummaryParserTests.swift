@@ -28,6 +28,35 @@ final class ReceiptSummaryParserTests: XCTestCase {
             XCTAssertEqual(ReceiptParser.parse(source("\(label): 3,00")).subtotal, 300)
         }
     }
+    func testPrintedSaleTotalsWithSeparateCurrencyAndTender() {
+        for label in ["SALE TOTAL", "TRANSACTION TOTAL", "TOTAL AMOUNT", "TOTAL AMOUNT DUE", "AMOUNT PAYABLE"] {
+            let parsed = ReceiptParser.parse(source("\(label) CA$ 3.25\nCASH 5.00\nCHANGE 1.75"))
+            XCTAssertEqual(parsed.total, 325, label)
+            XCTAssertEqual(parsed.currency, ExactInput.currency("CAD"))
+        }
+        XCTAssertEqual(ReceiptParser.parse(source("TOTAL US$3.25")).total, 325)
+        XCTAssertEqual(ReceiptParser.parse(source("TOTAL $ 3.25-")).total, -325)
+        for printed in ["TOTAL. $3.25", "TOTAL . 3.25", "T O T A L 3.25", "T0TAL 3.25"] {
+            XCTAssertEqual(ReceiptParser.parse(source(printed)).total, 325)
+        }
+        for invalid in ["TOTAL .3.25", "TOTAL 1 . 3.25", "TOTAL 1$ 3.25", "TOTAL - $ 3.25", "TOTAL $ 3.25 H", "TOTAL AMOUNT SAVED 3.25",
+                        "TOTAL $ 3.25\nSALE TOTAL 4.00", "TOTAL $ 3.25 4.00", "TOTAL TAX 3.25"] {
+            XCTAssertNil(ReceiptParser.parse(source(invalid)).total, invalid)
+        }
+    }
+    func testStandaloneSaleAmountNeedsReviewAndCannotOverrideTotal() {
+        let input = source("PURCHASE\nAMOUNT $3.25")
+        let parsed = ReceiptParser.parse(input)
+        XCTAssertNil(parsed.total); XCTAssertTrue(parsed.lines.isEmpty)
+        XCTAssertEqual(parsed.issues.first { $0.code == "sale_amount_review" }?.sourceLineIDs, [input[1].id])
+        for invalid in ["AMOUNT $3.25", "SALE\nAMOUNT -3.25", "SALE\nAMOUNT 3.25\nTIP 1.00",
+                        "SALE\nAMOUNT 3.25\nAMOUNT 2.00", "SALE\nAMOUNT 3.25\nCHANGE 1.00",
+                        "PURCHASE\nAMOUNT 3.25\nPARTIAL APPROVAL", "SALE\nAMOUNT 3.25\nTOTAL",
+                        "SALE\nBREAD 2.00\nAMOUNT 3.25", "REFUND\nAMOUNT 3.25"] {
+            XCTAssertNil(ReceiptParser.parse(source(invalid)).total, invalid)
+        }
+        XCTAssertEqual(ReceiptParser.parse(source("SALE\nTOTAL 5.00\nAMOUNT 3.25")).total, 500)
+    }
     func testCountsSavingsAndTenderAreNotTotalsOrPurchases() {
         let p = ReceiptParser.parse(source("SOAP 3.00\nTOTAL ITEMS 1.00\nTOTAL NUMBER OF ITEMS 1.00\nTOTAL SAVINGS 2.00\nTOTAL DISCOUNT 2.00\nDEBIT 3.00\nADVERTISEMENT 7.00"))
         XCTAssertNil(p.total); XCTAssertEqual(p.lines.map(\.description), ["SOAP"])

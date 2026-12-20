@@ -7,7 +7,7 @@
 - P35-10 · Validate merchant and item selections independently. Keep uncertain headings available for explicit review. See [recognition notes](docs/PHASE35_RECOGNITION.md).
 - P35-11 · Complete. [Isolated PaddleOCR simulator probe](experiments/paddle/README.md) for small and tiny, geometry and cancellation.
 - P35-12 · Simulator quality comparison complete. [Paired results](docs/PHASE35_RECOGNITION.md#simulator-quality-comparison). Repeat inference and device profiling pending.
-- P35-13 · Improve printed total selection and date parsing using evidence from both readers.
+- P35-13 · Complete. [Printed totals and dates](docs/PHASE35_RECOGNITION.md#p35-13--totals-and-dates) rescored on frozen observations from three readers.
 - P35-14 · Improve product names and price pairing across both readers.
 - P35-15 · Evaluate selective rereading and choose the shipping route using fresh purchases and device measurements.
 

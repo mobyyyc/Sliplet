@@ -33,6 +33,20 @@ final class ReceiptRetailerParserTests: XCTestCase {
         XCTAssertNil(p.date)
         XCTAssertTrue(p.issues.contains { $0.code == "date_conflicting" && $0.sourceLineIDs.contains(s[1].id) })
     }
+    func testDateShapesAndConflictingOrders() throws {
+        let expected = try ReceiptDate(year: 2026, month: 9, day: 20)
+        for token in ["20/09/2026", "09/20/2026", "2026.9.20", "2026/9/20", "20-SEP-2026", "Sep 20, 2026"] {
+            XCTAssertEqual(ReceiptParser.parse(source(token)).date, expected, token)
+        }
+        for token in ["2026/09-20", "2026-02-29", "31-APR-2026", "RETURN BY 2026-09-20"] {
+            XCTAssertNil(ReceiptParser.parse(source(token)).date, token)
+        }
+        let lines = source("03-04-2026")
+        let result = ReceiptParser.parse(lines)
+        XCTAssertNil(result.date)
+        XCTAssertTrue(result.issues.contains { $0.code == "date_conflicting" && $0.sourceLineIDs == [lines[0].id] })
+        XCTAssertEqual(ReceiptParser.parse(source("DATE 2026-09-20\nEXPIRES 2027-01-01")).date, expected)
+    }
     func testConflictingAndInvalidDatesStayUnknown() {
         for text in ["COSTCO\n2026-03-01\n2026-03-02", "COSTCO\n2026-02-30"] {
             XCTAssertNil(ReceiptParser.parse(source(text)).date)

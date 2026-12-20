@@ -25,6 +25,8 @@ import CoreImage
         var events: [String: Int] = [:]
         var missingMerchant = 0, missingDate = 0, missingTotal = 0
         var merchantMissInRows = 0, merchantMissInHeadings = 0, dateMissInCandidates = 0
+        var totalMissDetached = 0, totalMissLabelFragment = 0, totalMissMetadata = 0
+        var totalMissNoLabel = 0, dateMissNumeric = 0, dateMissNamed = 0
         var totalMissInTokens = 0, totalMissOnTotalRow = 0
         var itemAmountHits = 0, itemNameHits = 0, itemMissSameRow = 0
         var itemMissBothSeparate = 0, itemMissOnlyPrice = 0, itemMissOnlyName = 0, itemMissNeither = 0
@@ -55,6 +57,12 @@ import CoreImage
                 }) { merchantMissInHeadings += 1 }
             }
             if let date = expected.purchaseDate, date != predicted?.purchaseDate {
+                if rows.contains(where: { ReceiptParser.first(#"\b\d{1,4}[-./]\d{1,2}[-./]\d{1,4}\b"#, $0) != nil }) {
+                    dateMissNumeric += 1
+                }
+                if rows.contains(where: { ReceiptParser.first(#"(?i)\b(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\b"#, $0) != nil }) {
+                    dateMissNamed += 1
+                }
                 if predicted?.purchaseDate == nil { missingDate += 1 }
                 if rows.contains(where: { text in
                     ReceiptParser.dateCandidates(text).contains { $0.0 == date }
@@ -65,6 +73,17 @@ import CoreImage
                 if total.currency.minorUnitScale == 2 {
                     let hits = rows.indices.filter { prices[$0].contains(total.minorUnits) }
                     if !hits.isEmpty { totalMissInTokens += 1 }
+                    let labels = rows.indices.filter { ReceiptParser.summaryLabel(rows[$0])?.kind == .total }
+                    if labels.isEmpty { totalMissNoLabel += 1 }
+                    if hits.contains(where: { i in labels.contains { abs($0 - i) == 1 && prices[$0].isEmpty } }) {
+                        totalMissDetached += 1
+                    }
+                    if hits.contains(where: { ReceiptParser.first(#"(?i)T[O0]T|AMOUNT|DUE"#, rows[$0]) != nil }) {
+                        totalMissLabelFragment += 1
+                    }
+                    if hits.contains(where: { ReceiptParser.first(ReceiptParser.metadataPattern, ReceiptParser.fieldText(rows[$0])) != nil }) {
+                        totalMissMetadata += 1
+                    }
                     if hits.contains(where: { ReceiptParser.summaryLabel(rows[$0])?.kind == .total }) {
                         totalMissOnTotalRow += 1
                     }

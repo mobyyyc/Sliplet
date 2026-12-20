@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-13 · Printed totals and dates
+
+[Paired rescoring](docs/PHASE35_RECOGNITION.md#p35-13--totals-and-dates) gained three dates and one total per reader on 24 development photos, all in the other finished group. Checked results were flat. Keep Vision as default. P35-14 addresses item pairing next.
+
 ## P35-12 · Paired simulator comparison
 
 [Vision, Small and Tiny](docs/PHASE35_RECOGNITION.md#simulator-quality-comparison) completed all 24 photos each. Vision led item F1. Small gained one correct total, only in the other finished group. Keep Vision as default and prioritize P35-13. Device profiling and fresh-purchase validation remain open.

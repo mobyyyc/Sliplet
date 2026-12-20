@@ -198,7 +198,39 @@ That workflow allowed additional passes and is outside the controlled comparison
 
 ### P35-13 · Totals and dates
 
-Replay frozen OCR from each arm. Separate missing text, broken rows, unsupported date formats and selection errors. Test competing totals, tender, tax, change, refunds and ambiguous day/month order. Preserve uncertainty. A matching number elsewhere cannot establish a printed total.
+P35-13 rescored the same encrypted OCR observations from each reader before and
+after the parser change in one simulator session. The initial scores reproduced
+P35-12. No original or per-receipt output is stored in Git.
+
+- Date recognition now uses the length of the first component for year-first
+  dates, validates consistent numeric separators, accepts abbreviated English
+  month names in either order and skips explicit expiry and return deadlines.
+  Slash dates retain the existing reviewable month-first draft. Competing
+  dash readings and conflicting dates stay unresolved.
+- Printed labels accept separated letters, a zero in TOTAL, explicit sale
+  and amount-due labels, a label-ending dot and separate currency symbols.
+  The monetary token must still be intact. Bare AMOUNT rows link to total
+  review without supplying a total or becoming a product.
+- The diagnostic counts for detached rows, metadata hits, label fragments and
+  date shapes overlap. They do not validate a monetary association.
+
+Each group contains 12 photos. Cells show correct dates and totals before
+and after. The last two columns split the remaining errors after the change.
+
+| Group | Reader | Dates | Totals | Date missing / wrong | Total missing / wrong |
+| --- | --- | --- | --- | --- | --- |
+| Checked | Vision | 8 → 8 | 4 → 4 | 1 / 3 | 6 / 2 |
+| Checked | Small | 8 → 8 | 4 → 4 | 3 / 1 | 7 / 1 |
+| Checked | Tiny | 7 → 7 | 4 → 4 | 5 / 0 | 7 / 1 |
+| Other | Vision | 6 → 9 | 8 → 9 | 2 / 1 | 3 / 0 |
+| Other | Small | 7 → 10 | 9 → 10 | 1 / 1 | 2 / 0 |
+| Other | Tiny | 8 → 11 | 7 → 8 | 1 / 0 | 4 / 0 |
+
+All net gains came from the other finished group. Exact item matches stayed
+at 73, 74 and 60 respectively out of 154 reference items. Predicted counts
+fell to 129, 140 and 138. Checked totals remain a priority for fresh validation.
+The 24 development photos were used during tuning. No held-out or device
+performance claim follows from this replay.
 
 ### P35-14 · Products and prices
 

@@ -115,7 +115,7 @@ enum ExactInput {
 }
 
 enum ReceiptParser {
-    static let version = "p35-05-line-semantics-0.9.0"
+    static let version = "p35-13-summary-date-0.10.0"
     struct Row { var text: String; var ids: [UUID]; var center: Double; var height: Double; var parts: [ReceiptOCRLine] }
     static func matches(_ pattern: String, _ text: String) -> [NSTextCheckingResult] {
         (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
@@ -248,7 +248,7 @@ enum ReceiptParser {
         let value = text.replacingOccurrences(of: #"^[\s*:=#•·_]+"#, with: "", options: .regularExpression).uppercased()
         let labels: [(SummaryKind, String)] = [
             (.subtotal, #"^(?:SUB\s*TOTAL|SOUS[- ]?TOTAL)\b"#),
-            (.total, #"^(?:GRAND\s+TOTAL|TOTAL(?:\s+(?:DUE|[ÀA]\s+PAYER|TTC))?|AMOUNT\s+DUE)\b"#)
+            (.total, #"^(?:(?:GRAND|SALE|TRANSACTION)\s+TOTAL|T\s*[O0]\s*T\s*A\s*L(?:\s+(?:AMOUNT(?:\s+DUE)?|DUE|[ÀA]\s+PAYER|TTC))?|AMOUNT\s+(?:DUE|PAYABLE))\b"#)
         ]
         for (kind, pattern) in labels {
             guard let prefix = first(pattern, value) else { continue }
@@ -258,8 +258,12 @@ enum ReceiptParser {
             // Words before the amount distinguish a product. Stray text after an
             // amount leaves a summary unresolved; it must not turn into a purchase.
             let amountRange = monetaryTokens(rest).first.flatMap { Range($0.range, in: rest) }
-            let beforeAmount = amountRange.map { String(rest[..<$0.lowerBound]) } ?? rest
-            let withoutCurrency = beforeAmount.replacingOccurrences(of: #"\b(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)\b"#, with: "", options: .regularExpression)
+            // Keep the dollar sign with region prefixes even when it starts the money token.
+            let beforeAmount = amountRange.map { range in
+                String(rest[..<range.lowerBound]) + (rest[range].hasPrefix("$") ? "$" : "")
+            } ?? rest
+            let withoutCurrency = beforeAmount.replacingOccurrences(
+                of: #"\b(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)\b|\b(?:CA|US|HK)(?=\$)"#, with: "", options: .regularExpression)
             guard first(#"\p{L}"#, withoutCurrency) == nil else { return nil }
             return (kind, rest)
         }
@@ -268,8 +272,19 @@ enum ReceiptParser {
 
     static func summaryAmountSyntaxIsClear(_ text: String) -> Bool {
         guard let label = summaryLabel(text) else { return false }
-        var rest = label.remainder.replacingOccurrences(of: moneyPattern, with: "", options: .regularExpression)
-        rest = rest.replacingOccurrences(of: #"\b(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)\b\$?"#, with: "", options: .regularExpression)
+        // A separately detected currency symbol may precede a single price.
+        // Preserve every sign, digit and separator in the original amount.
+        let tokens = monetaryTokens(label.remainder)
+        guard tokens.count == 1, let range = Range(tokens[0].range, in: label.remainder) else { return false }
+        // A dot separated from the digits can terminate the printed label.
+        // The original regex range must already identify the complete amount.
+        let prefix = String(label.remainder[..<range.lowerBound])
+            .replacingOccurrences(of: #"^([\s:*=]*)\."#, with: "$1", options: .regularExpression)
+        let amount = label.remainder[range]
+        let currency = amount.hasPrefix("$") ? #"(?:CA|US|HK)$"# : #"(?:CA|US|HK)?\$\s+$"#
+        let rest = (prefix.replacingOccurrences(of: currency, with: "", options: .regularExpression)
+            + " " + String(label.remainder[range.upperBound...]))
+            .replacingOccurrences(of: #"\b(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)\b"#, with: "", options: .regularExpression)
         // Bars, parentheses, separated signs and stray digits are not decoration:
         // they could change an amount. Keep them unresolved rather than guessing.
         return first(#"^[\s:*=]*$"#, rest) != nil
@@ -278,37 +293,47 @@ enum ReceiptParser {
     static func merchant(_ text: String) -> String? {
         ReceiptMerchantDirectory.match(text)?.displayName
     }
+    private static let months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+
     static func dateCandidates(_ text: String, noFrills: Bool = false) -> [(ReceiptDate, Bool)] {
-        let pattern = #"\b(?:20\d{2}[-/]\d{2}[-/]\d{2}|\d{1,2}/\d{1,2}/(?:20)?\d{2}|\d{1,2}-[A-Za-z]{3}-20\d{2})\b"#
-        return matches(pattern, text).flatMap { match -> [(ReceiptDate, Bool)] in
+        // Do not borrow a return deadline, expiry or promotional date.
+        guard first(#"\b(?:RETURN BY|RETURN UNTIL|VALID UNTIL|EXPIRES?|EXPIRY|EXPIRATION|BEST BEFORE)\b"#, text) == nil else { return [] }
+        let numeric = #"20\d{2}([./-])\d{1,2}\1\d{1,2}|\d{1,2}([/-])\d{1,2}\2(?:20)?\d{2}"#
+        let named = #"\d{1,2}[ /-][A-Za-z]{3}[ /-]20\d{2}|[A-Za-z]{3}[ /-]\d{1,2},?[ /-]20\d{2}"#
+        return matches(#"\b(?:"# + numeric + "|" + named + #")\b"#, text).flatMap { match -> [(ReceiptDate, Bool)] in
             guard let range = Range(match.range, in: text) else { return [] }
-            let token = String(text[range])
-            if token.hasPrefix("20"), token.count == 10 {
-                return ExactInput.date(token.replacingOccurrences(of: "/", with: "-")).map { [($0, false)] } ?? []
+            let parts = text[range].uppercased().split { " ./,-".contains($0) }
+            guard parts.count == 3, let last = Int(parts[2]) else { return [] }
+            if let month = months.firstIndex(of: String(parts[0])) ?? months.firstIndex(of: String(parts[1])),
+               let day = Int(parts[0]) ?? Int(parts[1]) {
+                guard let date = try? ReceiptDate(year: last, month: month + 1, day: day) else { return [] }
+                return [(date, false)]
             }
-            if token.contains("/") {
-                let parts = token.split(separator: "/").compactMap { Int($0) }
-                guard parts.count == 3 else { return [] }
-                let year = parts[2] < 100 ? 2000 + parts[2] : parts[2]
-                let dayFirst = parts[0] > 12 && parts[1] <= 12
-                let ordinary = try? ReceiptDate(year: year, month: dayFirst ? parts[1] : parts[0],
-                                                day: dayFirst ? parts[0] : parts[1])
-                if noFrills && token.split(separator: "/").last?.count == 2 {
-                    let yearFirst = try? ReceiptDate(year: 2000 + parts[0], month: parts[1], day: parts[2])
-                    // Audited No Frills transaction timestamps use YY/MM/DD with a printed clock.
-                    // A bare short date does not establish that format; competing valid readings stay unknown.
-                    if let yearFirst, first(#"\b\d{1,2}:\d{2}(?::\d{2})?\b|YY/MM/DD"#, text) != nil { return [(yearFirst, true)] }
-                    if let yearFirst, let ordinary, yearFirst != ordinary { return [(yearFirst, true), (ordinary, true)] }
-                    return (ordinary ?? yearFirst).map { [($0, true)] } ?? []
+            guard let a = Int(parts[0]), let b = Int(parts[1]) else { return [] }
+            if parts[0].count == 4 {
+                guard let date = try? ReceiptDate(year: a, month: b, day: last) else { return [] }
+                return [(date, false)]
+            }
+            let short = parts[2].count == 2
+            let year = short ? 2000 + last : last
+            var readings: [ReceiptDate] = []
+            // Only this retailer's timestamp establishes the short year-first convention.
+            if short, noFrills, text[range].contains("/"),
+               let date = try? ReceiptDate(year: 2000 + a, month: b, day: last) {
+                if first(#"\b\d{1,2}:\d{2}(?::\d{2})?\b|YY/MM/DD"#, text) != nil { return [(date, true)] }
+                readings.append(date)
+            }
+            for (month, day) in [(a, b), (b, a)] {
+                if let date = try? ReceiptDate(year: year, month: month, day: day), !readings.contains(date) {
+                    readings.append(date)
                 }
-                return ordinary.map { [($0, true)] } ?? []
             }
-            let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0); formatter.dateFormat = "d-MMM-yyyy"; formatter.isLenient = false
-            guard let date = formatter.date(from: token) else { return [] }
-            var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-            let c = calendar.dateComponents([.year, .month, .day], from: date)
-            return (try? ReceiptDate(year: c.year!, month: c.month!, day: c.day!)).map { [($0, false)] } ?? []
+            // Preserve the existing reviewable month-first draft for slash dates.
+            // New dash forms and competing retailer timestamps require a choice.
+            if text[range].contains("/"), !(short && noFrills), let ordinary = readings.first {
+                return [(ordinary, true)]
+            }
+            return readings.map { ($0, true) }
         }
     }
 
@@ -629,6 +654,7 @@ enum ReceiptParser {
             result.issues.append(.init(code: "merchant_conflicting",
                 sourceLineIDs: merchantEvidence.flatMap(\.ids), detail: nil))
         }
+        var amountEvidence: [UUID] = []
         var finished = false, pendingQuantity: Row?
         var totals: [(Int64, [UUID])] = [], subtotals: [(Int64, [UUID])] = []
         var totalAmbiguous = false, subtotalAmbiguous = false
@@ -676,6 +702,11 @@ enum ReceiptParser {
             }
             if (merchant(text) != nil && matches(moneyPattern, text).isEmpty) || !candidates.isEmpty { continue }
             let tokens = monetaryTokens(text)
+            // A transaction amount can be a partial payment. Link it for review only.
+            if first(#"^AMOUNT\s*:?\s*\$?\s*\d{1,7}[.,]\d{2}$"#, upper) != nil {
+                amountEvidence += row.ids
+                continue
+            }
             let summaryField = summaryLabel(text)
             let summary = summaryField != nil
             let tax = first(#"^(?:[A-Z]\s*=\s*)?(?:HST|GST|PST|QST|TPS|TVQ|SALES TAX|TAX(?:ES)?)(?=\s|:|$)"#, upper) != nil
@@ -683,7 +714,7 @@ enum ReceiptParser {
             // A complete final-total label establishes the footer boundary even
             // when its amount needs review. Subtotals can precede another department.
             if summaryField?.kind == .total && !tokens.isEmpty { finished = true }
-            if first(metadataPattern, upper) != nil {
+            if !summary && first(metadataPattern, upper) != nil {
                 // Payment is a terminal boundary even if the total itself is unreadable.
                 if !tokens.isEmpty, first(#"^(?:CASH|VISA|MASTERCARD|DEBIT|CREDIT|CHANGE|TENDER)(?:\s+(?:CARD|PAID|TENDERED))?\s*[:$\d., -]+$"#, upper) != nil { finished = true }
                 continue
@@ -789,6 +820,9 @@ enum ReceiptParser {
         }
         result.subtotal = subtotalAmbiguous ? nil : resolved(subtotals, code: "subtotal_conflicting")
         result.total = totalAmbiguous ? nil : resolved(totals, code: "total_conflicting")
+        if result.total == nil, !amountEvidence.isEmpty {
+            issue("sale_amount_review", amountEvidence)
+        }
         if let date = dates.first?.0 {
             if dates.allSatisfy({ $0.0 == date }) { result.date = date } else { issue("date_conflicting", Array(Set(dates.flatMap { $0.1 })).sorted { $0.uuidString < $1.uuidString }) }
         }
