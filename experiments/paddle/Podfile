@@ -1,0 +1,9 @@
+platform :ios, '16.0'
+target 'PaddleOCRDemo' do
+  use_frameworks!
+  pod 'SlipletRuntime', :path => '..'
+  pod 'Yams', '5.0.6'
+  target 'PaddleOCRDemoTests' do
+    inherit! :search_paths
+  end
+end

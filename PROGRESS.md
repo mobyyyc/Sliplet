@@ -2,9 +2,13 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-11 · PaddleOCR simulator prototype
+
+Both PP-OCRv6 presets passed the four synthetic checks in the [isolated simulator target](experiments/paddle/README.md). The shipping app still uses Vision. P35-12 is next for paired receipt scoring and separate device measurements.
+
 ## Phase 35 · PaddleOCR feasibility and plan
 
-The [offline comparison plan](docs/PHASE35_RECOGNITION.md#p35-11-through-p35-15--offline-ocr-comparison-plan) schedules an iOS prototype and a controlled Vision comparison before parser changes. No PaddleOCR models or runtime have been added. Vision remains the shipping reader.
+The [offline comparison plan](docs/PHASE35_RECOGNITION.md#p35-11-through-p35-15--offline-ocr-comparison-plan) schedules an iOS prototype and a controlled Vision comparison before parser changes. No PaddleOCR models or runtime ship with Sliplet. Vision remains the shipping reader.
 
 ## P35-10 · On-device selection review
 

@@ -1,0 +1,23 @@
+PODS:
+  - SlipletRuntime (1.24.3)
+  - Yams (5.0.6)
+
+DEPENDENCIES:
+  - SlipletRuntime (from `..`)
+  - Yams (= 5.0.6)
+
+SPEC REPOS:
+  trunk:
+    - Yams
+
+EXTERNAL SOURCES:
+  SlipletRuntime:
+    :path: ".."
+
+SPEC CHECKSUMS:
+  SlipletRuntime: a1a9733aa3a353aa97898e63bf3ae4cac7198fa8
+  Yams: e10dae147f517ed57ecae37c5e8681bdf8fcab65
+
+PODFILE CHECKSUM: 7282319e9ca43412642d9730c8757ab40d86e333
+
+COCOAPODS: 1.17.0
