@@ -3,7 +3,7 @@
 Run from the repository root with Xcode selected, Python 3.9+, Git with partial clone
 and --no-lazy-fetch, and CocoaPods (tested with 1.17.0). Use a dedicated simulator.
 The Xcode test host is the upstream demo with a blank root view, built in a temporary
-directory. No Sliplet target, keychain, database or receipt file is opened.
+directory. The default probe uses synthetic data and does not launch Sliplet.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -46,3 +46,39 @@ comparison can be inferred from the synthetic XCTest durations.
   Apache-2.0 with additional third-party notices. Yams 5.0.6 is MIT.
 - Local evaluation only. Before distribution verify weight and dictionary licensing,
   collect binary and transitive notices, and include all required attribution.
+
+## Paired simulator replay
+
+Warm the cache with the default probe first. The comparison also builds SlipletTests.
+Use a dedicated simulator and keep the encrypted export outside source control.
+
+```sh
+python3 experiments/paddle/run.py --offline --simulator "$SIMULATOR_UDID" --compare-smoke
+caffeinate -i python3 -u experiments/paddle/run.py --simulator "$SIMULATOR_UDID" --compare "$ARCHIVE"
+```
+
+Private replay forces offline dependency setup and runs the synthetic comparison before
+asking for the export password in a local hidden dialog. Only the Sliplet test host
+receives the password. The hosts exchange authenticated encrypted images and OCR
+observations in a per-run temporary directory. Named pipes carry secrets. A timeout
+retries the stage once, reusing complete Paddle observations within that run.
+Redirect stdout locally for incremental aggregate results. Exiting removes temporary
+files during normal cleanup. A new invocation starts fresh.
+
+Each finished, byte-distinct photo is prepared once, oriented and rendered as sRGB
+PNG with a 4096 pixel long-side cap. The same pixels feed single-pass Vision and
+both PP-OCRv6 detector/recognizer pairs. No AI enrichment or adaptive OCR retries run.
+All observations go through the same Sliplet parser and draft currency handling.
+Check photos and exclusions first. Groups ending in checked and other are disjoint.
+Missing counters default to zero. Wrong totals equal totals minus correctTotals and
+missingTotal. Item matching consumes each exact normalized printed name and signed
+amount pair once. Micro precision and recall divide correctItems by predictedItems and
+expectedItems respectively. Paired wins and losses compare correct totals or the count
+of exact items on each photo against Vision. Evidence hits are diagnostic only.
+
+The comparison builds the Paddle hosts with Swift optimization enabled. The staged
+demo extracts one BGR buffer per page and passes that same data to each OpenCV crop.
+This avoids repeating full-page conversion for every detected region. Model weights,
+detection and recognition parameters and the perspective transform are unchanged.
+The runner checks earlier aggregates on each rescore. This checks scoring consistency,
+not inference repeatability.

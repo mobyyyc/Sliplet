@@ -2,9 +2,13 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-12 · Paired simulator comparison
+
+[Vision, Small and Tiny](docs/PHASE35_RECOGNITION.md#simulator-quality-comparison) completed all 24 photos each. Vision led item F1. Small gained one correct total, only in the other finished group. Keep Vision as default and prioritize P35-13. Device profiling and fresh-purchase validation remain open.
+
 ## P35-11 · PaddleOCR simulator prototype
 
-Both PP-OCRv6 presets passed the four synthetic checks in the [isolated simulator target](experiments/paddle/README.md). The shipping app still uses Vision. P35-12 is next for paired receipt scoring and separate device measurements.
+Both PP-OCRv6 presets passed the four synthetic checks in the [isolated simulator target](experiments/paddle/README.md). The shipping app still uses Vision.
 
 ## Phase 35 · PaddleOCR feasibility and plan
 

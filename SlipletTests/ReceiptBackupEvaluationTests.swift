@@ -3,6 +3,7 @@ import CryptoKit
 import Synchronization
 import FoundationModels
 import XCTest
+import CoreImage
 @testable import Sliplet
 
 /// Development data only. Never emit per-purchase details or pass corrections to the reader.
@@ -217,6 +218,110 @@ import XCTest
         return report
     }
 
+
+    private struct Comparison: Encodable {
+        var score = Score()
+        var subtotals = 0, correctSubtotals = 0
+        var adjustments = 0, predictedAdjustments = 0, matchedAdjustments = 0
+        var totalWins = 0, totalLosses = 0, itemWins = 0, itemLosses = 0
+
+        mutating func add(_ lines: [ReceiptOCRLine]?, _ expected: ReceiptFields, versus vision: Score?) -> Score {
+            let fields = lines.map { ReceiptReviewDraft(parsed: ReceiptParser.parse($0), useDefaultCurrency: true).fields }
+            var single = Score()
+            single.add(fields, against: expected, lines: lines ?? [])
+            score.add(fields, against: expected, lines: lines ?? [])
+            if let subtotal = expected.subtotal {
+                subtotals += 1
+                if fields?.subtotal == subtotal { correctSubtotals += 1 }
+            }
+            var remaining = fields?.adjustments ?? []
+            predictedAdjustments += remaining.count
+            adjustments += expected.adjustments.count
+            for adjustment in expected.adjustments {
+                if let amount = adjustment.amount, let i = remaining.firstIndex(where: {
+                    $0.kind == adjustment.kind && $0.amount == amount
+                }) {
+                    remaining.remove(at: i)
+                    matchedAdjustments += 1
+                }
+            }
+            if let vision {
+                if single.correctTotals > vision.correctTotals { totalWins += 1 }
+                if single.correctTotals < vision.correctTotals { totalLosses += 1 }
+                if single.correctItems > vision.correctItems { itemWins += 1 }
+                if single.correctItems < vision.correctItems { itemLosses += 1 }
+            }
+            return single
+        }
+    }
+
+    private func preparePixels(_ image: ReceiptImage) throws -> Data {
+        guard let source = CGImageSourceCreateWithData(image.bytes as CFData, nil),
+              let raw = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw ReceiptValidationError.invalidEvidence }
+        let raster: CIImage
+        if let enhanced = try ReceiptPhotoPreprocessor.prepare(image) {
+            raster = CIImage(cgImage: enhanced.pixels)
+        } else {
+            raster = CIImage(cgImage: raw).oriented(image.orientation)
+        }
+        let scale = min(1, 4096 / max(raster.extent.width, raster.extent.height))
+        let result = raster.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let context = CIContext(options: [.cacheIntermediates: false])
+        guard let png = context.pngRepresentation(of: result, format: .RGBA8,
+            colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else { throw ReceiptValidationError.invalidEvidence }
+        return png
+    }
+
+    private func compare(_ archive: URL, password: String, channel: ComparisonChannel, scoring: Bool) throws {
+        let reader = try ReceiptBackupArchive.Reader(url: archive, password: password)
+        let permit = ReceiptOperationPermit()
+        let decoder = JSONDecoder()
+        let manifest = try decoder.decode(ReceiptStore.EvaluationManifest.self, from: reader.read(maximum: 1024, permit: permit))
+        guard manifest.format == "sliplet-evaluation-v1", manifest.count > 0 else { throw ReceiptBackupError.unsupported }
+        let arms = Int(ProcessInfo.processInfo.environment["OCR_ARMS"] ?? "") ?? 3
+        var results = [String: Comparison](), seen = Set<Data>()
+        var index = 0, pdfs = 0, drafts = 0, duplicates = 0
+        for _ in 0..<manifest.count {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                let label = try decoder.decode(ReceiptStore.EvaluationLabel.self,
+                    from: reader.read(maximum: ReceiptStore.maximumRecordBytes, permit: permit))
+                let bytes = try reader.read(maximum: ReceiptStore.maximumAssetBytes, permit: permit)
+                guard Data(SHA256.hash(data: bytes)) == label.sha256 else { throw ReceiptBackupError.invalidArchive }
+                guard label.review.isFinished else { drafts += 1; return }
+                guard seen.insert(label.sha256).inserted else { duplicates += 1; return }
+                if ReceiptPDFSource.hasHeader(bytes) { pdfs += 1; return }
+                if !scoring {
+                    let image = try ReceiptImage.decodeOriginal(bytes)
+                    try channel.put(preparePixels(image), "image-\(index)")
+                    let pixels = try channel.pixels(index)
+                    let lines = try? ReceiptRecognitionJob().run(image, pixels: pixels).lines
+                    try channel.put(JSONEncoder().encode(lines), "vision-\(index)")
+                } else {
+                    var vision: Score?
+                    for engine in ["vision", "small", "tiny"].prefix(arms) {
+                        let lines = try decoder.decode([ReceiptOCRLine]?.self, from: channel.get("\(engine)-\(index)"))
+                        let key = engine + (label.checked ? "_checked" : "_other")
+                        let current = results[key, default: Comparison()].add(lines, label.fields, versus: vision)
+                        if engine == "vision" { vision = current }
+                    }
+                }
+                index += 1
+            }
+        }
+        try reader.finish()
+        guard index > 0 else { throw ReceiptBackupError.invalidArchive }
+        if scoring {
+            guard try decoder.decode(Int.self, from: channel.get("count")) == index else { throw ReceiptBackupError.invalidArchive }
+            let report = channel.root.appendingPathComponent("scores.json")
+            try JSONEncoder().encode(results).write(to: report, options: .atomic)
+        } else {
+            try channel.put(JSONEncoder().encode(index), "count")
+            let exclusions = ["photos": index, "pdfs": pdfs, "drafts": drafts, "duplicates": duplicates]
+            try JSONEncoder().encode(exclusions).write(to: channel.root.appendingPathComponent("coverage.json"))
+        }
+    }
+
     func testExplicitBackup() async throws {
         guard let path = ProcessInfo.processInfo.environment["SLIPLET_EVALUATION_ROOT"] else {
             throw XCTSkip("Run scripts/evaluate-backup.py to opt in.")
@@ -227,7 +332,7 @@ import XCTest
         let password = String(decoding: try pipe.readToEnd() ?? Data(), as: UTF8.self)
         let archive = root.appendingPathComponent("input.slipleteval")
         let smoke = FileManager.default.fileExists(atPath: root.appendingPathComponent("smoke").path)
-        if smoke {
+        if smoke && !FileManager.default.fileExists(atPath: archive.path) {
             let directory = try ReceiptBackupArchive.temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: directory) }
             let source = try ReceiptStore(directory: directory, keyProvider: ReceiptBackupTemporaryKey(bytes: Data(repeating: 41, count: 32)))
@@ -245,6 +350,10 @@ import XCTest
             do { try await store.exportEvaluation(to: archive, password: password, permit: ReceiptOperationPermit()) }
             catch { try? await store.close(); throw error }
             try await store.close()
+        }
+        if let mode = ProcessInfo.processInfo.environment["OCR_PHASE"] {
+            try compare(archive, password: password, channel: ComparisonChannel(root), scoring: mode == "score")
+            return
         }
         let report = try await evaluate(archive, password: password, smoke: smoke)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)

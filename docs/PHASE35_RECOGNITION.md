@@ -153,6 +153,49 @@ Freeze the parser and preprocessing at the comparison commit. Use the same encry
 - Compare Vision accurate, PP-OCRv6 small and tiny. Score exact merchant, date, subtotal and signed total with currency. Separate wrong values from omissions. Report item precision, recall and F1 with one-to-one duplicate matching, adjustment errors and paired wins/losses. Count failures. Inspect OCR evidence and row grouping separately. Corrected fields alone cannot measure full-page character error rate.
 - Keep labels unavailable to readers. Report only aggregates. Pin OS, device, model and settings. Repeat for stability without increasing sample counts. On iPhone 15 Pro measure cold launch, warm median and p95, peak memory, app size delta, sustained batch heat and scrolling responsiveness. Compare ONNX Runtime CPU, XNNPACK and Core ML where supported and record CPU fallback. Simulator timings cannot establish device performance.
 
+#### Simulator quality comparison
+
+[Paired replay instructions](../experiments/paddle/README.md#paired-simulator-replay).
+The iPhone 15 Pro simulator ran iOS 27.0 (24A434) with the parser and photo
+preprocessing from d1fa235. All readers received the same prepared pixels.
+The single Vision pass excludes optional retries and Apple Intelligence.
+PP-OCRv6 small and tiny use matching detector and recognizer sizes on ONNX Runtime
+1.24.3 CPU. The experiment leaves the production reader unchanged.
+
+The encrypted export contributed 24 finished photos, 12 marked checked and 12 other
+finished records. No PDF, draft or exact duplicate was excluded. Different photos
+of one purchase may remain. These are development labels, with zero held-out examples.
+No field score measures whole-page transcription accuracy. Repeat inference and
+physical-device cost measurements are still outstanding.
+
+All 72 reads completed. Merchant, date and total each have 12 reference values
+per group. Total columns show correct / missing / wrong. Item columns show exact
+matches / predicted / expected and micro precision / recall / F1 in percent.
+Adjustment counts use kind and signed amount with one-to-one matching.
+
+| Group | Reader | Merchant | Date | Subtotal | Total | Items | P / R / F1 | Adjustments matched / predicted / expected |
+| --- | --- | ---: | ---: | --- | --- | --- | --- | --- |
+| Checked | Vision | 3 | 8 | 4/10 | 4/6/2 | 42/65/96 | 64.6/43.8/52.2 | 5/5/14 |
+| Checked | Small | 4 | 8 | 4/10 | 4/7/1 | 43/72/96 | 59.7/44.8/51.2 | 2/2/14 |
+| Checked | Tiny | 5 | 7 | 4/10 | 4/7/1 | 35/68/96 | 51.5/36.5/42.7 | 2/2/14 |
+| Other | Vision | 5 | 6 | 6/11 | 8/4/0 | 31/66/58 | 47.0/53.4/50.0 | 6/10/17 |
+| Other | Small | 3 | 7 | 7/11 | 9/3/0 | 31/69/58 | 44.9/53.4/48.8 | 6/10/17 |
+| Other | Tiny | 4 | 8 | 6/11 | 7/5/0 | 25/71/58 | 35.2/43.1/38.8 | 6/10/17 |
+
+Against Vision, Small gained one correct total and lost none. Tiny gained none
+and lost one. For the number of exact item pairs per photo, Small won 3 and
+lost 3, Tiny won 1 and lost 6. Overall item F1 was 51.2% for Vision, 50.2%
+for Small and 41.0% for Tiny. Independent item amount hits were 107, 115 and
+108 out of 154. Missed pairs with both tokens on one reconstructed row numbered
+19, 22 and 30. A matching amount appeared somewhere in 11 of 12 Vision total
+misses, 8 of 11 Small misses and 8 of 13 Tiny misses. These are investigation
+leads only. A matching token does not identify the total row.
+
+Keep Vision as default. Prioritize total selection and dates, then test Small
+as a selective second reader on fresh purchases. Earlier shipping-path replay
+recorded 12 correct totals and 74 exact item pairs from 132 predictions.
+That workflow allowed additional passes and is outside the controlled comparison.
+
 ### P35-13 · Totals and dates
 
 Replay frozen OCR from each arm. Separate missing text, broken rows, unsupported date formats and selection errors. Test competing totals, tender, tax, change, refunds and ambiguous day/month order. Preserve uncertainty. A matching number elsewhere cannot establish a printed total.

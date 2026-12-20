@@ -1,6 +1,10 @@
-"""Build the isolated Sliplet PaddleOCR simulator experiment. Never reads wallet data."""
+"""Build the isolated Sliplet PaddleOCR simulator experiment. Private replay requires --compare."""
 import argparse
 import hashlib
+import json
+import os
+import plistlib
+import threading
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -63,7 +67,7 @@ def archive(repo, remote, rev, folder, dest):
         sp.run(["tar", "-xf", "-", "-C", dest], stdin=f, check=True)
 
 
-def build(root):
+def build(root, comparison=False):
     lab = root / "lab"
     archive("source", "PaddlePaddle/PaddleOCR", PADDLE, "deploy/ios_demo", lab)
     (root / "ortsrc").mkdir()
@@ -88,6 +92,9 @@ def build(root):
             dest.mkdir(parents=True, exist_ok=True)
             model = cache / f"PP-OCRv6_{size}_{role}_onnx_infer.tar"
             sp.run(["tar", "-xf", model, "--strip-components", "1", "-C", dest], check=True)
+        if comparison:
+            prepare_runner(lab, root / size, "PaddleOCRDemoTests", "PaddleOCRDemo", "PairedReplay")
+            continue
         cmd = ["xcodebuild", "-workspace", "PaddleOCRDemo.xcworkspace", "-scheme", "PaddleOCRDemo",
                "-destination", "platform=iOS Simulator,id=" + args.simulator, "-derivedDataPath", str(root / "dd"),
                "-parallel-testing-enabled", "NO", "-only-testing:PaddleOCRDemoTests/SlipletPaddleTests",
@@ -100,15 +107,128 @@ def build(root):
             sys.exit(result.stdout[-1200:])
 
 
+def prepare_runner(cwd, build_dir, target, scheme, suite):
+    print("Building", build_dir.name, flush=True)
+    cmd = ["xcodebuild", "build-for-testing", "-scheme", scheme, "-derivedDataPath", str(build_dir),
+           "-destination", "platform=iOS Simulator,id=" + args.simulator, "-only-testing:" + target + "/" + suite]
+    if target == "PaddleOCRDemoTests":
+        cmd.extend(["-workspace", "PaddleOCRDemo.xcworkspace", "IPHONEOS_DEPLOYMENT_TARGET=16.0", "SWIFT_OPTIMIZATION_LEVEL=-O"])
+    result = sp.run(cmd, cwd=cwd, stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
+    if result.returncode:
+        sys.exit("\n".join(x[:250] for x in result.stdout.splitlines() if "error:" in x) or result.stdout[-1000:])
+
+
+def deliver(path, secret):
+    os.mkfifo(path, 0o600)
+
+    def send():
+        with path.open("wb") as stream:
+            stream.write(secret)
+
+    threading.Thread(target=send, daemon=True).start()
+
+
+def phase(root, data, name, secret, key, smoke, arms):
+    vision = name in ("prepare", "score")
+    build_dir = root / ("vision" if vision else name)
+    target = "SlipletTests" if vision else "PaddleOCRDemoTests"
+    suite = "ReceiptBackupEvaluationTests" if vision else "PairedReplay"
+    runner, = (build_dir / "Build/Products").glob("*.xctestrun")
+    plan = plistlib.loads(runner.read_bytes())
+    env = {"SLIPLET_EVALUATION_ROOT": str(data), "OCR_PHASE": name, "OCR_ARMS": str(arms)} if vision else {
+        "OCR_CHANNEL": str(data), "OCR_SIZE": name}
+    targets = [t for c in plan.get("TestConfigurations", []) for t in c["TestTargets"] if t["BlueprintName"] == target]
+    entry = targets[0] if targets else plan[target]
+    entry.setdefault("EnvironmentVariables", {}).update(env)
+    runner.write_bytes(plistlib.dumps(plan))
+    print("Running", name, flush=True)
+    cmd = ["xcodebuild", "test-without-building", "-xctestrun", str(runner),
+           "-destination", "platform=iOS Simulator,id=" + args.simulator,
+           "-parallel-testing-enabled", "NO", "-only-testing:" + target + "/" + suite]
+    for attempt in range(2):
+        if vision:
+            deliver(data / "password", secret)
+        deliver(data / "key", key)
+        try:
+            result = sp.run(cmd, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=420)
+            break
+        except sp.TimeoutExpired:
+            if attempt:
+                sys.exit("Timed out at " + name)
+            print("Retrying", name, flush=True)
+        finally:
+            for pipe in ["key", "password"]:
+                (data / pipe).unlink(missing_ok=True)
+    if result.returncode or "Executed " not in result.stdout or "Executed 0 tests" in result.stdout:
+        if smoke:
+            print(result.stdout[-2200:])
+        sys.exit("Comparison stopped at " + name)
+
+
+def compare(root, archive_path):
+    with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+        data = Path(folder)
+        if archive_path is None:
+            (data / "smoke").touch()
+            secret = b"fictional-probe-password"
+        else:
+            shutil.copyfile(archive_path, data / "input.slipleteval")
+            dialog = 'text returned of (display dialog "Sliplet · Vision / Small / Tiny" default answer "" with hidden answer)'
+            response = sp.run(["osascript", "-e", dialog], stdout=sp.PIPE, check=True)
+            secret = response.stdout.removesuffix(b"\n")
+        key = os.urandom(32)
+        smoke = archive_path is None
+        confirmed = {}
+        for arms, name in enumerate(["vision", "small", "tiny"], 1):
+            phase(root, data, "prepare" if arms == 1 else name, secret, key, smoke, arms)
+            coverage = json.loads((data / "coverage.json").read_text())
+            report = data / "scores.json"
+            report.unlink(missing_ok=True)
+            phase(root, data, "score", secret, key, smoke, arms)
+            scores = json.loads(report.read_text())
+            if any(scores.get(k) != v for k, v in confirmed.items()):
+                sys.exit("Aggregate scores changed during replay")
+            confirmed = scores
+            current = {k: v for k, v in scores.items() if k.startswith(name + "_")}
+            if not current or sum(v["score"]["attempted"] for v in current.values()) != coverage["photos"]:
+                sys.exit("Coverage mismatch")
+            if smoke:
+                if any(v["score"]["failures"] for v in current.values()):
+                    sys.exit("Synthetic reader failure")
+                continue
+            if arms == 1:
+                print(coverage, flush=True)
+            for group, stats in sorted(current.items()):
+                counters = stats["score"]
+                stats = {k: v for k, v in stats.items() if k != "score"}
+                print(group, {**stats, **{k: v for k, v in counters.items() if isinstance(v, int) and v}}, flush=True)
+        if smoke:
+            print("Synthetic comparison passed", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--simulator", required=True)
+    parser.add_argument("--compare", type=Path, help="Encrypted .slipleteval file, local simulator only")
+    parser.add_argument("--compare-smoke", action="store_true")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--cache", type=Path, default=Path.home() / "Library/Caches/SlipletPaddle")
     args = parser.parse_args()
+    if args.compare:
+        if args.compare.suffix.lower() != ".slipleteval" or not args.compare.is_file() or args.compare_smoke:
+            parser.error("Select an existing .slipleteval file or run --compare-smoke")
+        args.offline = True
     cache = args.cache.resolve()
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(fetch, FILES))
     with tempfile.TemporaryDirectory() as directory:
-        build(Path(directory).resolve())
+        root = Path(directory).resolve()
+        if args.compare or args.compare_smoke:
+            build(root, comparison=True)
+            prepare_runner(HERE.parents[1], root / "vision", "SlipletTests", "Sliplet", "ReceiptBackupEvaluationTests")
+            compare(root, None)
+            if args.compare:
+                compare(root, args.compare)
+        else:
+            build(root)

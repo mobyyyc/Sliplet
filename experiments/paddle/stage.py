@@ -1,4 +1,4 @@
-"""Stage only the shared receipt types and the synthetic test into a disposable demo checkout."""
+"""Stage shared receipt types and simulator tests into a disposable demo checkout."""
 from pathlib import Path
 import sys
 
@@ -30,3 +30,27 @@ if "// Sliplet cancellation" not in s:
             let h = max(croppedImage.height, 1)""")
     assert "remainingBytes -=" in s
     engine.write_text(s)
+
+with (lab / "PaddleOCRDemoTests/OCRBenchmarkTests.swift").open("a") as test:
+    test.write((here.parents[1] / "SlipletTests/ComparisonChannel.swift").read_text())
+    test.write((here / "PairedReplay.swift").read_text())
+
+# The pinned demo converts the entire page to BGR for every detected line.
+# Reuse those identical bytes for this page only, keeping OpenCV's warp unchanged.
+crop = engine.with_name("QuadTextCrop.swift")
+source = crop.read_text()
+if "static func pageBytes" not in source:
+    assert source.count("let srcPixels = try extractBGRPixels(from: image)") == 1
+    assert source.count("Data(srcPixels),") == 1
+    source = source.replace("static func crop(_ image: CGImage, polygon:", """static func pageBytes(_ image: CGImage) throws -> Data {
+        try Data(extractBGRPixels(from: image))
+    }
+
+    static func crop(_ image: CGImage, page: Data, polygon:""")
+    source = source.replace("let srcPixels = try extractBGRPixels(from: image)", "")
+    crop.write_text(source.replace("Data(srcPixels),", "page,"))
+    s = engine.read_text()
+    marker = "for (index, box) in sortedBoxes.enumerated() {"
+    assert s.count(marker) == 1 and s.count("QuadTextCrop.crop(sourceImage, polygon:") == 1
+    s = s.replace(marker, "try Task.checkCancellation()\n        let page = try QuadTextCrop.pageBytes(sourceImage)\n        " + marker)
+    engine.write_text(s.replace("QuadTextCrop.crop(sourceImage, polygon:", "QuadTextCrop.crop(sourceImage, page: page, polygon:"))
