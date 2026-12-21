@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-16 · Apple Intelligence and Vision
+
+[Paired replay](docs/PHASE35_RECOGNITION.md#p35-16--apple-intelligence-and-vision) on 24 development photos found no automatic gain from existing selections. Expanded item merging reduced exact hits from 87 to 79 and doubled mean time. No shipping changes.
+
 ## P35-15 · Hybrid OCR
 
 [Nine simulator routes](docs/PHASE35_RECOGNITION.md#p35-15--decide-the-shipping-path) on 24 development photos. Selective full Tiny added one correct merchant and one date for 267 ms more on average. No hybrid improved items or totals. Keep Vision and test header-specific routing on fresh purchases before release.

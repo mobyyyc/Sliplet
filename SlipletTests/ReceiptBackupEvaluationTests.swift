@@ -163,6 +163,10 @@ import CoreImage
     }
 
     private struct Report: Encodable {
+        var routes = [String: Comparison]()
+        var times = [String: [Double]]()
+        var pdfs = 0
+        enum CodingKeys: CodingKey { case routes, pdfs, modelAvailable, drafts, duplicates, reviewed, finishedWithoutCheck }
         var modelAvailable = SystemLanguageModel.default.isAvailable
         var drafts = 0, duplicates = 0
         var reviewed = Score(), finishedWithoutCheck = Score()
@@ -208,7 +212,57 @@ import CoreImage
         XCTAssertEqual(score.failures, 1)
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool) async throws -> Report {
+    private func compareApple(_ image: ReceiptImage, label: ReceiptStore.EvaluationLabel,
+                              report: inout Report) async throws {
+        guard image.pdfBytes == nil else { report.pdfs += 1; return }
+        let pixels = try XCTUnwrap(CGImageSourceCreateWithData(preparePixels(image) as CFData, nil))
+        let page = try XCTUnwrap(CGImageSourceCreateImageAtIndex(pixels, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
+        let began = ProcessInfo.processInfo.systemUptime
+        let result = try ReceiptRecognitionJob().run(image, pixels: page)
+        let ocr = ProcessInfo.processInfo.systemUptime - began
+        let group = label.checked ? "_checked" : "_other"
+        let order = report.times["vision", default: []].count.isMultiple(of: 2)
+        var baseline = Score()
+        for route in order ? ["vision", "existing", "items"] : ["vision", "items", "existing"] {
+            let start = ProcessInfo.processInfo.systemUptime
+            let events = Mutex<[String: Int]>([:])
+            var heading: ReceiptOCRLine?
+            let parsed = try await AppleReceiptReader.$observer.withValue({ event in
+                events.withLock { $0[event.rawValue, default: 0] += 1 }
+            }) {
+                if route == "existing" {
+                    let extraction = try await AppleReceiptReader.read(result, photo: image)
+                    heading = extraction.suggestedMerchantHeading
+                    return try JSONDecoder().decode(ParsedReceipt.self, from: extraction.rawParserOutput)
+                }
+                let parsed = ReceiptParser.parse(result.lines)
+                guard route == "items" else { return parsed }
+                let replay = AppleItemReplay(parsed, lines: result.lines)
+                guard !replay.options.isEmpty else { return parsed }
+                do {
+                    let selection = try await AppleReceiptReader.select(image, choices: replay.choices)
+                    let updated = replay.applying(selection.pairs, to: parsed)
+                    if updated.lines != parsed.lines { events.withLock { $0["applied"] = 1 } }
+                    return updated
+                } catch {
+                    try Task.checkCancellation()
+                    events.withLock { $0["failed"] = 1 }
+                    return parsed
+                }
+            }
+            let fields = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).fields
+            report.times[route, default: []].append((ocr + (ProcessInfo.processInfo.systemUptime - start)) * 1000)
+            let key = route + group
+            var entry = report.routes[key, default: Comparison()]
+            entry.score.events.merge(events.withLock { $0 }, uniquingKeysWith: +)
+            entry.score.checkSuggestion(heading, against: label.fields.merchant)
+            let score = entry.add(result.lines, label.fields, versus: route == "vision" ? nil : baseline, merged: fields)
+            if route == "vision" { baseline = score }
+            report.routes[key] = entry
+        }
+    }
+
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool) async throws -> Report {
         let reader = try ReceiptBackupArchive.Reader(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -230,6 +284,10 @@ import CoreImage
             }
             guard label.review.isFinished else { report.drafts += 1; continue }
             guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
+            if apple {
+                try await compareApple(ReceiptImage.decodeOriginal(bytes), label: label, report: &report)
+                continue
+            }
             let events = Mutex<[String: Int]>([:])
             let reading: ReceiptReading?
             do {
@@ -253,6 +311,14 @@ import CoreImage
             }
         }
         try reader.finish()
+        for (name, times) in report.times {
+            let values = times.sorted(), n = times.count
+            for group in ["_checked", "_other"] {
+                report.routes[name+group]?.medianMS = Int((values[(n-1)/2] + values[n/2]) / 2)
+                report.routes[name+group]?.meanMS = Int(values.reduce(0,+) / Double(n))
+                report.routes[name+group]?.p95MS = Int(values[Int(ceil(Double(n)*0.95))-1])
+            }
+        }
         return report
     }
 
@@ -448,9 +514,10 @@ import CoreImage
             try compare(archive, password: password, channel: ComparisonChannel(root), scoring: mode == "score")
             return
         }
-        let report = try await evaluate(archive, password: password, smoke: smoke)
+        let apple = FileManager.default.fileExists(atPath: root.appendingPathComponent("apple").path)
+        let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
-        if smoke { XCTAssertEqual(report.reviewed.attempted, 1) }
+        if smoke { XCTAssertEqual(apple ? report.routes["vision_checked"]?.score.attempted : report.reviewed.attempted, 1) }
     }
 }
 #endif

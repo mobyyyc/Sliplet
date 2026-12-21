@@ -309,3 +309,39 @@ Before changing the default, freeze a missing-header trigger and compare
 a header crop with selective full Tiny on fresh purchases. Verify source
 links and wrong totals, then measure warm and cold latency, memory and
 energy on device. Shipping requires separate approval.
+
+### P35-16 · Apple Intelligence and Vision
+
+Keep the expanded item experiment out of production. The same 24 previously
+exposed development photos ran through all three routes on the iOS 27 simulator.
+No held-out purchases, skipped photos or model failures. Each route predicted
+129 items. Matching consumes one prediction per normalized printed name and
+exact amount. Each route correctly filled 8 merchants, 17 dates and 13 totals
+with two wrong totals and nine missing.
+
+| Route | Model calls | Checked hits / 96 | Other hits / 58 | All hits / 154 | Median / mean / p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Vision | 0 | 51 | 36 | 87 | 856 / 846 / 971 |
+| Vision with existing image selection | 13 | 51 | 36 | 87 | 1359 / 1272 / 1847 |
+| Vision with independent item selection | 19 | 46 | 33 | 79 | 1863 / 1720 / 2406 |
+
+The existing policy offered item pairs on one photo and applied none. Of 11
+merchant suggestions, two matched exactly after case and whitespace normalization
+and three matched after removing punctuation and spaces. Suggestions remain
+separate from filled fields.
+
+The alternative ignores merchant eligibility and offers up to 12 neighboring
+name and printed price combinations or continuations of existing products.
+The model selects indices only. Shared sources and duplicates are rejected.
+It changed 11 photos, gained exact matches on none and lost matches on six
+(three per group). No additional items were recovered. Avoid joining adjacent
+rows solely on model approval. Test better OCR evidence before revisiting this.
+
+Run `python3 scripts/evaluate-backup.py --apple-comparison --simulator <UDID> --smoke`
+or replace `--smoke` with the local encrypted evaluation archive. Check requested,
+failed and applied events under each route. Each image shares one prepared
+Vision pass with no adaptive retries. The two model policies alternate order
+and use the original photo. Times combine shared OCR and each route through
+draft construction, including extraction decoding for the existing policy.
+They exclude shared image preparation, scoring, storage and UI. Timing is
+repeated across groups. This single simulator run cannot predict phone latency.
