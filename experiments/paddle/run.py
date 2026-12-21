@@ -189,8 +189,10 @@ def compare(root, archive_path):
             if any(scores.get(k) != v for k, v in confirmed.items()):
                 sys.exit("Aggregate scores changed during replay")
             confirmed = scores
-            current = {k: v for k, v in scores.items() if k.startswith(name + "_")}
-            if not current or sum(v["score"]["attempted"] for v in current.values()) != coverage["photos"]:
+            current = {k: v for k, v in scores.items() if k.startswith((name + "_", name + "-"))}
+            routes = [name] if arms == 1 else [name, name + "-dual", name + "-selective", name + "-region"]
+            if any(sum(v["score"]["attempted"] for k, v in current.items()
+                       if k.startswith(route + "_")) != coverage["photos"] for route in routes):
                 sys.exit("Coverage mismatch")
             if smoke:
                 if any(v["score"]["failures"] for v in current.values()):

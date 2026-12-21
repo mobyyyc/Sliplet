@@ -266,6 +266,46 @@ metadata. No evidence here establishes better raw image transcription.
 
 ### P35-15 · Decide the shipping path
 
-Compare Vision alone, PaddleOCR alone and Vision with selective PaddleOCR rereads of unresolved regions. Define triggers from observable evidence before evaluating fresh purchases. Map crops to original coordinates and keep disagreements available for review. Never resolve conflicting money by confidence averaging. Avoid two unconditional full passes.
+**Keep Vision as the default.** None of the six hybrids improved exact items
+or totals. Tiny is the better candidate for a follow-up targeting missing
+headers. Avoid automatically running two full readers on every scan.
 
-Retain Vision if gains are inconclusive, wrong totals increase, source links regress or device costs are unacceptable. Consider regional rereads for localized gains. Consider a new default only after reproducible improvements on fresh purchases, a physical-device performance review and explicit release approval.
+One paired simulator run used the same 24 exposed development photos as
+P35-14, with 12 marked checked and no holdout. Each route covered all 24
+without reader failures. This compares single-pass Vision and PaddleOCR
+through the same parser and draft defaults, without AI assistance. Each
+header count is out of 24. Items show exact name and amount matches out of
+154 reference items, followed by the number predicted.
+
+| Reader after Vision unless alone | Extra calls | Merchant | Date | Total correct / wrong / missing | Items matched / predicted | Median / mean / p95 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Vision alone | 0 | 8 | 17 | 13 / 2 / 9 | 87 / 129 | 761 / 751 / 854 |
+| Small alone | 0 | 7 | 18 | 14 / 1 / 9 | 88 / 140 | 1767 / 1808 / 2600 |
+| Tiny alone | 0 | 9 | 18 | 12 / 1 / 11 | 65 / 140 | 918 / 978 / 1108 |
+| Small region | 7 | 8 | 17 | 13 / 2 / 9 | 87 / 130 | 818 / 858 / 1108 |
+| Tiny region | 7 | 8 | 17 | 13 / 2 / 9 | 87 / 130 | 796 / 792 / 905 |
+| Small selective full | 7 | 9 | 18 | 13 / 2 / 9 | 87 / 130 | 818 / 1276 / 2647 |
+| Tiny selective full | 7 | 9 | 18 | 13 / 2 / 9 | 87 / 130 | 818 / 1018 / 1706 |
+| Small always full | 24 | 11 | 18 | 13 / 2 / 9 | 87 / 130 | 2554 / 2560 / 3443 |
+| Tiny always full | 24 | 13 | 18 | 13 / 2 / 9 | 87 / 130 | 1705 / 1729 / 1939 |
+
+An unresolved total label or unpaired right-column price triggered one
+reread on 3 checked and 4 other photos. Both selective full routes added
+one correct merchant and one correct date in the checked group. Always
+running Tiny added four checked merchants and one other versus Vision.
+All hybrids produced one extra unmatched item in the other group. No
+hybrid gained or lost an exact item or correct total on any photo.
+Small alone gained one total in the other group, but lost exact item
+matches on three photos and gained on two. Preserve disagreements for
+review and never average conflicting amounts.
+
+[Replay policies and timing](../experiments/paddle/README.md#p35-15-hybrid-policies)
+use actual crop reads and shared full reads. Times sum serial reader calls
+per photo on simulator CPU with fresh Paddle sessions. They exclude shared
+preparation, crop creation, merging and UI. Tail estimates are noisy at
+this sample size. No phone speed or generalization claim follows.
+
+Before changing the default, freeze a missing-header trigger and compare
+a header crop with selective full Tiny on fresh purchases. Verify source
+links and wrong totals, then measure warm and cold latency, memory and
+energy on device. Shipping requires separate approval.

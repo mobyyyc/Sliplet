@@ -82,3 +82,31 @@ This avoids repeating full-page conversion for every detected region. Model weig
 detection and recognition parameters and the perspective transform are unchanged.
 The runner checks earlier aggregates on each rescore. This checks scoring consistency,
 not inference repeatability.
+
+## P35-15 hybrid policies
+
+The paired runner also emits three policy groups per Paddle preset. Each starts
+with Vision. No reference fields participate in routing. A single unresolved
+TOTAL row takes precedence over the first unassigned price in the right column.
+The band spans the page width and seven row heights, clamped to 8–22% of page
+height before integral pixel rounding and edge clipping.
+
+- region runs Paddle on the band only, skipping pages with no anchor.
+- selective uses the same trigger but rereads the entire page.
+- dual always rereads the entire page as an experimental control.
+
+Full-page secondary reads can supply missing merchant and date fields subject
+to ambiguity checks. The region policy never reads a header from a crop.
+Money requires a unique aligned row, no conflicting currency and either an
+empty printed total label or an exact standalone price. Source boxes for
+recovered rows are projected to the original oriented photo and kept in the
+encrypted session. Disagreements are counted, with Vision values retained.
+
+Timing fields medianMS, meanMS and p95MS cover **all photos in a route** and
+are repeated in both label groups. Do not sum them. Other counters are additive.
+The runner measures individual reader calls including fresh Paddle session
+creation, alternating crop/full order by image index. Hybrid times sum the
+calls that policy would use per photo before computing percentiles. They omit
+shared preprocessing, crop construction, parsing, merge, review, storage and
+test transport. Each preset runs separately on simulator CPU. No phone latency,
+warm model reuse or concurrent inference is measured.

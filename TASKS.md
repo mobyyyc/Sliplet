@@ -9,7 +9,7 @@
 - P35-12 · Simulator quality comparison complete. [Paired results](docs/PHASE35_RECOGNITION.md#simulator-quality-comparison). Repeat inference and device profiling pending.
 - P35-13 · Complete. [Printed totals and dates](docs/PHASE35_RECOGNITION.md#p35-13--totals-and-dates) rescored on frozen observations from three readers.
 - P35-14 · Complete. [Item assembly and paired results](docs/PHASE35_RECOGNITION.md#p35-14--products-and-prices) across three readers.
-- P35-15 · Evaluate selective rereading and choose the shipping route using fresh purchases and device measurements.
+- P35-15 · [Simulator hybrid comparison complete](docs/PHASE35_RECOGNITION.md#p35-15--decide-the-shipping-path). Keep Vision. Fresh purchases and device profiling remain release gates.
 
 ## Phase 32 · From capture to retrieval
 

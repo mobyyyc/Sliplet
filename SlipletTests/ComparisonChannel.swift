@@ -2,6 +2,9 @@
 import Foundation
 import CryptoKit
 import ImageIO
+#if canImport(Sliplet)
+@testable import Sliplet
+#endif
 
 /// Only a per-run transport key crosses into the Paddle test host, never the archive password.
 struct ComparisonChannel {
@@ -33,5 +36,19 @@ struct ComparisonChannel {
         else { throw CocoaError(.fileReadCorruptFile) }
         return image
     }
+}
+#endif
+
+#if targetEnvironment(simulator)
+/// Private timing and evidence stay encrypted. Only aggregate metrics leave replay.
+struct TimedRead: Codable {
+    let lines: [ReceiptOCRLine]?
+    let milliseconds: Double
+}
+
+struct ReplayBand: Codable {
+    let rect: CGRect
+    let anchorIDs: [UUID]
+    let isTotal: Bool
 }
 #endif

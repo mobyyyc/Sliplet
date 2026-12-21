@@ -263,8 +263,11 @@ import CoreImage
         var adjustments = 0, predictedAdjustments = 0, matchedAdjustments = 0
         var totalWins = 0, totalLosses = 0, itemWins = 0, itemLosses = 0
 
-        mutating func add(_ lines: [ReceiptOCRLine]?, _ expected: ReceiptFields, versus vision: Score?) -> Score {
-            let fields = lines.map { ReceiptReviewDraft(parsed: ReceiptParser.parse($0), useDefaultCurrency: true).fields }
+        var calls = 0, fallbackFailures = 0, conflicts = 0, recovered = 0
+        var medianMS = 0, p95MS = 0, meanMS = 0
+        mutating func add(_ lines: [ReceiptOCRLine]?, _ expected: ReceiptFields, versus vision: Score?,
+                          merged: ReceiptFields? = nil) -> Score {
+            let fields = merged ?? lines.map { HybridReplay.fields($0) }
             var single = Score()
             single.add(fields, against: expected, lines: lines ?? [])
             score.add(fields, against: expected, lines: lines ?? [])
@@ -317,6 +320,7 @@ import CoreImage
         let manifest = try decoder.decode(ReceiptStore.EvaluationManifest.self, from: reader.read(maximum: 1024, permit: permit))
         guard manifest.format == "sliplet-evaluation-v1", manifest.count > 0 else { throw ReceiptBackupError.unsupported }
         let arms = Int(ProcessInfo.processInfo.environment["OCR_ARMS"] ?? "") ?? 3
+        var timings = [String: [Double]]()
         var results = [String: Comparison](), seen = Set<Data>()
         var index = 0, pdfs = 0, drafts = 0, duplicates = 0
         for _ in 0..<manifest.count {
@@ -333,15 +337,57 @@ import CoreImage
                     let image = try ReceiptImage.decodeOriginal(bytes)
                     try channel.put(preparePixels(image), "image-\(index)")
                     let pixels = try channel.pixels(index)
+                    let start = ProcessInfo.processInfo.systemUptime
                     let lines = try? ReceiptRecognitionJob().run(image, pixels: pixels).lines
-                    try channel.put(JSONEncoder().encode(lines), "vision-\(index)")
+                    let read = TimedRead(lines: lines, milliseconds: (ProcessInfo.processInfo.systemUptime - start) * 1000)
+                    let size = CGSize(width: pixels.width, height: pixels.height)
+                    let band = HybridReplay.band(lines ?? [], size: size)
+                    try channel.put(JSONEncoder().encode(band), "band-\(index)")
+                    try channel.put(JSONEncoder().encode(read), "vision-\(index)")
                 } else {
-                    var vision: Score?
-                    for engine in ["vision", "small", "tiny"].prefix(arms) {
-                        let lines = try decoder.decode([ReceiptOCRLine]?.self, from: channel.get("\(engine)-\(index)"))
-                        let key = engine + (label.checked ? "_checked" : "_other")
-                        let current = results[key, default: Comparison()].add(lines, label.fields, versus: vision)
-                        if engine == "vision" { vision = current }
+                    let group = label.checked ? "_checked" : "_other"
+                    let base = try decoder.decode(TimedRead.self, from: channel.get("vision-\(index)"))
+                    let band = try decoder.decode(ReplayBand?.self, from: channel.get("band-\(index)"))
+                    let vision = results["vision"+group, default: Comparison()].add(base.lines, label.fields, versus: nil)
+                    timings["vision", default: []].append(base.milliseconds)
+                    for engine in ["small", "tiny"].prefix(arms - 1) {
+                        let key = "\(engine)-\(index)"
+                        let full = try decoder.decode(TimedRead.self, from: channel.get(key))
+                        _ = results[engine+group, default: Comparison()].add(full.lines, label.fields, versus: vision)
+                        timings[engine, default: []].append(full.milliseconds)
+                        let region = try band.map { _ in
+                            try decoder.decode(TimedRead.self, from: channel.get("region-" + key))
+                        }
+                        for policy in ["region", "selective", "dual"] {
+                            let route = engine + "-" + policy
+                            let read = policy == "region" ? region : (policy == "dual" || band != nil ? full : nil)
+                            let candidate = read?.lines.map {
+                                HybridReplay.merge(base.lines ?? [], $0, band: band, regionOnly: policy == "region")
+                            }
+                            let name = route + group
+                            var entry = results[name, default: Comparison()]
+                            if read != nil { entry.calls += 1 }
+                            if read != nil && read?.lines == nil { entry.fallbackFailures += 1 }
+                            entry.conflicts += candidate?.conflicts ?? 0
+                            if let ids = candidate?.sources, !ids.isEmpty {
+                                // The two readers share an upright canvas. Undo deskew only
+                                // after pairing, keeping both original observation IDs.
+                                let image = try ReceiptImage.decodeOriginal(bytes)
+                                let transform = try ReceiptPhotoPreprocessor.prepare(image)
+                                let evidence = (base.lines ?? []) + (read?.lines ?? [])
+                                var boxes = [UUID: ReceiptOCRBox]()
+                                for line in evidence where ids.contains(line.id) {
+                                    guard let box = line.boundingBox else { throw ReceiptValidationError.invalidEvidence }
+                                    boxes[line.id] = try transform?.originalBox(box) ?? box
+                                }
+                                guard boxes.count == ids.count else { throw ReceiptValidationError.invalidEvidence }
+                                try channel.put(JSONEncoder().encode(boxes), "links-\(route)-\(index)")
+                                entry.recovered += 1
+                            }
+                            _ = entry.add(base.lines, label.fields, versus: vision, merged: candidate?.fields)
+                            results[name] = entry
+                            timings[route, default: []].append(base.milliseconds + (read?.milliseconds ?? 0))
+                        }
                     }
                 }
                 index += 1
@@ -351,6 +397,15 @@ import CoreImage
         guard index > 0 else { throw ReceiptBackupError.invalidArchive }
         if scoring {
             guard try decoder.decode(Int.self, from: channel.get("count")) == index else { throw ReceiptBackupError.invalidArchive }
+            for (route, times) in timings {
+                let values = times.sorted()
+                guard values.count == index else { throw ReceiptBackupError.invalidArchive }
+                for group in ["_checked", "_other"] {
+                    results[route+group]?.medianMS = Int((values[(index-1)/2] + values[index/2]) / 2)
+                    results[route+group]?.p95MS = Int(values[Int(ceil(Double(index) * 0.95))-1])
+                    results[route+group]?.meanMS = Int(values.reduce(0,+) / Double(index))
+                }
+            }
             let report = channel.root.appendingPathComponent("scores.json")
             try JSONEncoder().encode(results).write(to: report, options: .atomic)
         } else {

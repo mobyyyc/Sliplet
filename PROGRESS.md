@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-15 · Hybrid OCR
+
+[Nine simulator routes](docs/PHASE35_RECOGNITION.md#p35-15--decide-the-shipping-path) on 24 development photos. Selective full Tiny added one correct merchant and one date for 267 ms more on average. No hybrid improved items or totals. Keep Vision and test header-specific routing on fresh purchases before release.
+
 ## P35-14 · Item assembly
 
 [Paired item replay](docs/PHASE35_RECOGNITION.md#p35-14--products-and-prices) improved exact matches by 14 for Vision and Small and 5 for Tiny. Keep Vision as default. P35-15 needs fresh purchases and separate device evidence.
