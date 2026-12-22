@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-17 · Vision scale and row alignment
+
+[Eight simulator routes](docs/PHASE35_RECOGNITION.md#p35-17--vision-scale-and-row-alignment) passed synthetic replay. The private comparison requires local archive unlock. No production changes or accuracy claims.
+
 ## P35-16 · Apple Intelligence and Vision
 
 [Paired replay](docs/PHASE35_RECOGNITION.md#p35-16--apple-intelligence-and-vision) on 24 development photos found no automatic gain from existing selections. Expanded item merging reduced exact hits from 87 to 79 and doubled mean time. No shipping changes.

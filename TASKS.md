@@ -11,6 +11,7 @@
 - P35-14 · Complete. [Item assembly and paired results](docs/PHASE35_RECOGNITION.md#p35-14--products-and-prices) across three readers.
 - P35-15 · [Simulator hybrid comparison complete](docs/PHASE35_RECOGNITION.md#p35-15--decide-the-shipping-path). Keep Vision. Fresh purchases and device profiling remain release gates.
 - P35-16 · [Apple Intelligence paired replay](docs/PHASE35_RECOGNITION.md#p35-16--apple-intelligence-and-vision) complete on simulator. Reject expanded item merges.
+- P35-17 · [Vision scale and row alignment](docs/PHASE35_RECOGNITION.md#p35-17--vision-scale-and-row-alignment). Simulator harness ready. Paired private replay pending.
 
 ## Phase 32 · From capture to retrieval
 

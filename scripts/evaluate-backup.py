@@ -31,6 +31,8 @@ def run(root, args):
     plan = plistlib.loads(runner.read_bytes())
     plan["SlipletTests"].setdefault("EnvironmentVariables", {})["SLIPLET_EVALUATION_ROOT"] = str(root)
     runner.write_bytes(plistlib.dumps(plan))
+    if args.vision_scales:
+        (root / "scales").touch()
     if args.apple_comparison:
         (root / "apple").touch()
     if args.smoke:
@@ -53,13 +55,17 @@ def run(root, args):
     threading.Thread(target=deliver, daemon=True).start()
     xcode("test-without-building", "-xctestrun", str(runner))
     report = json.loads((root / "report.json").read_bytes())
-    if args.apple_comparison:
+    if args.apple_comparison or args.vision_scales:
         routes = report["routes"]
-        if not report["modelAvailable"] or not routes:
+        if (args.apple_comparison and not report["modelAvailable"]) or not routes:
             raise SystemExit("No local model or eligible photos for comparison.")
+        names = ("vision", "existing", "items")
+        if args.vision_scales:
+            names = [mode + suffix for mode in ("vision", "contrast", "reduced", "tiles")
+                     for suffix in ("", "-rows")]
         for group in ("_checked", "_other"):
             counts = [routes.get(route + group, {}).get("score", {}).get("attempted", 0)
-                      for route in ("vision", "existing", "items")]
+                      for route in names]
             if len(set(counts)) != 1:
                 raise SystemExit("Incomplete paired comparison.")
         report.pop("reviewed")
@@ -70,7 +76,9 @@ def run(root, args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path)
-    parser.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
+    comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--simulator", required=True, help="iOS Simulator UDID")
     options = parser.parse_args()

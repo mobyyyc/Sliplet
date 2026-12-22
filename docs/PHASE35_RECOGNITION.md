@@ -345,3 +345,24 @@ and use the original photo. Times combine shared OCR and each route through
 draft construction, including extraction decoding for the existing policy.
 They exclude shared image preparation, scoring, storage and UI. Timing is
 repeated across groups. This single simulator run cannot predict phone latency.
+
+### P35-17 · Vision scale and row alignment
+
+Run `python3 scripts/evaluate-backup.py --vision-scales --simulator <UDID> --smoke`
+or replace `--smoke` with a local encrypted evaluation archive. This experiment
+uses the same prepared, oriented image as P35-16. Four Vision accurate reads
+rotate starting order across photos. No language correction, AI or cloud calls.
+
+- Vision uses the prepared page unchanged.
+- Contrast removes saturation and applies 1.25 contrast.
+- Reduced caps the long edge at 1800 pixels with Lanczos resampling.
+- Tiles reads the top and bottom 60% separately, maps their boxes to page
+  coordinates and chooses a seam near the middle with maximum clearance from
+  both sets of text boxes. A dense seam can still split or duplicate a row.
+- Each read is also parsed with residual slope correction. At least three
+  rows with widely separated fragments and two-thirds agreement are required.
+  Only temporary parser coordinates change. Raw IDs, text and boxes survive.
+
+Time includes rendering specific to the route, Vision and draft parsing. It
+excludes common image preparation, scoring and storage. Each row variant
+reuses the same measured OCR time. Use one set of timings across both groups.

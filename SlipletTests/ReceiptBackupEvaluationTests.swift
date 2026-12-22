@@ -212,6 +212,42 @@ import CoreImage
         XCTAssertEqual(score.failures, 1)
     }
 
+    private func compareScales(_ image: ReceiptImage, label: ReceiptStore.EvaluationLabel,
+                               report: inout Report) throws {
+        guard image.pdfBytes == nil else { report.pdfs += 1; return }
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(preparePixels(image) as CFData, nil))
+        let page = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let modes = VisionScaleReplay.Mode.allCases
+        let offset = report.times["vision", default: []].count % modes.count
+        var reads = [String: TimedRead]()
+        for mode in modes.dropFirst(offset) + modes.prefix(offset) {
+            try Task.checkCancellation()
+            let start = ProcessInfo.processInfo.systemUptime
+            let lines = try autoreleasepool { try VisionScaleReplay.read(image, page: page, mode: mode, context: context) }
+            reads[mode.rawValue] = TimedRead(lines: lines, milliseconds: (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }
+        var baseline = Score()
+        for mode in modes {
+            let read = try XCTUnwrap(reads[mode.rawValue])
+            let lines = try XCTUnwrap(read.lines)
+            for align in [false, true] {
+                let name = mode.rawValue + (align ? "-rows" : "")
+                let start = ProcessInfo.processInfo.systemUptime
+                let input = align ? try VisionScaleReplay.aligned(lines) : lines
+                let fields = HybridReplay.fields(input)
+                let time = read.milliseconds + (ProcessInfo.processInfo.systemUptime - start) * 1000
+                report.times[name, default: []].append(time)
+                let key = name + (label.checked ? "_checked" : "_other")
+                var entry = report.routes[key, default: Comparison()]
+                if input != lines { entry.score.events["aligned", default: 0] += 1 }
+                let single = entry.add(lines, label.fields, versus: name == "vision" ? nil : baseline, merged: fields)
+                if name == "vision" { baseline = single }
+                report.routes[key] = entry
+            }
+        }
+    }
+
     private func compareApple(_ image: ReceiptImage, label: ReceiptStore.EvaluationLabel,
                               report: inout Report) async throws {
         guard image.pdfBytes == nil else { report.pdfs += 1; return }
@@ -262,7 +298,7 @@ import CoreImage
         }
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool) async throws -> Report {
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool) async throws -> Report {
         let reader = try ReceiptBackupArchive.Reader(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -284,6 +320,10 @@ import CoreImage
             }
             guard label.review.isFinished else { report.drafts += 1; continue }
             guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
+            if scales {
+                try autoreleasepool { try compareScales(ReceiptImage.decodeOriginal(bytes), label: label, report: &report) }
+                continue
+            }
             if apple {
                 try await compareApple(ReceiptImage.decodeOriginal(bytes), label: label, report: &report)
                 continue
@@ -515,9 +555,10 @@ import CoreImage
             return
         }
         let apple = FileManager.default.fileExists(atPath: root.appendingPathComponent("apple").path)
-        let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple)
+        let scales = FileManager.default.fileExists(atPath: root.appendingPathComponent("scales").path)
+        let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple, scales: scales)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
-        if smoke { XCTAssertEqual(apple ? report.routes["vision_checked"]?.score.attempted : report.reviewed.attempted, 1) }
+        if smoke { XCTAssertEqual(apple || scales ? report.routes["vision_checked"]?.score.attempted : report.reviewed.attempted, 1) }
     }
 }
 #endif
