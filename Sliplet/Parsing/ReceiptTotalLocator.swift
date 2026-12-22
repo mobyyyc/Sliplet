@@ -2,7 +2,22 @@ import Foundation
 
 extension ReceiptParser {
     static func parseWithTotalLocator(_ observations: [ReceiptOCRLine]) -> ParsedReceipt {
-        parseRows(observations, grouped: locateTotals(rows(observations)))
+        let grouped = locateTotals(rows(observations))
+        var parsed = parseRows(observations, grouped: grouped)
+        // Card payments can be partial or include tips. Disagreement invites
+        // review and never supplies a replacement amount.
+        guard let total = parsed.total,
+              let anchor = grouped.lastIndex(where: { summaryLabel($0.text)?.kind == .total }) else { return parsed }
+        let cards = grouped.dropFirst(anchor + 1).filter {
+            first(#"^(?:VISA|MASTERCARD|DEBIT|CREDIT|INTERAC|AMEX|CARD)\b"#, fieldText($0.text)) != nil
+                && monetaryTokens($0.text).count == 1
+        }
+        if cards.count == 1, let card = cards.first,
+           let paid = firstPrintedMoney(card.text), paid != total {
+            parsed.issues.append(.init(code: "card_total_review",
+                                       sourceLineIDs: grouped[anchor].ids + card.ids, detail: nil))
+        }
+        return parsed
     }
 
     /// Work on interpretation rows only. Raw text, boxes and observation IDs remain unchanged.
@@ -30,9 +45,37 @@ extension ReceiptParser {
         }
         guard !anchors.isEmpty, rows.allSatisfy({ $0.height > 0 }) else { return rows }
 
+        // Give a close right-column price a label only when there is no
+        // competing amount, product, or payment label at that height.
+        var consumed = Set<Int>()
+        for i in anchors {
+            let label = rows[i]
+            guard let right = label.parts.compactMap(\.boundingBox).map({ $0.x + $0.width }).max() else { continue }
+            let nearby = [i-1, i+1].filter { j in
+                guard rows.indices.contains(j) else { return false }
+                let price = rows[j]
+                return abs(price.center - label.center) <= 1.75 * min(price.height, label.height)
+                    && first(#"^(?:(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)\s+)?\$?\s*\d{1,7}[.,]\d{2}$"#, price.text) != nil
+            }
+            guard nearby.count == 1, let j = nearby.first, !consumed.contains(j),
+                  let left = rows[j].parts.first?.boundingBox?.x, left > right, left >= 0.5,
+                  abs(rows[j].center - label.center) <= min(rows[j].height, label.height),
+                  summaryAmountSyntaxIsClear(label.text + " " + rows[j].text) else { continue }
+            let other = 2 * j - i
+            if rows.indices.contains(other), monetaryTokens(rows[other].text).isEmpty {
+                let rival = rows[other]
+                let gap = abs(rival.center - rows[j].center) / min(rival.height, rows[j].height)
+                let distance = abs(label.center - rows[j].center) / min(label.height, rows[j].height)
+                guard gap > distance + 0.35 else { continue }
+                if gap <= 1.75, first(metadataPattern, fieldText(rival.text)) != nil { continue }
+            }
+            rows[i].text += " " + rows[j].text
+            rows[i].ids += rows[j].ids
+            rows[i].parts += rows[j].parts
+            consumed.insert(j)
+        }
         // A centered amount directly under a heading can overlap its horizontal span.
         // Side-by-side prices continue through ordinary column matching.
-        var consumed = Set<Int>()
         for i in anchors {
             let j = i + 1
             guard rows.indices.contains(j), !consumed.contains(i),

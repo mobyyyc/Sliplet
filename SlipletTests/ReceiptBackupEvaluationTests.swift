@@ -215,10 +215,12 @@ import CoreImage
     private func scoreTotals(_ lines: [ReceiptOCRLine], expected: ReceiptFields, checked: Bool,
                              ocrMS: Double, report: inout Report) {
         let beforeFirst = report.times["before", default: []].count.isMultiple(of: 2)
+        var paymentReview = false
         func read(_ locate: Bool) -> ReceiptFields {
             let start = ProcessInfo.processInfo.systemUptime
             let parsed = locate ? ReceiptParser.parseWithTotalLocator(lines) : ReceiptParser.parse(lines)
             let fields = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).fields
+            if locate { paymentReview = parsed.issues.contains { $0.code == "card_total_review" } }
             let ms = (ProcessInfo.processInfo.systemUptime - start) * 1000
             report.times[locate ? "after" : "before", default: []].append(ocrMS + ms)
             return fields
@@ -231,6 +233,9 @@ import CoreImage
             lines, expected, versus: nil, merged: before)
         var entry = report.routes["after" + group, default: Comparison()]
         _ = entry.add(lines, expected, versus: baseline, merged: after)
+        if paymentReview, let reference = expected.total {
+            entry.score.events[after.total == reference ? "reviewCorrect" : "reviewWrong", default: 0] += 1
+        }
         if before.total != after.total, let reference = expected.total {
             func status(_ total: ReceiptMoney?) -> String {
                 total == nil ? "missing" : total == reference ? "correct" : "wrong"

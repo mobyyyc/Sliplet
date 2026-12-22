@@ -409,5 +409,29 @@ Times include the same OCR call plus the individual parser and draft work.
 The candidate recognizes additional explicit sale labels and checks isolated
 centered amounts directly below their heading. It preserves raw observations
 and does not create digits, infer a total from arithmetic or promote a bare
-payment amount. Existing conflict checks apply after grouping. Default parsing
-is unchanged pending the private comparison.
+payment amount. Existing conflict checks apply after grouping. A separate right-column pass tests a unique nearby amount, including a
+detached currency symbol. A single disagreeing card line can trigger a review
+flag. It cannot replace a total.
+
+**Decision** Retain the existing parser. One simulator Vision pass supplied
+the same 24 development photos to both routes. No holdout. Candidate refinements
+used aggregate diagnostics from this set. The temporary encrypted observation
+cache was removed at session end.
+
+| Group | Correct / wrong / missing before | After | Exact items before and after | Card flags on wrong / correct totals |
+|---|---:|---:|---:|---:|
+| Checked | 4 / 2 / 6 | 4 / 2 / 6 | 51 / 96 | 2 / 2 |
+| Other finished | 9 / 0 / 3 | 9 / 0 / 3 | 36 / 58 | 0 / 1 |
+| All | 13 / 2 / 9 | 13 / 2 / 9 | 87 / 154 | 2 / 3 |
+
+No individual total changed. Both routes predicted 129 items with no
+per-photo gains or losses in exact count. Frozen replay measured parsing
+and draft creation only, excluding OCR. Mean was 92 ms for both, median
+89 vs 91 ms and p95 145 vs 147 ms. The command above includes shared OCR,
+so its absolute timings differ from this frozen replay.
+
+Both incorrect totals triggered review, but three correct totals also
+triggered it. Tips and split payments can legitimately disagree with a
+card charge. Do not automatically substitute tender or expose this prompt
+by default. Evaluate targeted rereading of the printed total line before
+relaxing geometric or monetary checks.

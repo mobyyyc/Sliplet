@@ -12,7 +12,7 @@
 - P35-15 · [Simulator hybrid comparison complete](docs/PHASE35_RECOGNITION.md#p35-15--decide-the-shipping-path). Keep Vision. Fresh purchases and device profiling remain release gates.
 - P35-16 · [Apple Intelligence paired replay](docs/PHASE35_RECOGNITION.md#p35-16--apple-intelligence-and-vision) complete on simulator. Reject expanded item merges.
 - P35-17 · [Vision scale and row alignment](docs/PHASE35_RECOGNITION.md#p35-17--vision-scale-and-row-alignment). Paired simulator replay complete. Retain the existing default.
-- P35-18 · [Total localization](docs/PHASE35_RECOGNITION.md#p35-18--total-localization). Candidate and paired replay ready. Private comparison pending.
+- P35-18 · [Total localization](docs/PHASE35_RECOGNITION.md#p35-18--total-localization). Paired simulator replay complete. No accuracy gain. Retain existing parser.
 
 ## Phase 32 · From capture to retrieval
 

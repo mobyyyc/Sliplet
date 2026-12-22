@@ -4,7 +4,7 @@
 
 ## P35-18 · Total localization
 
-[Paired total replay](docs/PHASE35_RECOGNITION.md#p35-18--total-localization) passed synthetic execution. Awaiting local archive unlock for the private comparison. No default change.
+[Paired total replay](docs/PHASE35_RECOGNITION.md#p35-18--total-localization) on 24 development photos left 13 correct, 2 wrong and 9 missing totals unchanged. Card disagreement flagged both errors and three correct totals. No default change.
 
 ## P35-17 · Vision scale and row alignment
 

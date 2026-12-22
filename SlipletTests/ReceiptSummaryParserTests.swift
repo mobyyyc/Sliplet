@@ -147,4 +147,27 @@ final class ReceiptSummaryParserTests: XCTestCase {
         }
         XCTAssertNil(ReceiptParser.parseWithTotalLocator(source("TOTAL\n$3.20")).total)
     }
+
+    func testPaymentIsOnlyReviewEvidence() {
+        let lines = source("TOTAL 3.50\nDEBIT 4.00")
+        let result = ReceiptParser.parseWithTotalLocator(lines)
+        XCTAssertEqual(result.total, 350)
+        XCTAssertEqual(result.issues.first { $0.code == "card_total_review" }?.sourceLineIDs, lines.map(\.id))
+        for payment in ["DEBIT 3.50", "VISA 1.00\nDEBIT 2.50", "CASH 5.00", "DEBIT 1.00 2.50"] {
+            let matched = ReceiptParser.parseWithTotalLocator(source("TOTAL 3.50\n" + payment))
+            XCTAssertFalse(matched.issues.contains { $0.code == "card_total_review" })
+        }
+        XCTAssertNil(ReceiptParser.parseWithTotalLocator(source("CARD 3.50")).total)
+    }
+
+    func testDetachedCurrencyHasToBeNearAndUncontested() throws {
+        let label = try box("TOTAL", x: 0.1, y: 0.6)
+        let amount = try box("$ 3.50", x: 0.71, y: 0.615, width: 0.12)
+        let input = [label, amount]
+        XCTAssertEqual(ReceiptParser.parseWithTotalLocator(input).total, 350)
+        let competing = try box("VISA", x: 0.1, y: 0.63)
+        XCTAssertNil(ReceiptParser.parseWithTotalLocator(input + [competing]).total)
+        let other = try box("$ 5.00", x: 0.71, y: 0.585, width: 0.12)
+        XCTAssertNil(ReceiptParser.parseWithTotalLocator(input + [other]).total)
+    }
 }
