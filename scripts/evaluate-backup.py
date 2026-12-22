@@ -56,6 +56,8 @@ def run(root, args):
     plan = plistlib.loads(runner.read_bytes())
     plan["SlipletTests"].setdefault("EnvironmentVariables", {})["SLIPLET_EVALUATION_ROOT"] = str(root)
     runner.write_bytes(plistlib.dumps(plan))
+    if args.total_regions:
+        (root / "regions").touch()
     if args.total_comparison:
         (root / "totals").touch()
     if args.vision_scales:
@@ -114,7 +116,7 @@ def run(root, args):
             replay = json.loads((root / "report.json").read_bytes())
             if replay["routes"]["after_checked"]["score"]["attempted"] != 1:
                 raise SystemExit("Plaintext replay failed.")
-    if args.apple_comparison or args.vision_scales or args.total_comparison:
+    if args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
             raise SystemExit("No local model or eligible photos for comparison.")
@@ -124,6 +126,8 @@ def run(root, args):
                      for suffix in ("", "-rows")]
         if args.total_comparison:
             names = ("before", "after")
+        if args.total_regions:
+            names = ("vision", "original", "contrast", "footer", "original-review", "contrast-review")
         for group in ("_checked", "_other"):
             counts = [routes.get(route + group, {}).get("score", {}).get("attempted", 0)
                       for route in names]
@@ -140,6 +144,7 @@ if __name__ == "__main__":
     comparison = parser.add_mutually_exclusive_group()
     comparison.add_argument("--make-local-copy", action="store_true",
                             help="Store a plaintext evaluation copy under this Mac account for future runs")
+    comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
     comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")

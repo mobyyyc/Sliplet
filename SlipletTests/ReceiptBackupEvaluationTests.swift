@@ -212,6 +212,66 @@ import CoreImage
         XCTAssertEqual(score.failures, 1)
     }
 
+    private func scoreRegions(_ lines: [ReceiptOCRLine], image: ReceiptImage, transform: ReceiptPhotoPreprocessor?,
+                              label: ReceiptStore.EvaluationLabel, ocrMS: Double, report: inout Report) throws {
+        let group = label.checked ? "_checked" : "_other"
+        let start = ProcessInfo.processInfo.systemUptime
+        let first = ReceiptParser.parse(lines)
+        let base = ReceiptReviewDraft(parsed: first, useDefaultCurrency: true).fields
+        let elapsed = ocrMS + (ProcessInfo.processInfo.systemUptime - start) * 1000
+        report.times["vision", default: []].append(elapsed)
+        let baseline = report.routes["vision" + group, default: Comparison()].add(
+            lines, label.fields, versus: nil, merged: base)
+        let routing = ProcessInfo.processInfo.systemUptime
+        let narrow = TotalRegionReplay.band(lines, parsed: first)
+        let blocked = first.issues.contains {
+            ["currency_conflicting", "total_conflicting", "summary_amount_ambiguous", "negative_summary_check_source"].contains($0.code)
+        }
+        let shared = elapsed + (ProcessInfo.processInfo.systemUptime - routing) * 1000
+        let alternate = report.times["vision", default: []].count.isMultiple(of: 2)
+        let modes = alternate ? ["footer", "contrast", "original"] : ["original", "contrast", "footer"]
+        for name in modes {
+            let began = ProcessInfo.processInfo.systemUptime
+            let band = name == "footer" ? TotalRegionReplay.footer(lines, parsed: first) : narrow
+            var candidate: TotalRegionReplay.Candidate?
+            var failed = false
+            if let band {
+                do {
+                    candidate = try autoreleasepool {
+                        let read = try TotalRegionReplay.read(image, transform: transform, band: band, contrast: name == "contrast")
+                        return try TotalRegionReplay.candidate(read, band: band, currency: base.currency, transform: transform)
+                    }
+                } catch {
+                    try Task.checkCancellation()
+                    failed = true
+                }
+            }
+            var updated = base
+            if !blocked, base.total == nil, let candidate { updated.total = candidate.amount }
+            let extra = (ProcessInfo.processInfo.systemUptime - began) * 1000
+            for review in [false, true] where !review || name != "footer" {
+                let route = name + (review ? "-review" : "")
+                let active = band != nil && (review || base.total == nil)
+                report.times[route, default: []].append(shared + (active ? extra : 0))
+                var entry = report.routes[route + group, default: Comparison()]
+                if active {
+                    entry.calls += 1
+                    if failed { entry.fallbackFailures += 1 }
+                    if let candidate {
+                        entry.score.events["readable", default: 0] += 1
+                        if let original = base.total, original != candidate.amount {
+                            entry.conflicts += 1
+                            entry.score.events[candidate.amount == label.fields.total ? "correctAlternative" : "wrongAlternative", default: 0] += 1
+                        }
+                        if updated.total != base.total { entry.recovered += 1 }
+                    }
+                }
+                _ = entry.add(lines, label.fields, versus: baseline, merged: active ? updated : base)
+                report.routes[route + group] = entry
+            }
+        }
+    }
+
     private func scoreTotals(_ lines: [ReceiptOCRLine], expected: ReceiptFields, checked: Bool,
                              ocrMS: Double, report: inout Report) {
         let beforeFirst = report.times["before", default: []].count.isMultiple(of: 2)
@@ -331,7 +391,7 @@ import CoreImage
         }
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool) async throws -> Report {
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool, regions: Bool) async throws -> Report {
         let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -353,16 +413,22 @@ import CoreImage
             }
             guard label.review.isFinished else { report.drafts += 1; continue }
             guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
-            if totals {
+            if totals || regions {
                 try autoreleasepool {
                     guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; return }
                     let image = try ReceiptImage.decodeOriginal(bytes)
-                    let source = try XCTUnwrap(CGImageSourceCreateWithData(preparePixels(image) as CFData, nil))
+                    var transform: ReceiptPhotoPreprocessor?
+                    let input = try preparePixels(image) { transform = $0 }
+                    let source = try XCTUnwrap(CGImageSourceCreateWithData(input as CFData, nil))
                     let page = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
                     let start = ProcessInfo.processInfo.systemUptime
                     let lines = try ReceiptRecognitionJob().run(image, pixels: page).lines
                     let ms = (ProcessInfo.processInfo.systemUptime - start) * 1000
-                    scoreTotals(lines, expected: label.fields, checked: label.checked, ocrMS: ms, report: &report)
+                    if regions {
+                        try scoreRegions(lines, image: image, transform: transform, label: label, ocrMS: ms, report: &report)
+                    } else {
+                        scoreTotals(lines, expected: label.fields, checked: label.checked, ocrMS: ms, report: &report)
+                    }
                 }
                 continue
             }
@@ -448,11 +514,12 @@ import CoreImage
         }
     }
 
-    private func preparePixels(_ image: ReceiptImage) throws -> Data {
+    private func preparePixels(_ image: ReceiptImage, capture: (ReceiptPhotoPreprocessor) -> Void = { _ in }) throws -> Data {
         guard let source = CGImageSourceCreateWithData(image.bytes as CFData, nil),
               let raw = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw ReceiptValidationError.invalidEvidence }
         let raster: CIImage
         if let enhanced = try ReceiptPhotoPreprocessor.prepare(image) {
+            capture(enhanced)
             raster = CIImage(cgImage: enhanced.pixels)
         } else {
             raster = CIImage(cgImage: raw).oriented(image.orientation)
@@ -616,11 +683,13 @@ import CoreImage
         let apple = FileManager.default.fileExists(atPath: root.appendingPathComponent("apple").path)
         let scales = FileManager.default.fileExists(atPath: root.appendingPathComponent("scales").path)
         let totals = FileManager.default.fileExists(atPath: root.appendingPathComponent("totals").path)
-        let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple, scales: scales, totals: totals)
+        let regions = FileManager.default.fileExists(atPath: root.appendingPathComponent("regions").path)
+        let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple,
+                                        scales: scales, totals: totals, regions: regions)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke {
             let key = totals ? "after_checked" : "vision_checked"
-            XCTAssertEqual(totals || apple || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
+            XCTAssertEqual(regions || totals || apple || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
         }
     }
 }

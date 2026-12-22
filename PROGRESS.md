@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-19 · High-resolution total rereads
+
+[Simulator comparison](docs/PHASE35_RECOGNITION.md#p35-19--high-resolution-total-rereads) found no total gains on 24 development photos. Extra reads added 90–254 ms on average. No production change.
+
 ## P35-18 · Total localization
 
 [Paired total replay](docs/PHASE35_RECOGNITION.md#p35-18--total-localization) on 24 development photos left 13 correct, 2 wrong and 9 missing totals unchanged. Card disagreement flagged both errors and three correct totals. No default change.

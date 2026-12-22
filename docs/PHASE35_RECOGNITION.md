@@ -455,3 +455,51 @@ remains usable. Wallet storage and production backup import stay unchanged.
 
 Use `--make-local-copy --smoke` with the simulator argument to test the
 round trip with fictional data without creating a persistent copy.
+
+### P35-19 · High-resolution total rereads
+
+Run `python3 scripts/evaluate-backup.py --total-regions --simulator <UDID> <local.slipletplain>`
+or replace the file with `--smoke`. All policies share one prepared Vision
+pass and baseline draft per image. Reference labels enter scoring only.
+
+- Original and contrast target a missing total using a printed total, subtotal
+  or payment row to position a 9–26% band. Contrast desaturates and applies
+  1.25 contrast. Review variants additionally reread a disagreement with
+  the first qualifying non-cash payment or amount row.
+- Footer independently reads a wider 55% band for missing totals even
+  without a heading. It shifts upward for high labels. Competing total
+  headings suppress rereading.
+- Each crop starts from original oriented pixels with deskew, before full-page
+  downsampling. Lanczos scaling targets up to 2x with width and area caps of
+  4096 pixels and 8 MP. Resampling cannot restore lost print detail.
+- Accept only one explicit, aligned total row with clear syntax and matching
+  draft currency. Keep original-coordinate evidence for the candidate in memory.
+  No inferred amounts, tender substitution or overwriting existing totals.
+  A conflicting alternative is diagnostic only.
+
+Timing sums shared Vision OCR and draft parsing with routing and the measured
+crop work for that policy. It excludes shared page preparation, scoring, UI
+and storage. Review and missing-only policies reuse the same crop read.
+Aggregate timings cover all 24 photos, including skipped rereads.
+
+**Keep the single Vision pass.** On 24 previously exposed development photos
+all six routes had 13 correct, 2 wrong and 9 missing totals. The checked
+group had 4 correct of 12 and the other finished group had 9 of 12.
+Exact item matches stayed at 87 of 154. No held-out or phone measurements.
+
+| Simulator policy | Extra reads | Mean ms | Median ms | p95 ms |
+|---|---:|---:|---:|---:|
+| vision | 0 | 848 | 848 | 1008 |
+| original | 5 | 938 | 892 | 1268 |
+| contrast | 5 | 939 | 892 | 1272 |
+| footer | 9 | 1102 | 971 | 1544 |
+| original-review | 10 | 1021 | 958 | 1430 |
+| contrast-review | 10 | 1019 | 958 | 1411 |
+
+The first narrow comparison covered five missing totals. The table is from
+a second paired run including the wide control, which covered all nine.
+All calls completed. No missing case produced an eligible candidate in any
+route. This does not distinguish unreadable print from candidate rejection.
+Contrast review produced one conflicting alternative that was wrong against
+the reference. It was not applied. Before trying further OCR variants, audit
+whether a printed total exists and which verification step rejects it.

@@ -13,6 +13,7 @@
 - P35-16 · [Apple Intelligence paired replay](docs/PHASE35_RECOGNITION.md#p35-16--apple-intelligence-and-vision) complete on simulator. Reject expanded item merges.
 - P35-17 · [Vision scale and row alignment](docs/PHASE35_RECOGNITION.md#p35-17--vision-scale-and-row-alignment). Paired simulator replay complete. Retain the existing default.
 - P35-18 · [Total localization](docs/PHASE35_RECOGNITION.md#p35-18--total-localization). Paired simulator replay complete. No accuracy gain. Retain existing parser.
+- P35-19 · [High-resolution total rereads](docs/PHASE35_RECOGNITION.md#p35-19--high-resolution-total-rereads) complete. Retain single-pass Vision.
 
 ## Phase 32 · From capture to retrieval
 
