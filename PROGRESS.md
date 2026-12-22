@@ -4,7 +4,7 @@
 
 ## P35-17 · Vision scale and row alignment
 
-[Eight simulator routes](docs/PHASE35_RECOGNITION.md#p35-17--vision-scale-and-row-alignment) passed synthetic replay. The private comparison requires local archive unlock. No production changes or accuracy claims.
+[Eight simulator routes](docs/PHASE35_RECOGNITION.md#p35-17--vision-scale-and-row-alignment) completed on 24 development photos. Contrast increased exact item matches from 87 to 91 of 154 but lost one correct total. Prioritize total localization. No production changes.
 
 ## P35-16 · Apple Intelligence and Vision
 

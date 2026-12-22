@@ -366,3 +366,33 @@ rotate starting order across photos. No language correction, AI or cloud calls.
 Time includes rendering specific to the route, Vision and draft parsing. It
 excludes common image preparation, scoring and storage. Each row variant
 reuses the same measured OCR time. Use one set of timings across both groups.
+
+One paired simulator replay covered all 24 exposed development photos with
+zero failures and no holdout. Item matches require normalized printed name
+and exact amount, consumed once. Checked and other groups contain 96 and 58
+reference items respectively. Times are milliseconds across all 24 photos.
+
+| Input | Merchants | Dates | Totals correct / wrong / missing | Matches checked + other | Predicted | Mean / median / p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| vision | 8 | 17 | 13 / 2 / 9 | 51 + 36 = 87 | 129 | 764 / 763 / 957 |
+| vision-rows | 8 | 17 | 13 / 2 / 9 | 51 + 36 = 87 | 129 | 763 / 763 / 955 |
+| contrast | 10 | 17 | 12 / 2 / 10 | 55 + 36 = 91 | 130 | 795 / 783 / 966 |
+| contrast-rows | 10 | 17 | 12 / 2 / 10 | 55 + 36 = 91 | 130 | 794 / 783 / 963 |
+| reduced | 8 | 16 | 13 / 3 / 8 | 53 + 35 = 88 | 129 | 781 / 771 / 901 |
+| reduced-rows | 8 | 16 | 13 / 3 / 8 | 53 + 35 = 88 | 129 | 781 / 771 / 906 |
+| tiles | 13 | 20 | 13 / 2 / 9 | 49 + 36 = 85 | 135 | 1270 / 1277 / 1467 |
+| tiles-rows | 13 | 20 | 13 / 2 / 9 | 49 + 36 = 85 | 136 | 1271 / 1277 / 1467 |
+
+Keep the current default. Contrast gained four exact matches, all net gains
+in the checked group. Five photos improved and two regressed on items.
+It also lost one correct total. Reduced added a wrong total. Tiling improved
+merchant and date counts, but gained one correct total and lost another,
+with lower item recall and 506 ms more mean time. Row alignment activated on
+four to six photos per input without improving exact hits.
+
+A higher priority is total localization. On 10 of 11 baseline misses, a
+numeric token matching the expected amount was already present somewhere
+in OCR. None matched on a parser-recognized total row. Token presence can
+reflect tender, repeats or unrelated rows. Test label and geometry association
+without using reference amounts for routing or overwriting conflicting money.
+Require new purchases and device timing before promotion.
