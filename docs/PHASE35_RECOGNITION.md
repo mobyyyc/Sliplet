@@ -435,3 +435,23 @@ triggered it. Tips and split payments can legitimately disagree with a
 card charge. Do not automatically substitute tender or expose this prompt
 by default. Evaluate targeted rereading of the printed total line before
 relaxing geometric or monetary checks.
+
+### Local plaintext evaluation copy
+
+For an authorized development export, run
+`python3 scripts/evaluate-backup.py --simulator <UDID> --make-local-copy <file.slipleteval>`
+and enter the export password in the Mac dialog once. Use the same archive
+path with any comparison in that script on subsequent runs. The script looks
+up the plaintext copy by SHA-256 of the encrypted export. A new export needs
+its own explicit conversion. A .slipletplain path also works directly.
+
+The simulator verifies the encrypted frames and each original asset digest
+before publication. The copy contains original media and reviewed labels in
+plaintext, no saved password. Anyone able to read files as this Mac user can
+read it. Keep the copy out of source control and sharing. To remove it, delete
+the matching .slipletplain file from
+`~/Library/Application Support/SlipletEvaluation/`. The encrypted original
+remains usable. Wallet storage and production backup import stay unchanged.
+
+Use `--make-local-copy --smoke` with the simulator argument to test the
+round trip with fictional data without creating a persistent copy.

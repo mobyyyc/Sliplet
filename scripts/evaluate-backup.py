@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local simulator replay. Use --smoke or pass one .slipleteval or .slipletbackup. Only aggregate results leave staging."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,30 @@ import tempfile
 import threading
 
 SUITE = "SlipletTests/ReceiptBackupEvaluationTests"
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def local_path(archive):
+    folder = Path.home() / "Library/Application Support/SlipletEvaluation"
+    return folder / (digest(archive) + ".slipletplain")
+
+
+def publish(source, target):
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+        temp = Path(staging) / "copy.slipletplain"
+        shutil.copyfile(source, temp)
+        temp.chmod(0o600)
+        if digest(temp) != digest(source):
+            raise SystemExit("Local copy verification failed.")
+        os.link(temp, target)
 
 
 def run(root, args):
@@ -37,26 +62,58 @@ def run(root, args):
         (root / "scales").touch()
     if args.apple_comparison:
         (root / "apple").touch()
+    password = None
+    local = root / "input.slipletplain"
+    if args.make_local_copy:
+        (root / "unpack").touch()
     if args.smoke:
         (root / "smoke").touch()
         password = b"fictional-smoke-password"
     else:
-        shutil.copyfile(args.archive, root / ("input" + args.archive.suffix.lower()))
-        dialog = 'text returned of (display dialog "Sliplet · Local backup evaluation" default answer "" with hidden answer)'
-        result = subprocess.run(["osascript", "-e", dialog], stdout=subprocess.PIPE)
-        if result.returncode or not result.stdout.rstrip(b"\n"):
-            raise SystemExit("Cancelled.")
-        password = result.stdout.removesuffix(b"\n")
-    pipe = root / "password"
-    os.mkfifo(pipe, 0o600)
+        archive = args.archive
+        if archive.suffix.lower() == ".slipleteval":
+            target = local_path(archive)
+            if target.is_file():
+                if args.make_local_copy:
+                    raise SystemExit("Local copy already exists.")
+                archive = target
+        if archive.suffix.lower() == ".slipletplain":
+            shutil.copyfile(archive, local)
+        else:
+            staged = root / ("input" + archive.suffix.lower())
+            shutil.copyfile(archive, staged)
+            if args.make_local_copy and local_path(staged) != target:
+                raise SystemExit("Archive changed during copy.")
+            title = "Sliplet · Create local plaintext copy" if args.make_local_copy else "Sliplet · Local backup evaluation"
+            dialog = f'text returned of (display dialog "{title}" default answer "" with hidden answer)'
+            result = subprocess.run(["osascript", "-e", dialog], stdout=subprocess.PIPE)
+            if result.returncode or not result.stdout.rstrip(b"\n"):
+                raise SystemExit("Cancelled.")
+            password = result.stdout.removesuffix(b"\n")
+    if password is not None:
+        pipe = root / "password"
+        os.mkfifo(pipe, 0o600)
 
-    def deliver():
-        with pipe.open("wb") as stream:
-            stream.write(password)
+        def deliver():
+            with pipe.open("wb") as stream:
+                stream.write(password)
 
-    threading.Thread(target=deliver, daemon=True).start()
+        threading.Thread(target=deliver, daemon=True).start()
     xcode("test-without-building", "-xctestrun", str(runner))
     report = json.loads((root / "report.json").read_bytes())
+    if args.make_local_copy:
+        if not args.smoke:
+            publish(local, target)
+        else:
+            (root / "unpack").unlink()
+            (root / "smoke").unlink()
+            (root / "input.slipleteval").unlink()
+            (root / "password").unlink()
+            (root / "totals").touch()
+            xcode("test-without-building", "-xctestrun", str(runner))
+            replay = json.loads((root / "report.json").read_bytes())
+            if replay["routes"]["after_checked"]["score"]["attempted"] != 1:
+                raise SystemExit("Plaintext replay failed.")
     if args.apple_comparison or args.vision_scales or args.total_comparison:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
@@ -81,6 +138,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--make-local-copy", action="store_true",
+                            help="Store a plaintext evaluation copy under this Mac account for future runs")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
     comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
@@ -91,7 +150,9 @@ if __name__ == "__main__":
         parser.error("Specify exactly one archive or --smoke")
     if options.archive:
         options.archive = options.archive.resolve(strict=True)
-        if options.archive.suffix.lower() not in (".slipleteval", ".slipletbackup"):
+        if options.make_local_copy and options.archive.suffix.lower() != ".slipleteval":
+            parser.error("Only .slipleteval exports can be unpacked.")
+        if options.archive.suffix.lower() not in (".slipleteval", ".slipletbackup", ".slipletplain"):
             parser.error("Select a .slipleteval or .slipletbackup file")
     os.chdir(Path(__file__).resolve().parents[1])
     with tempfile.TemporaryDirectory(dir="/private/tmp") as directory:

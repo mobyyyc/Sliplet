@@ -332,7 +332,7 @@ import CoreImage
     }
 
     private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool) async throws -> Report {
-        let reader = try ReceiptBackupArchive.Reader(url: url, password: password)
+        let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
             from: reader.read(maximum: 1024, permit: permit))
@@ -466,7 +466,7 @@ import CoreImage
     }
 
     private func compare(_ archive: URL, password: String, channel: ComparisonChannel, scoring: Bool) throws {
-        let reader = try ReceiptBackupArchive.Reader(url: archive, password: password)
+        let reader = try LocalEvaluationFile(url: archive, password: password)
         let permit = ReceiptOperationPermit()
         let decoder = JSONDecoder()
         let manifest = try decoder.decode(ReceiptStore.EvaluationManifest.self, from: reader.read(maximum: 1024, permit: permit))
@@ -572,10 +572,18 @@ import CoreImage
             throw XCTSkip("Run scripts/evaluate-backup.py to opt in.")
         }
         let root = URL(fileURLWithPath: path)
-        let pipe = try FileHandle(forReadingFrom: root.appendingPathComponent("password"))
-        defer { try? pipe.close() }
-        let password = String(decoding: try pipe.readToEnd() ?? Data(), as: UTF8.self)
-        let archive = root.appendingPathComponent("input.slipleteval")
+        let local = root.appendingPathComponent("input.slipletplain")
+        let archive: URL
+        let password: String
+        if FileManager.default.fileExists(atPath: local.path) {
+            archive = local
+            password = ""
+        } else {
+            archive = root.appendingPathComponent("input.slipleteval")
+            let pipe = try FileHandle(forReadingFrom: root.appendingPathComponent("password"))
+            defer { try? pipe.close() }
+            password = String(decoding: try pipe.readToEnd() ?? Data(), as: UTF8.self)
+        }
         let smoke = FileManager.default.fileExists(atPath: root.appendingPathComponent("smoke").path)
         if smoke && !FileManager.default.fileExists(atPath: archive.path) {
             let directory = try ReceiptBackupArchive.temporaryDirectory()
@@ -595,6 +603,11 @@ import CoreImage
             do { try await store.exportEvaluation(to: archive, password: password, permit: ReceiptOperationPermit()) }
             catch { try? await store.close(); throw error }
             try await store.close()
+        }
+        if FileManager.default.fileExists(atPath: root.appendingPathComponent("unpack").path) {
+            let count = try LocalEvaluationFile.unpack(archive, password: password, destination: local)
+            try JSONEncoder().encode(["records": count]).write(to: root.appendingPathComponent("report.json"))
+            return
         }
         if let mode = ProcessInfo.processInfo.environment["OCR_PHASE"] {
             try compare(archive, password: password, channel: ComparisonChannel(root), scoring: mode == "score")
