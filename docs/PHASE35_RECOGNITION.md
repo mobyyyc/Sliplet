@@ -396,3 +396,18 @@ in OCR. None matched on a parser-recognized total row. Token presence can
 reflect tender, repeats or unrelated rows. Test label and geometry association
 without using reference amounts for routing or overwriting conflicting money.
 Require new purchases and device timing before promotion.
+
+### P35-18 · Total localization
+
+Run `python3 scripts/evaluate-backup.py --total-comparison --simulator <UDID> --smoke`
+or substitute the local encrypted archive for `--smoke`. Both parsers receive
+the same prepared Vision observations. Alternate parsing order across photos.
+The after route records changed totals by status (correct, missing or wrong)
+and preserves exact item, subtotal and adjustment counters for regression checks.
+Times include the same OCR call plus the individual parser and draft work.
+
+The candidate recognizes additional explicit sale labels and checks isolated
+centered amounts directly below their heading. It preserves raw observations
+and does not create digits, infer a total from arithmetic or promote a bare
+payment amount. Existing conflict checks apply after grouping. Default parsing
+is unchanged pending the private comparison.

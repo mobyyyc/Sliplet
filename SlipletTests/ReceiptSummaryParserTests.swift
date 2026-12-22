@@ -120,4 +120,31 @@ final class ReceiptSummaryParserTests: XCTestCase {
         XCTAssertEqual(ReceiptParser.interpretationRows(ReceiptParser.rows(s), knownRetailer: false).count, s.count)
     }
 
+
+    func testExplicitFinalLabelsKeepThePrintedAmount() {
+        for label in ["GRANDTOTAL", "T0TA1", "TOTAI", "TOTAL TO PAY", "MONTANT TOTAL", "合计：", "總計"] {
+            XCTAssertEqual(ReceiptParser.parseWithTotalLocator(source("\(label) $3.20")).total, 320, label)
+        }
+        for invalid in ["TOTAL TAX 1.23", "T0TA1 CEREAL 3.00", "TOTAL TO PAY 1.2O",
+                        "合计： 1.00 2.00", "PURCHASE TOTAL SAVINGS 3.20", "ORDER TOTAL - 1.00", "DEBIT 3.20\nORDER TOTAL 3.20"] {
+            XCTAssertNil(ReceiptParser.parseWithTotalLocator(source(invalid)).total, invalid)
+        }
+        XCTAssertNil(ReceiptParser.parseWithTotalLocator(source("TOTAL 4.00\nGRANDTOTAL 3.00")).total)
+    }
+
+    func testCenteredTotalRequiresIsolatedPrintedAmount() throws {
+        let label = try box("TOTAL", x: 0.4, y: 0.6, width: 0.2)
+        let price = try box("$3.20", x: 0.43, y: 0.57, width: 0.14)
+        let input = [label, price]
+        XCTAssertNil(ReceiptParser.parse(input).total)
+        XCTAssertEqual(ReceiptParser.parseWithTotalLocator(input).total, 320)
+        let rows = ReceiptParser.locateTotals(ReceiptParser.rows(input))
+        XCTAssertEqual(rows.flatMap(\.parts), input)
+        XCTAssertEqual(rows.flatMap(\.ids), input.map(\.id))
+        for competing in ["4.00", "DEBIT", "CASH", "TAX", "BREAD"] {
+            let neighbor = try box(competing, x: 0.4, y: 0.54, width: 0.2)
+            XCTAssertNil(ReceiptParser.parseWithTotalLocator(input + [neighbor]).total)
+        }
+        XCTAssertNil(ReceiptParser.parseWithTotalLocator(source("TOTAL\n$3.20")).total)
+    }
 }

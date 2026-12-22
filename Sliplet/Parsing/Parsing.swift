@@ -736,8 +736,11 @@ enum ReceiptParser {
     }
 
     static func parse(_ observations: [ReceiptOCRLine]) -> ParsedReceipt {
+        parseRows(observations, grouped: rows(observations))
+    }
+
+    static func parseRows(_ observations: [ReceiptOCRLine], grouped: [Row]) -> ParsedReceipt {
         var result = ParsedReceipt()
-        let grouped = rows(observations)
         // The early header can select a retailer when its matches agree.
         let merchantEvidence = merchantHeader(in: grouped).compactMap { row in
             ReceiptMerchantDirectory.match(row.text).map { (match: $0, ids: row.ids) }

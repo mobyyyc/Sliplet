@@ -31,6 +31,8 @@ def run(root, args):
     plan = plistlib.loads(runner.read_bytes())
     plan["SlipletTests"].setdefault("EnvironmentVariables", {})["SLIPLET_EVALUATION_ROOT"] = str(root)
     runner.write_bytes(plistlib.dumps(plan))
+    if args.total_comparison:
+        (root / "totals").touch()
     if args.vision_scales:
         (root / "scales").touch()
     if args.apple_comparison:
@@ -55,7 +57,7 @@ def run(root, args):
     threading.Thread(target=deliver, daemon=True).start()
     xcode("test-without-building", "-xctestrun", str(runner))
     report = json.loads((root / "report.json").read_bytes())
-    if args.apple_comparison or args.vision_scales:
+    if args.apple_comparison or args.vision_scales or args.total_comparison:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
             raise SystemExit("No local model or eligible photos for comparison.")
@@ -63,6 +65,8 @@ def run(root, args):
         if args.vision_scales:
             names = [mode + suffix for mode in ("vision", "contrast", "reduced", "tiles")
                      for suffix in ("", "-rows")]
+        if args.total_comparison:
+            names = ("before", "after")
         for group in ("_checked", "_other"):
             counts = [routes.get(route + group, {}).get("score", {}).get("attempted", 0)
                       for route in names]
@@ -77,6 +81,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path)
     comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
     comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
     parser.add_argument("--smoke", action="store_true")

@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-18 · Total localization
+
+[Paired total replay](docs/PHASE35_RECOGNITION.md#p35-18--total-localization) passed synthetic execution. Awaiting local archive unlock for the private comparison. No default change.
+
 ## P35-17 · Vision scale and row alignment
 
 [Eight simulator routes](docs/PHASE35_RECOGNITION.md#p35-17--vision-scale-and-row-alignment) completed on 24 development photos. Contrast increased exact item matches from 87 to 91 of 154 but lost one correct total. Prioritize total localization. No production changes.
