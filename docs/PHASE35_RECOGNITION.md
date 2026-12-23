@@ -564,3 +564,30 @@ Next test label-to-price geometry on M1 and M2 with competing neighboring
 rows as negative controls. Keep payment-only evidence reviewable and retain
 the 13 correct totals as regression controls. Separate wrong-token cases
 from absent labels before changing thresholds.
+
+### P35-21 · Tilted total pairing
+
+Run `python3 scripts/evaluate-backup.py --total-geometry --simulator <UDID> <local-archive>`.
+Alternate the two parsers on the same prepared Vision observations. The new
+path breaks a vertical tie only for an unclaimed standalone price immediately
+above an explicit total. Three preceding label and price pairs must show
+consistent column edges and vertical offsets. A preceding tip needs its own
+amount box and tax context. Never detach an already labeled payment or item.
+Keep original observations and source IDs. Normal review still applies.
+
+| Development group | Correct / wrong / missing before | After |
+|---|---:|---:|
+| Checked | 4 / 2 / 6 | 5 / 2 / 5 |
+| Other finished | 9 / 0 / 3 | 9 / 0 / 3 |
+| All | 13 / 2 / 9 | 14 / 2 / 8 |
+
+Enable this narrow fallback. One missing total became correct, with zero
+losses. The other adjacency included a price already grouped with another
+label. Exact items stayed at 87/154 with 129 predictions and no per-photo
+wins or losses. Correct subtotals stayed at 10 and matched adjustments at 11.
+The initial variant excluding all tip context recovered nothing.
+
+One paired iPhone 15 Pro simulator run on iOS 27.0, shared OCR time plus
+parser and draft, in ms per photo (before → after). Mean 853 → 853, median
+865 → 864, p95 1003 → 1004. No extra OCR. These 24 exposed development
+photos informed the rule. No holdout or physical device measurement.

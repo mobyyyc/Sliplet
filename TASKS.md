@@ -15,6 +15,7 @@
 - P35-18 · [Total localization](docs/PHASE35_RECOGNITION.md#p35-18--total-localization). Paired simulator replay complete. No accuracy gain. Retain existing parser.
 - P35-19 · [High-resolution total rereads](docs/PHASE35_RECOGNITION.md#p35-19--high-resolution-total-rereads) complete. Retain single-pass Vision.
 - P35-20 · [Failed total audit](docs/PHASE35_RECOGNITION.md#p35-20--failed-total-audit) complete on 11 failures. No production change.
+- P35-21 · [Tilted total pairing](docs/PHASE35_RECOGNITION.md#p35-21--tilted-total-pairing) complete. One recovery, no losses on 24 development photos.
 
 ## Phase 32 · From capture to retrieval
 

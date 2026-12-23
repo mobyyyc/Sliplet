@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-21 · Tilted total pairing
+
+[Paired Vision replay](docs/PHASE35_RECOGNITION.md#p35-21--tilted-total-pairing) improved exact totals from 13 to 14 of 24. All previous matches survived. Mean simulator time stayed at 853 ms. Enabled the bounded geometry fallback.
+
 ## P35-20 · Failed total audit
 
 [Eleven diagnostic traces](docs/PHASE35_RECOGNITION.md#p35-20--failed-total-audit) cover every baseline failure. Wide crops on nine missing totals found four labels without prices, four missing labels and one competing set. Two wrong totals had matching payment evidence. Keep automatic tender substitution disabled.

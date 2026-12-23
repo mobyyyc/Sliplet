@@ -416,7 +416,7 @@ enum ReceiptParser {
 
     /// Interpret an unpriced description and a separate single printed amount only when geometry
     /// gives a unique local pair. Existing priced rows and original grouping remain untouched.
-    static func interpretationRows(_ input: [Row], knownRetailer: Bool,
+    static func interpretationRows(_ input: [Row], knownRetailer: Bool, recoverTiltedTotal: Bool = true,
                                    unresolved: ((Row, Row) -> Void)? = nil) -> [Row] {
         guard input.allSatisfy({ $0.height > 0 }) else { return input }
 
@@ -476,6 +476,40 @@ enum ReceiptParser {
         for p in candidates {
             guard let d = nearest(p, reversed: false), nearest(d, reversed: true) == p else { continue }
             pairs.append((d, p))
+        }
+        // A tilted receipt can put a price halfway between two labels. Only
+        // break that tie at the end of a repeated, aligned two-column run.
+        if recoverTiltedTotal {
+            for d in summaries where d >= 7 && summaryLabel(input[d].text)?.kind == .total {
+                let p = d - 1
+                guard let gap = distance(d, p), gap <= 0.85,
+                      !pairs.contains(where: { $0.description == d || $0.price == p }),
+                      nearest(p, reversed: false) == nil,
+                      summaryAmountSyntaxIsClear(input[d].text + " " + input[p].text),
+                      !input.indices.contains(d + 1) || distance(d, d + 1) == nil,
+                      let label = input[d].parts.first?.boundingBox,
+                      let price = input[p].parts.first?.boundingBox, price.x >= 0.5 else { continue }
+                let aligned = stride(from: d, through: d - 6, by: -2).allSatisfy { k in
+                    let a = input[k], b = input[k - 1]
+                    guard a.parts.count == 1, b.parts.count == 1, summaryPrices[k - 1],
+                          let x = a.parts.first?.boundingBox, let y = b.parts.first?.boundingBox,
+                          abs(x.x - label.x) < 0.03, x.x + x.width < y.x,
+                          abs(y.x + y.width - price.x - price.width) < 0.025,
+                          abs((b.center - a.center) / a.height - gap) < 0.22,
+                          monetaryTokens(a.text).isEmpty, first(#"\p{L}"#, a.text) != nil,
+                          first(metadataPattern, fieldText(a.text)) == nil,
+                          first(#"^(?:AMOUNT|PAYMENT|PAID|CARD|INTERAC|AMEX)\b"#, fieldText(a.text)) == nil
+                    else { return false }
+                    // A separate tip can precede the total. Require its own
+                    // aligned amount and an explicit tax row above it.
+                    if first(#"^TIP\b"#, fieldText(a.text)) != nil {
+                        return k == d - 2 && first(#"^(?:HST|GST|PST|QST|TPS|TVQ|SALES TAX|TAX(?:ES)?)\b"#,
+                                                   fieldText(input[k - 2].text)) != nil
+                    }
+                    return k == d || summaryLabel(a.text)?.kind != .total
+                }
+                if aligned { pairs.append((d, p)) }
+            }
         }
         let supported = knownRetailer ? Set<Int>() : supportedPriceColumn(input, pairs: pairs)
         var merged: [Int: Row] = [:], consumed = Set<Int>()
@@ -739,7 +773,7 @@ enum ReceiptParser {
         parseRows(observations, grouped: rows(observations))
     }
 
-    static func parseRows(_ observations: [ReceiptOCRLine], grouped: [Row]) -> ParsedReceipt {
+    static func parseRows(_ observations: [ReceiptOCRLine], grouped: [Row], recoverTiltedTotal: Bool = true) -> ParsedReceipt {
         var result = ParsedReceipt()
         // The early header can select a retailer when its matches agree.
         let merchantEvidence = merchantHeader(in: grouped).compactMap { row in
@@ -763,7 +797,8 @@ enum ReceiptParser {
         if observations.contains(where: { $0.boundingBox == nil }) {
             issue("geometry_incomplete", observations.filter { $0.boundingBox == nil }.map(\.id))
         }
-        let interpreted = interpretationRows(grouped, knownRetailer: merchantMatch != nil)
+        let interpreted = interpretationRows(grouped, knownRetailer: merchantMatch != nil,
+                                             recoverTiltedTotal: recoverTiltedTotal)
         let flags = priceFlags(interpreted)
         // A short leading number is not sufficient. Require another distinct
         // code at the same left margin and keep the complete printed text.

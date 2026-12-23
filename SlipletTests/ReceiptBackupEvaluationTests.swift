@@ -274,12 +274,17 @@ import CoreImage
     }
 
     private func scoreTotals(_ lines: [ReceiptOCRLine], expected: ReceiptFields, checked: Bool,
-                             ocrMS: Double, report: inout Report) {
+                             ocrMS: Double, geometry: Bool, report: inout Report) {
         let beforeFirst = report.times["before", default: []].count.isMultiple(of: 2)
         var paymentReview = false
         func read(_ locate: Bool) -> ReceiptFields {
             let start = ProcessInfo.processInfo.systemUptime
-            let parsed = locate ? ReceiptParser.parseWithTotalLocator(lines) : ReceiptParser.parse(lines)
+            let parsed: ParsedReceipt
+            if geometry {
+                parsed = ReceiptParser.parseRows(lines, grouped: ReceiptParser.rows(lines), recoverTiltedTotal: locate)
+            } else {
+                parsed = locate ? ReceiptParser.parseWithTotalLocator(lines) : ReceiptParser.parse(lines)
+            }
             let fields = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).fields
             if locate { paymentReview = parsed.issues.contains { $0.code == "card_total_review" } }
             let ms = (ProcessInfo.processInfo.systemUptime - start) * 1000
@@ -392,7 +397,7 @@ import CoreImage
         }
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool, regions: Bool, audit: Bool) async throws -> Report {
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
         let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -446,7 +451,7 @@ import CoreImage
                     if regions {
                         try scoreRegions(lines, image: image, transform: transform, label: label, ocrMS: ms, report: &report)
                     } else {
-                        scoreTotals(lines, expected: label.fields, checked: label.checked, ocrMS: ms, report: &report)
+                        scoreTotals(lines, expected: label.fields, checked: label.checked, ocrMS: ms, geometry: geometry, report: &report)
                     }
                 }
                 continue
@@ -705,7 +710,9 @@ import CoreImage
         let regions = FileManager.default.fileExists(atPath: root.appendingPathComponent("regions").path)
         let audit = FileManager.default.fileExists(atPath: root.appendingPathComponent("audit").path)
         let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple,
-                                        scales: scales, totals: totals, regions: regions, audit: audit)
+                                        scales: scales, totals: totals,
+                                        geometry: FileManager.default.fileExists(atPath: root.appendingPathComponent("geometry").path),
+                                        regions: regions, audit: audit)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke {
             let key = totals ? "after_checked" : "vision_checked"

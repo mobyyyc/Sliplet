@@ -121,6 +121,38 @@ final class ReceiptSummaryParserTests: XCTestCase {
     }
 
 
+    func testTiltedTotalRequiresRepeatedColumnEvidence() throws {
+        let input = try [box("2.00", x: 0.7, y: 0.61), box("SOAP", x: 0.1, y: 0.60),
+                         box("1.00", x: 0.7, y: 0.57), box("BREAD", x: 0.1, y: 0.56),
+                         box("0.40", x: 0.7, y: 0.53), box("TAX", x: 0.1, y: 0.52),
+                         box("3.40", x: 0.7, y: 0.51), box("TOTAL", x: 0.1, y: 0.50)]
+        let rows = ReceiptParser.rows(input)
+        XCTAssertNil(ReceiptParser.parseRows(input, grouped: rows, recoverTiltedTotal: false).total)
+        XCTAssertEqual(ReceiptParser.parse(input).total, 340)
+        let output = ReceiptParser.interpretationRows(rows, knownRetailer: false)
+        XCTAssertEqual(output.last?.ids, [input[7].id, input[6].id])
+        XCTAssertEqual(output.flatMap(\.ids).count, input.count)
+        XCTAssertEqual(Set(output.flatMap(\.ids)), Set(input.map(\.id)))
+        XCTAssertNil(ReceiptParser.parse(Array(input.dropFirst(2))).total)
+        XCTAssertNil(ReceiptParser.parse(input + [try box("9.00", x: 0.7, y: 0.47)]).total)
+        var tipped = input
+        tipped[5] = try box("TIP", x: 0.1, y: 0.52)
+        XCTAssertNil(ReceiptParser.parse(tipped).total)
+        tipped[3] = try box("GST", x: 0.1, y: 0.56)
+        XCTAssertEqual(ReceiptParser.parse(tipped).total, 340)
+        tipped[6] = try box("CARD 3.40", x: 0.7, y: 0.51)
+        XCTAssertNil(ReceiptParser.parse(tipped).total)
+        for replacement in try [box("DEBIT", x: 0.1, y: 0.52), box("PAYMENT", x: 0.1, y: 0.52),
+                                box("TAX", x: 0.2, y: 0.52)] {
+            var competing = input
+            competing[5] = replacement
+            let result = ReceiptParser.interpretationRows(ReceiptParser.rows(competing), knownRetailer: false,
+                                                          recoverTiltedTotal: false)
+            XCTAssertEqual(ReceiptParser.interpretationRows(ReceiptParser.rows(competing), knownRetailer: false).map(\.ids),
+                           result.map(\.ids))
+        }
+    }
+
     func testExplicitFinalLabelsKeepThePrintedAmount() {
         for label in ["GRANDTOTAL", "T0TA1", "TOTAI", "TOTAL TO PAY", "MONTANT TOTAL", "合计：", "總計"] {
             XCTAssertEqual(ReceiptParser.parseWithTotalLocator(source("\(label) $3.20")).total, 320, label)

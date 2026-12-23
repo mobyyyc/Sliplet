@@ -60,6 +60,8 @@ def run(root, args):
         (root / "audit").touch()
     if args.total_regions:
         (root / "regions").touch()
+    if args.total_geometry:
+        (root / "geometry").touch()
     if args.total_comparison:
         (root / "totals").touch()
     if args.vision_scales:
@@ -152,12 +154,15 @@ if __name__ == "__main__":
                             help="Store a plaintext evaluation copy under this Mac account for future runs")
     comparison.add_argument("--audit-totals", action="store_true", help="Audit failed totals locally using fixed diagnostic categories")
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
+    comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
     comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--simulator", required=True, help="iOS Simulator UDID")
     options = parser.parse_args()
+    if options.total_geometry:
+        options.total_comparison = True
     if options.smoke == bool(options.archive):
         parser.error("Specify exactly one archive or --smoke")
     if options.archive:
