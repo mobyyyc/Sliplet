@@ -3,6 +3,7 @@ import SwiftUI
 struct ReceiptReadingView: View {
     let openingPhoto: Bool
     let usingAI: Bool
+    let provider: ReceiptCloudProvider
     let savingPhoto: Bool
     let stop: () -> Void
 
@@ -28,7 +29,7 @@ struct ReceiptReadingView: View {
 
                     VStack(alignment: landscape ? .leading : .center, spacing: 8) {
                         if !openingPhoto {
-                            Label(usingAI ? "Using Gemini" : "On your iPhone",
+                            Label(usingAI ? "Using \(provider.title)" : "On your iPhone",
                                   systemImage: usingAI ? "sparkles" : "iphone")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 11).padding(.vertical, 6)
@@ -43,7 +44,7 @@ struct ReceiptReadingView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if usingAI {
-                            Text("Stopping won’t recall an image already sent to Google.")
+                            Text("Stopping won’t recall an image already sent to \(provider.name).")
                                 .font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.top, 4)

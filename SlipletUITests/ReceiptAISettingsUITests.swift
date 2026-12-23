@@ -16,6 +16,12 @@ import XCTest
         XCTAssertTrue(settings.waitForExistence(timeout: 20)); settings.tap()
         let ai = app.buttons["aiRecognitionSettings"]
         XCTAssertTrue(ai.waitForExistence(timeout: 5)); ai.tap()
+        let provider = app.segmentedControls["aiProvider"]
+        XCTAssertTrue(provider.waitForExistence(timeout: 5))
+        for (name, model) in [("OpenAI", "GPT-5 mini"), ("Claude", "Claude Haiku 4.5"), ("Gemini", "Gemini 3.5 Flash-Lite")] {
+            provider.buttons[name].tap()
+            XCTAssertEqual(app.descendants(matching: .any)["aiCurrentModel"].firstMatch.value as? String, model)
+        }
         let connect = app.buttons["connectGemini"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
         let field = app.secureTextFields["geminiAPIKey"]

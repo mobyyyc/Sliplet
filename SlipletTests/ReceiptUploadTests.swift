@@ -59,7 +59,7 @@ private struct UploadTester: ReceiptAIConnectionTesting {
         UploadProtocol.state.lock.withLock { UploadProtocol.state.status = status; UploadProtocol.state.bytes = bytes; UploadProtocol.state.calls = 0; UploadProtocol.state.delay = delay; UploadProtocol.state.failure = nil }
     }
     var calls: Int { UploadProtocol.state.lock.withLock { UploadProtocol.state.calls } }
-    var transport: GeminiReceiptTransport { GeminiReceiptTransport(makeSession: {
+    var transport: ReceiptCloudTransport { ReceiptCloudTransport(makeSession: {
         let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [UploadProtocol.self]; return URLSession(configuration: c)
     }) }
     func testMetadataRemovedAndOrientationBakedBeforeRedaction() throws {
@@ -102,7 +102,7 @@ private struct UploadTester: ReceiptAIConnectionTesting {
     }
     func testRequestUsesExactPreviewNoSourceMetadataOrOCR() throws {
         let upload = try ReceiptUploadImage.prepare(image(), redactions: [CGRect(x: 0, y: 0, width: 1, height: 0.2)])
-        let request = try GeminiReceiptTransport.request(upload: upload, key: "FICTIONAL_KEY", model: .flash)
+        let request = try ReceiptCloudTransport.request(upload: upload, key: "FICTIONAL_KEY", model: .flash)
         XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "FICTIONAL_KEY")
         XCTAssertFalse(request.url!.absoluteString.contains("FICTIONAL_KEY"))
         let object = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
@@ -110,7 +110,7 @@ private struct UploadTester: ReceiptAIConnectionTesting {
         XCTAssertEqual(parts.count, 2)
         let inline = parts[0]["inlineData"] as! [String: String]
         XCTAssertEqual(Data(base64Encoded: inline["data"]!), upload.bytes)
-        XCTAssertEqual(parts[1]["text"] as? String, GeminiReceiptTransport.prompt + "\nFollow this JSON schema:\n" + GeminiReceiptTransport.schema)
+        XCTAssertEqual(parts[1]["text"] as? String, ReceiptCloudTransport.prompt + "\nFollow this JSON schema:\n" + ReceiptCloudTransport.schema)
         XCTAssertFalse(String(decoding: request.httpBody!, as: UTF8.self).contains("FICTIONAL_KEY"))
     }
     func testTransportBoundsErrorsAndNoRetry() async throws {
@@ -183,7 +183,7 @@ private struct UploadTester: ReceiptAIConnectionTesting {
     }
     func testIndependentTransportCancellationLeavesRecoverableScreen() async throws {
         let w = try await workspace(), source = try image()
-        let reader = GeminiReceiptReader(model: "fictional") { _ in throw CancellationError() }
+        let reader = ReceiptCloudReader(model: "fictional") { _ in throw CancellationError() }
         w.startImport(modelReader: reader) { source.bytes }
         try await wait { w.flow == .failed }
         XCTAssertEqual(w.image?.bytes, source.bytes); XCTAssertTrue(w.errorMessage!.contains("interrupted"))
@@ -226,7 +226,7 @@ private struct UploadTester: ReceiptAIConnectionTesting {
         }
     }
     func testSessionHasNoPersistentCachesCookiesOrCredentials() {
-        let session = GeminiReceiptTransport.session(); defer { session.invalidateAndCancel() }
+        let session = ReceiptCloudTransport.session(); defer { session.invalidateAndCancel() }
         let c = session.configuration
         XCTAssertNil(c.urlCache); XCTAssertNil(c.httpCookieStorage); XCTAssertNil(c.urlCredentialStorage)
         XCTAssertFalse(c.httpShouldSetCookies); XCTAssertFalse(c.waitsForConnectivity)

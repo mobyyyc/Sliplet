@@ -1261,6 +1261,7 @@ struct ReceiptHome: View {
         case .loading, .reading:
             ReceiptReadingView(openingPhoto: workspace.flow == .loading,
                                usingAI: workspace.flow == .reading && workspace.aiUploadStarted,
+                               provider: workspace.aiConnection.provider,
                                savingPhoto: workspace.flow == .loading && workspace.saving) {
                 if workspace.flow == .reading { workspace.stopReading() }
                 else { workspace.cancelImport() }
@@ -1317,7 +1318,7 @@ struct ReceiptHome: View {
         switch workspace.lastAIReadFailure {
         case .timedOut: return "AI reading timed out"
         case .offline: return "You’re offline"
-        case .rateOrQuotaLimit: return "Google usage limit reached"
+        case .rateOrQuotaLimit: return "\(workspace.aiConnection.provider.name) usage limit reached"
         case .billingRequired, .accessDenied, .modelUnavailable, .invalidKey, .secureStorage:
             return "Check the AI connection"
         case .serviceUnavailable, .invalidResponse: return "AI couldn’t read this receipt"
@@ -1350,7 +1351,7 @@ struct ReceiptHome: View {
                     VStack(alignment: .leading, spacing: 16) {
                         if workspace.aiUploadStarted {
                             if workspace.lastAIReadFailure == .rateOrQuotaLimit || workspace.lastAIReadFailure == .billingRequired {
-                                ReceiptExternalLink(title: "Check Google usage", destination: ReceiptAISettingsView.usageURL)
+                                ReceiptExternalLink(title: "Check \(workspace.aiConnection.provider.name) usage", destination: workspace.aiConnection.provider.usageURL)
                             }
                             if retryUploadFirst {
                                 Button("Read on device instead", systemImage: "iphone", action: workspace.readImage)

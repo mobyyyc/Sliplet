@@ -367,19 +367,19 @@ struct ReceiptUploadPreview: View {
                 HStack(spacing: 10) {
                     SlipGlyph(symbol: "sparkles")
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Send to Google Gemini").font(.subheadline.weight(.semibold))
+                        Text("Send to \(workspace.aiConnection.provider.attribution)").font(.subheadline.weight(.semibold))
                         Text(workspace.aiConnection.preferences.model.title).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Text("Uses your API allowance. People may review free-tier uploads, and Google may use them to improve its products.")
+                Text(workspace.aiConnection.provider.notice)
                     .font(.footnote)
-                Text("Gemini receives this image and reading instructions. Your original, photo metadata and other receipts stay on your device. Covering details cannot guarantee anonymity.")
+                Text("\(workspace.aiConnection.provider.title) receives this image and reading instructions. Your original, photo metadata and other receipts stay on your device. Covering details cannot guarantee anonymity.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                ReceiptExternalLink(title: "Google data-use terms", destination: ReceiptAISettingsView.termsURL)
+                ReceiptExternalLink(title: "\(workspace.aiConnection.provider.name) data-use terms", destination: workspace.aiConnection.provider.termsURL)
                     .font(.footnote)
                 Divider().padding(.top, 3)
                 Toggle(isOn: $acknowledged) {
-                    Text("Allow this upload to Google").font(.subheadline.weight(.medium))
+                    Text("Allow this upload to \(workspace.aiConnection.provider.name)").font(.subheadline.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .tint(.green).frame(minHeight: 44).accessibilityIdentifier("uploadConsent")

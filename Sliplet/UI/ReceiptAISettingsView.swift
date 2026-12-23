@@ -20,6 +20,7 @@ struct ReceiptExternalLink: View {
 struct ReceiptAISettingsView: View {
     @Bindable var connection: ReceiptAIConnection
     let privacyCovered: Bool
+    private var provider: ReceiptCloudProvider { connection.provider }
     @State private var key = ""
     @State private var enteringKey = false
     @State private var reviewingTerms = false
@@ -34,6 +35,20 @@ struct ReceiptAISettingsView: View {
             if privacyCovered {
                 ContentUnavailableView("Unlock to continue", systemImage: "lock")
             } else {
+                Section {
+                    Picker("Provider", selection: Binding(get: { provider }, set: { next in
+                        resetForm()
+                        managing = false
+                        connection.selectProvider(next)
+                    })) {
+                        ForEach(ReceiptCloudProvider.allCases, id: \.self) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(connection.checking || enteringKey || reviewingTerms)
+                    .accessibilityIdentifier("aiProvider")
+                }
                 connectionSection
                 if connection.hasKey && !enteringKey && !reviewingTerms && !connection.checking {
                     managementSection
@@ -44,13 +59,13 @@ struct ReceiptAISettingsView: View {
         .slipEditorScrolling()
         .navigationTitle("AI recognition")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Disconnect Gemini?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
+        .confirmationDialog("Disconnect \(provider.title)?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Remove key from this device", role: .destructive) { connection.disconnect(); managing = false }
         } message: {
-            Text("To revoke the key for other apps or devices, manage it in Google AI Studio.")
+            Text("To revoke the key for other apps or devices, manage it with your provider.")
         }
-        .confirmationDialog("Choose a Gemini model", isPresented: $choosingModel, titleVisibility: .visible) {
-            ForEach(ReceiptAIModel.allCases) { model in
+        .confirmationDialog("Choose a model", isPresented: $choosingModel, titleVisibility: .visible) {
+            ForEach(ReceiptAIModel.allCases.filter { $0.provider == provider }) { model in
                 Button(model.title) {
                     connection.changeModel(model)
                     managing = false
@@ -89,14 +104,14 @@ struct ReceiptAISettingsView: View {
                 nextAction
             }
         } header: {
-            Text("Google Gemini")
+            Text(provider.attribution)
         } footer: {
             if let message = feedback {
                 Text(message).accessibilityIdentifier("aiConnectionFeedback")
             } else if !connection.hasKey && !enteringKey && !connection.checking {
-                Text("Use your own Gemini API key to read receipts. On-device reading is always available.")
+                Text("Use your own \(provider.title) API key to read receipts. On-device reading is always available.")
             } else if connection.canUseAI {
-                Text("You approve each receipt image before Sliplet sends it to Google.")
+                Text("You approve each receipt image before Sliplet sends it to \(provider.name).")
             }
         }
     }
@@ -106,7 +121,7 @@ struct ReceiptAISettingsView: View {
             Button("Check secure storage", action: connection.reload)
         } else if !connection.hasKey {
             Button { enteringKey = true } label: {
-                Label("Connect Gemini", systemImage: "key").frame(maxWidth: .infinity)
+                Label("Connect \(provider.title)", systemImage: "key").frame(maxWidth: .infinity)
             }
                 .buttonStyle(ReceiptProminentStyle())
                 .listRowBackground(Color.clear)
@@ -116,7 +131,7 @@ struct ReceiptAISettingsView: View {
             Button("Replace key") { enteringKey = true }
                 .accessibilityIdentifier("replaceGeminiKey")
         } else if connection.status != .verified {
-            if connection.status == .failed(.modelUnavailable) || connection.status == .failed(.accessDenied) {
+            if provider == .gemini && (connection.status == .failed(.modelUnavailable) || connection.status == .failed(.accessDenied)) {
                 Button("Choose another model") { choosingModel = true }
                     .accessibilityIdentifier("aiModelName")
             } else {
@@ -139,7 +154,7 @@ struct ReceiptAISettingsView: View {
 
     private var keyEntry: some View {
         Group {
-            SecureField("Gemini API key", text: $key)
+            SecureField("\(provider.title) API key", text: $key)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($keyFocused)
@@ -147,7 +162,7 @@ struct ReceiptAISettingsView: View {
                 .onSubmit { keyFocused = false }
                 .privacySensitive()
                 .accessibilityIdentifier("geminiAPIKey")
-            ReceiptExternalLink(title: "Get a Gemini API key", destination: Self.keysURL)
+            ReceiptExternalLink(title: "Get an API key from \(provider.name)", destination: provider.keysURL)
             Text(testDisclosure).font(.footnote).foregroundStyle(.secondary)
             Button("Verify and save key") {
                 let candidate = key
@@ -162,9 +177,9 @@ struct ReceiptAISettingsView: View {
 
     private var terms: some View {
         Group {
-            Text("Google processes the images you approve. Free-tier submissions may be reviewed by people and used to improve Google’s products. Avoid sending personal or sensitive information.")
+            Text(provider.notice + " Avoid sending personal or sensitive information.")
                 .font(.subheadline)
-            ReceiptExternalLink(title: "Google data-use terms", destination: Self.termsURL)
+            ReceiptExternalLink(title: "\(provider.name) data-use terms", destination: provider.termsURL)
             Button("Agree and turn on") {
                 connection.setPrivacyConfirmed(true)
                 connection.setEnabled(true)
@@ -192,7 +207,7 @@ struct ReceiptAISettingsView: View {
             .accessibilityValue(managing ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("manageAIConnection")
             if managing {
-                if connection.status != .failed(.modelUnavailable) && connection.status != .failed(.accessDenied) {
+                if provider == .gemini && connection.status != .failed(.modelUnavailable) && connection.status != .failed(.accessDenied) {
                     Button("Change model") { choosingModel = true }
                         .accessibilityIdentifier("aiModelName")
                 }
@@ -206,8 +221,8 @@ struct ReceiptAISettingsView: View {
                 if connection.status != .failed(.invalidKey) {
                     Button("Replace key") { enteringKey = true }
                 }
-                ReceiptExternalLink(title: "Usage and limits", destination: Self.usageURL)
-                ReceiptExternalLink(title: "Google data-use terms", destination: Self.termsURL)
+                ReceiptExternalLink(title: "Usage and limits", destination: provider.usageURL)
+                ReceiptExternalLink(title: "\(provider.name) data-use terms", destination: provider.termsURL)
                 Button("Disconnect", role: .destructive) { confirmDisconnect = true }
                     .accessibilityIdentifier("disconnectAI")
             }
@@ -223,7 +238,7 @@ struct ReceiptAISettingsView: View {
     }
 
     private var testDisclosure: String {
-        "Verification sends one fictional test image to Google using your API allowance. Your receipts stay on this device during the test."
+        "Verification sends one fictional test image to \(provider.name) using your API allowance. API charges may apply. Your receipts stay on this device during the test."
     }
 
     private var statusIcon: String {
@@ -235,10 +250,6 @@ struct ReceiptAISettingsView: View {
         case .failed: "exclamationmark.circle"
         }
     }
-
-    private static let keysURL = URL(string: "https://aistudio.google.com/apikey")!
-    static let termsURL = URL(string: "https://ai.google.dev/gemini-api/terms")!
-    static let usageURL = URL(string: "https://aistudio.google.com/usage")!
 
     private func clearKey() { key = ""; keyFocused = false }
     private func closeKeyEntry() { clearKey(); enteringKey = false; connection.clearReplacementFeedback() }

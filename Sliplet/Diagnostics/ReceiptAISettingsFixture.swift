@@ -29,7 +29,7 @@ import Foundation
             let preferences = ReceiptAIConnection.Preferences(credentialID: credential.id, checkedAt: Date(), privacyVersion: ReceiptAIConnection.privacyVersion, enabled: true)
             defaults.set(try? JSONEncoder().encode(preferences), forKey: "ai.gemini.connection.v1")
         }
-        return ReceiptAIConnection(keys: keys, tester: Test(), defaults: defaults)
+        return ReceiptAIConnection(keys: keys, openAI: Keys(), anthropic: Keys(), tester: Test(), defaults: defaults)
     }
 }
 #endif

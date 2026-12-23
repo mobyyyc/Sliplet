@@ -54,7 +54,7 @@ import XCTest
 
     func testReaderCancellationDiscardsCompletedResponse() async throws {
         let data = try envelope()
-        let reader = GeminiReceiptReader(model: "fixture") { _ in
+        let reader = ReceiptCloudReader(model: "fixture") { _ in
             withUnsafeCurrentTask { $0?.cancel() }
             return data
         }
@@ -247,7 +247,7 @@ import XCTest
     func testSimulatorImportSaveReopenAndEditPreservesOriginal() async throws {
         let (w, dir) = try await workspace(); defer { w.suspend(); try? FileManager.default.removeItem(at: dir) }
         let bytes = try envelope(), image = try SyntheticFixture.imageData()
-        let reader = GeminiReceiptReader(model: "fictional") { incoming in
+        let reader = ReceiptCloudReader(model: "fictional") { incoming in
             guard incoming.bytes == image else { throw ReceiptModelError.malformedResponse }; return bytes
         }
         w.startImport(modelReader: reader) { image }
@@ -263,19 +263,19 @@ import XCTest
     func testCancelledLateModelCannotReplaceNewDraft() async throws {
         let (w, dir) = try await workspace(); defer { w.suspend(); try? FileManager.default.removeItem(at: dir) }
         let bytes = try envelope(), image = try SyntheticFixture.imageData()
-        let slow = GeminiReceiptReader(model: "fictional") { _ in
+        let slow = ReceiptCloudReader(model: "fictional") { _ in
             try? await Task.sleep(for: .milliseconds(400)); return bytes
         }
         w.startImport(modelReader: slow) { image }; try await wait { w.flow == .reading }
         w.cancelImport(); try await wait { w.flow == .wallet && !w.saving }
-        w.startImport(modelReader: GeminiReceiptReader(model: "fictional") { _ in bytes }) { image }
+        w.startImport(modelReader: ReceiptCloudReader(model: "fictional") { _ in bytes }) { image }
         try await wait { w.flow == .review }; w.updateDraft { $0.merchant = "NEW DRAFT" }
         try await Task.sleep(for: .milliseconds(500)); XCTAssertEqual(w.draft.merchant, "NEW DRAFT")
     }
     func testFailureKeepsImageAndAllowsManualReview() async throws {
         let (w, dir) = try await workspace(); defer { w.suspend(); try? FileManager.default.removeItem(at: dir) }
         let image = try SyntheticFixture.imageData()
-        w.startImport(modelReader: GeminiReceiptReader(model: "fictional") { _ in Data("{}".utf8) }) { image }
+        w.startImport(modelReader: ReceiptCloudReader(model: "fictional") { _ in Data("{}".utf8) }) { image }
         try await wait { w.flow == .failed }; XCTAssertNotNil(w.image)
         w.manualReview(); XCTAssertEqual(w.flow, .review); XCTAssertNotNil(w.image)
     }
@@ -288,7 +288,7 @@ import XCTest
             let bytes = try JSONSerialization.data(withJSONObject: entry["envelope"]!)
             let (workspace, directory) = try await self.workspace()
             let image = try (entry["imagePath"] as? String).map { try Data(contentsOf: URL(fileURLWithPath: $0)) } ?? SyntheticFixture.imageData()
-            workspace.startImport(modelReader: GeminiReceiptReader(model: "recorded-private") { _ in bytes }) { image }
+            workspace.startImport(modelReader: ReceiptCloudReader(model: "recorded-private") { _ in bytes }) { image }
             try await wait { workspace.flow == .review || workspace.flow == .failed }
             XCTAssertTrue(workspace.flow == .review, "Private import")
             let actual = workspace.draft
@@ -334,16 +334,16 @@ import XCTest
         guard !(0..<images.count).contains(where: { FileManager.default.fileExists(atPath: output.appendingPathComponent("request-\($0).json").path) }) else {
             throw XCTSkip("Frozen acceptance requests already exist; export never overwrites evidence")
         }
-        let fictional = try ReceiptImage.decode(GeminiConnectionTest.fictionalImage())
+        let fictional = try ReceiptImage.decode(ReceiptCloudConnectionTest.fictionalImage())
         let probe = try ReceiptUploadImage.prepare(fictional, redactions: [])
-        let probeBody = try XCTUnwrap(GeminiReceiptTransport.request(upload: probe, key: "FICTIONAL_EXPORT_ONLY", model: .flash).httpBody)
+        let probeBody = try XCTUnwrap(ReceiptCloudTransport.request(upload: probe, key: "FICTIONAL_EXPORT_ONLY", model: .flash).httpBody)
         let probeURL = output.appendingPathComponent("fictional-request.json")
         try probeBody.write(to: probeURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: probeURL.path)
         for (index, path) in images.enumerated() {
             let image = try ReceiptImage.decode(Data(contentsOf: URL(fileURLWithPath: path)))
             let upload = try await Task.detached { try ReceiptUploadImage.prepare(image, redactions: []) }.value
-            let request = try GeminiReceiptTransport.request(upload: upload, key: "FICTIONAL_EXPORT_ONLY", model: .flash)
+            let request = try ReceiptCloudTransport.request(upload: upload, key: "FICTIONAL_EXPORT_ONLY", model: .flash)
             let body = try XCTUnwrap(request.httpBody)
             XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("FICTIONAL_EXPORT_ONLY"))
             let url = output.appendingPathComponent("request-\(index).json")

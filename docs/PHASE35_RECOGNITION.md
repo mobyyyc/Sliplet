@@ -591,3 +591,21 @@ One paired iPhone 15 Pro simulator run on iOS 27.0, shared OCR time plus
 parser and draft, in ms per photo (before → after). Mean 853 → 853, median
 865 → 864, p95 1003 → 1004. No extra OCR. These 24 exposed development
 photos informed the rule. No holdout or physical device measurement.
+
+### P35-22 · Cloud provider selection
+
+Local OCR tuning is paused. Settings → AI recognition now selects Gemini,
+OpenAI (GPT-5 mini via Chat Completions) or Claude (Haiku 4.5 via Messages).
+Each uses its own API key, verification record, privacy choice and enable
+switch. Existing Gemini preferences and Keychain entries retain their names.
+A fictional image verifies a replacement key before saving it. Each real
+upload requires a separate preview and confirmation. Switching providers
+does not resend a photo or run a fallback. No account login or arbitrary
+endpoint is configured here.
+
+Gemini keeps its historical response envelope. Other providers return a
+single completed JSON object to the existing structured reader with provider
+and model provenance. The same local review rules apply. Offline protocol
+tests cover request authentication, image payloads, truncated responses,
+key isolation and restoring the selected connection. Real accounts,
+billing, live latency and cloud recognition quality remain unverified.

@@ -287,12 +287,14 @@ enum ReceiptModelAdapter {
 
 /// No default transport or embedded developer key. The caller must provide an
 /// explicitly authorized request operation; production connection UI is P8-04/05.
-struct GeminiReceiptReader: ReceiptModelReader {
-    let provider = "Google Gemini"
+struct ReceiptCloudReader: ReceiptModelReader {
+    var service: ReceiptCloudProvider = .gemini
+    var provider: String { service.attribution }
     let model: String
     let response: @Sendable (ReceiptImage) async throws -> Data
     func payload(for image: ReceiptImage) async throws -> ReceiptModelPayload {
-        .gemini(try await response(image))
+        let data = try await response(image)
+        return service == .gemini ? .gemini(data) : .json(data)
     }
 }
 

@@ -4,7 +4,7 @@ import Foundation
 /// A fictional end-to-end Simulator flow. URLProtocol never contacts a provider.
 final class ReceiptUploadFixture: URLProtocol, @unchecked Sendable {
     @MainActor static var enabled: Bool { SyntheticNativePreview.enabled && ProcessInfo.processInfo.arguments.contains("--p805-upload-fixture") }
-    static var transport: GeminiReceiptTransport { GeminiReceiptTransport(makeSession: {
+    static var transport: ReceiptCloudTransport { ReceiptCloudTransport(makeSession: {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [ReceiptUploadFixture.self]
         return URLSession(configuration: config)
     }) }

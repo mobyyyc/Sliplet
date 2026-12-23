@@ -190,14 +190,14 @@ private struct AITester: ReceiptAIConnectionTesting {
     }
     func testErrorMappingNeverShowsProviderMessageOrInventsBalance() throws {
         let data = try JSONSerialization.data(withJSONObject: ["error": ["message": first, "details": [["reason": "API_KEY_INVALID"]]]])
-        XCTAssertEqual(GeminiConnectionTest.error(status: 400, data: data), .invalidKey)
+        XCTAssertEqual(ReceiptCloudConnectionTest.error(status: 400, data: data), .invalidKey)
         for (code, expected) in [(403, ReceiptAIError.accessDenied), (404, .modelUnavailable), (429, .rateOrQuotaLimit), (402, .billingRequired), (503, .serviceUnavailable), (504, .timedOut)] {
-            XCTAssertEqual(GeminiConnectionTest.error(status: code, data: Data()), expected)
+            XCTAssertEqual(ReceiptCloudConnectionTest.error(status: code, data: Data()), expected)
         }
     }
     func testRequestUsesOnlyFixedProviderHeaderAndFictionalImage() async throws {
-        let bytes = try GeminiConnectionTest.fictionalImage()
-        let request = try GeminiConnectionTest.request(key: first, model: .flash, image: bytes)
+        let bytes = try ReceiptCloudConnectionTest.fictionalImage()
+        let request = try ReceiptCloudConnectionTest.request(key: first, model: .flash, image: bytes)
         XCTAssertEqual(request.url?.host, "generativelanguage.googleapis.com"); XCTAssertNil(request.url?.query)
         XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), first)
         XCTAssertFalse(String(decoding: request.httpBody!, as: UTF8.self).contains(first))
@@ -210,9 +210,9 @@ private struct AITester: ReceiptAIConnectionTesting {
             let text = "{\"merchant\":\"SLIPLET TEST\",\"total\":\"\(total)\",\"items\":[{\"description\":\"TEST APPLES\",\"amount\":\"1.00\"}]}"
             return try JSONSerialization.data(withJSONObject: ["candidates": [["finishReason":"STOP","content":["parts":[["text":text]]]]]])
         }
-        XCTAssertNoThrow(try GeminiConnectionTest.validate(response("1.00")))
-        XCTAssertThrowsError(try GeminiConnectionTest.validate(response("9.00")))
-        XCTAssertThrowsError(try GeminiConnectionTest.validate(Data("{}".utf8)))
+        XCTAssertNoThrow(try ReceiptCloudConnectionTest.validate(response("1.00")))
+        XCTAssertThrowsError(try ReceiptCloudConnectionTest.validate(response("9.00")))
+        XCTAssertThrowsError(try ReceiptCloudConnectionTest.validate(Data("{}".utf8)))
     }
     func testKeychainIsDeviceOnlyNonSynchronizingAndDeletionWorks() throws {
         let account = UUID().uuidString, service = "com.sliplet.ai.unit-tests"
@@ -237,4 +237,40 @@ private struct AITester: ReceiptAIConnectionTesting {
         XCTAssertEqual(c.status, .unverified)
     }
 
+}
+
+extension ReceiptAIConnectionTests {
+    func testProviderSwitchIsolatesKeysConsentAndDisconnect() async throws {
+        let google = AIKeys(), openAI = AIKeys(), anthropic = AIKeys(), prefs = defaults()
+        func make() -> ReceiptAIConnection {
+            ReceiptAIConnection(keys: google, openAI: openAI, anthropic: anthropic,
+                                tester: AITester { _ in }, defaults: prefs)
+        }
+        let c = make()
+        try await connect(c, key: first)
+        c.setPrivacyConfirmed(true)
+        c.setEnabled(true)
+        c.selectProvider(.openAI)
+        XCTAssertFalse(c.hasKey)
+        XCTAssertFalse(c.privacyConfirmed)
+        XCTAssertThrowsError(try c.uploadCredential())
+        c.changeModel(.flash)
+        XCTAssertEqual(c.preferences.model, .mini)
+        try await connect(c, key: second)
+        XCTAssertFalse(c.canUseAI)
+        c.setPrivacyConfirmed(true)
+        c.setEnabled(true)
+        let restored = make()
+        XCTAssertEqual(restored.provider, .openAI)
+        XCTAssertEqual(try restored.uploadCredential().key, second)
+        restored.selectProvider(.anthropic)
+        XCTAssertFalse(restored.hasKey)
+        XCTAssertFalse(restored.canUseAI)
+        restored.selectProvider(.openAI)
+        restored.disconnect()
+        XCTAssertEqual(restored.provider, .openAI)
+        XCTAssertNil(try openAI.load())
+        restored.selectProvider(.gemini)
+        XCTAssertEqual(try restored.uploadCredential().key, first)
+    }
 }

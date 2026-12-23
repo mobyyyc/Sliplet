@@ -265,7 +265,7 @@ final class ReceiptWorkspace {
     /// Internal evaluation opt-in; no product setting until the no-regression/latency gate passes.
     var adaptiveReading = false
     let aiConnection: ReceiptAIConnection
-    @ObservationIgnored private let aiTransport: GeminiReceiptTransport
+    @ObservationIgnored private let aiTransport: ReceiptCloudTransport
     @ObservationIgnored private var permit = ReceiptOperationPermit()
     @ObservationIgnored private var shutdown: Task<Void, Never>?
     #if DEBUG
@@ -276,7 +276,7 @@ final class ReceiptWorkspace {
     @ObservationIgnored private let keyProvider: (any ReceiptStoreKeyProvider)?
 
     init(directory: URL? = nil, keyProvider: (any ReceiptStoreKeyProvider)? = nil,
-         aiConnection: ReceiptAIConnection? = nil, aiTransport: GeminiReceiptTransport = .init(),
+         aiConnection: ReceiptAIConnection? = nil, aiTransport: ReceiptCloudTransport = .init(),
          returnNotifications: (any ReceiptReturnNotificationScheduling)? = nil,
          sharedInbox: SharedReceiptInbox = .init()) {
         self.directory = directory; self.keyProvider = keyProvider
@@ -1163,7 +1163,7 @@ final class ReceiptWorkspace {
         do {
             let credential = try aiConnection.uploadCredential(), model = aiConnection.preferences.model
             let transport = aiTransport
-            let reader = GeminiReceiptReader(model: model.rawValue) { _ in
+            let reader = ReceiptCloudReader(service: model.provider, model: model.rawValue) { _ in
                 // Intentionally ignore the local original. Only reviewed flattened bytes are sent.
                 try await transport.read(upload: upload, key: credential.key, model: model)
             }
@@ -1179,7 +1179,7 @@ final class ReceiptWorkspace {
         guard active, flow == .reading else { return }
         task?.cancel(); worker?.cancel(); recognition?.cancel()
         task = nil; worker = nil; recognition = nil; flow = .failed
-        errorMessage = aiUploadStarted ? "Reading stopped. Sliplet cannot recall an image already sent to Google." : "On-device reading stopped."
+        errorMessage = aiUploadStarted ? "Reading stopped. Sliplet cannot recall an image already sent to \(aiConnection.provider.name)." : "On-device reading stopped."
     }
     /// Opt-in integration boundary. Existing imports continue to use local Vision.
     /// No in-flight response may overwrite edits, a new import, or a locked session.
@@ -1221,8 +1221,8 @@ final class ReceiptWorkspace {
                 let message: String
                 switch error as? ReceiptAIError {
                 case .timedOut: message = "\(self.aiConnection.preferences.model.title) didn’t respond in time."
-                case .serviceUnavailable: message = "Google couldn’t complete the request. Try again later."
-                case .invalidResponse: message = "Google returned an incomplete or unreadable result."
+                case .serviceUnavailable: message = "\(model?.provider.name ?? "The provider") couldn’t complete the request. Try again later."
+                case .invalidResponse: message = "\(model?.provider.name ?? "The provider") returned an incomplete or unreadable result."
                 case .some(let safe): message = safe.message
                 case .none: message = "The model returned an incomplete or unsupported receipt."
                 }

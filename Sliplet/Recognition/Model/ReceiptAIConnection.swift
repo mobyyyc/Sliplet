@@ -5,9 +5,14 @@ enum ReceiptAIModel: String, Codable, CaseIterable, Identifiable, Sendable {
     case flash = "gemini-3.6-flash"
     case flashLite = "gemini-3.5-flash-lite"
 
+    case mini = "gpt-5-mini"
+    case haiku = "claude-haiku-4-5-20251001"
+
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .mini: "GPT-5 mini"
+        case .haiku: "Claude Haiku 4.5"
         case .flash: "Gemini 3.6 Flash"
         case .flashLite: "Gemini 3.5 Flash-Lite"
         }
@@ -24,13 +29,13 @@ enum ReceiptAIError: String, Error, Codable, Sendable, Equatable {
 
     var message: String {
         switch self {
-        case .invalidKey: "The key was rejected. Check or replace it in Google AI Studio."
-        case .accessDenied: "This project cannot access the model. Check permissions and availability in Google AI Studio."
+        case .invalidKey: "The key was rejected. Check or replace it in your provider’s console."
+        case .accessDenied: "This project cannot access the model. Check permissions and availability in your provider’s console."
         case .modelUnavailable: "This model is unavailable for your account. Local recognition still works."
-        case .rateOrQuotaLimit: "A rate or allowance limit was reached. Check Google AI Studio before trying again."
+        case .rateOrQuotaLimit: "A rate or allowance limit was reached. Check your provider’s console before trying again."
         case .billingRequired: "The provider requires billing or an account change. Sliplet has not enabled billing."
         case .offline: "No connection. Check your internet access and try again."
-        case .serviceUnavailable: "Google could not complete the request. Try again later."
+        case .serviceUnavailable: "The provider could not complete the request. Try again later."
         case .timedOut: "The connection test timed out. You can try again."
         case .invalidResponse: "The model did not pass the fictional image check. It has not been verified."
         case .secureStorage: "Secure key storage is unavailable. Unlock your device and try again."
@@ -59,12 +64,14 @@ protocol ReceiptAIConnectionTesting: Sendable {
     private(set) var preferences = Preferences()
     private(set) var replacementError: ReceiptAIError?
     private(set) var message: String?
-    @ObservationIgnored private let keys: any ReceiptAIKeyStore
+    @ObservationIgnored private let stores: [ReceiptCloudProvider: any ReceiptAIKeyStore]
+    private var keys: any ReceiptAIKeyStore { stores[provider]! }
+    var provider: ReceiptCloudProvider { preferences.model.provider }
     @ObservationIgnored private let tester: any ReceiptAIConnectionTesting
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var operation = UUID()
-    private let preferencesKey = "ai.gemini.connection.v1"
+    private var preferencesKey: String { "ai.\(provider.rawValue).connection.v1" }
     var checking: Bool { status == .checking }
     var privacyConfirmed: Bool { preferences.privacyVersion == Self.privacyVersion }
     var enabled: Bool { preferences.enabled && hasKey && privacyConfirmed }
@@ -87,11 +94,32 @@ protocol ReceiptAIConnectionTesting: Sendable {
         case .failed(let error): error.message
         }
     }
-    init(keys: any ReceiptAIKeyStore = ReceiptAIKeychain(), tester: any ReceiptAIConnectionTesting = GeminiConnectionTest(), defaults: UserDefaults = .standard) {
-        self.keys = keys; self.tester = tester; self.defaults = defaults
-        if let data = defaults.data(forKey: preferencesKey), let saved = try? JSONDecoder().decode(Preferences.self, from: data) { preferences = saved }
+    init(keys: any ReceiptAIKeyStore = ReceiptAIKeychain(),
+         openAI: any ReceiptAIKeyStore = ReceiptAIKeychain(service: "com.sliplet.ai.openai"),
+         anthropic: any ReceiptAIKeyStore = ReceiptAIKeychain(service: "com.sliplet.ai.anthropic"),
+         tester: any ReceiptAIConnectionTesting = ReceiptCloudConnectionTest(), defaults: UserDefaults = .standard) {
+        self.stores = [.gemini: keys, .openAI: openAI, .anthropic: anthropic]; self.tester = tester; self.defaults = defaults
+        let selected = defaults.string(forKey: "ai.selectedProvider").flatMap(ReceiptCloudProvider.init(rawValue:)) ?? .gemini
+        loadProvider(selected)
+    }
+    func selectProvider(_ next: ReceiptCloudProvider) {
+        guard next != provider else { return }
+        cancel()
+        replacementError = nil
+        message = nil
+        loadProvider(next)
+        defaults.set(next.rawValue, forKey: "ai.selectedProvider")
+    }
+    private func loadProvider(_ next: ReceiptCloudProvider) {
+        hasKey = false
+        status = .disconnected
+        preferences = Preferences(model: next.defaultModel)
+        if let data = defaults.data(forKey: preferencesKey),
+           let saved = try? JSONDecoder().decode(Preferences.self, from: data), saved.model.provider == next {
+            preferences = saved
+        }
         let defaultMigrationKey = "ai.gemini.didAdoptFlashLiteDefault"
-        if !defaults.bool(forKey: defaultMigrationKey) {
+        if next == .gemini && !defaults.bool(forKey: defaultMigrationKey) {
             changeModel(.flashLite)
             defaults.set(true, forKey: defaultMigrationKey)
         }
@@ -117,7 +145,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
     }
 
     var settingsActionTitle: String {
-        if !hasKey && status != .failed(.secureStorage) { return "Connect Gemini" }
+        if !hasKey && status != .failed(.secureStorage) { return "Connect \(provider.title)" }
         if status == .verified { return canUseAI ? "Manage" : "Turn on AI" }
         return "AI settings"
     }
@@ -158,7 +186,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
         preferences.enabled = true; persist()
     }
     func changeModel(_ model: ReceiptAIModel) {
-        guard model != preferences.model else { return }
+        guard model.provider == provider, model != preferences.model else { return }
         cancel()
         preferences.model = model
         preferences.checkedAt = nil
@@ -175,7 +203,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
     func disconnect() {
         cancel(); replacementError = nil; message = nil
         preferences.enabled = false; preferences.checkedAt = nil; preferences.privacyVersion = nil; persist()
-        do { try keys.delete(); hasKey = false; preferences = Preferences(); persist(); status = .disconnected; message = "Key removed from this device. Revoke it separately in Google AI Studio if needed." }
+        do { try keys.delete(); hasKey = false; preferences = Preferences(model: provider.defaultModel); persist(); status = .disconnected; message = "Key removed from this device. Revoke it separately in your provider’s console if needed." }
         catch { status = .failed(.secureStorage) }
     }
     /// Candidate replacements remain only in memory until verification succeeds.

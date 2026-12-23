@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-22 · Cloud provider selection
+
+[OpenAI and Claude](docs/PHASE35_RECOGNITION.md#p35-22--cloud-provider-selection) join Gemini in AI recognition settings with separate keys and explicit image approval. No live uploads during development.
+
 ## P35-21 · Tilted total pairing
 
 [Paired Vision replay](docs/PHASE35_RECOGNITION.md#p35-21--tilted-total-pairing) improved exact totals from 13 to 14 of 24. All previous matches survived. Mean simulator time stayed at 853 ms. Enabled the bounded geometry fallback.

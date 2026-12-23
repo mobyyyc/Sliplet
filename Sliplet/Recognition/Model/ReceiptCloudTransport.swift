@@ -1,7 +1,7 @@
 import Foundation
 
 /// A single explicit upload; no retries, redirects, OCR hints or developer credentials.
-struct GeminiReceiptTransport: Sendable {
+struct ReceiptCloudTransport: Sendable {
     var makeSession: @Sendable () -> URLSession = Self.session
     static let maximumResponseBytes = 262_144
     static let prompt = #"""
@@ -28,11 +28,15 @@ Before returning, check the whole photo for missed items, repeated occurrences, 
 """#
     static func request(upload: ReceiptUploadImage, key: String, model: ReceiptAIModel) throws -> URLRequest {
         guard !upload.bytes.isEmpty, upload.bytes.count <= ReceiptUploadImage.maximumBytes else { throw ReceiptAIError.invalidResponse }
+        if model.provider != .gemini {
+            return try model.visionRequest(key: key, image: upload.bytes, mime: "image/jpeg",
+                                           prompt: prompt + "\nFollow this JSON schema:\n" + schema, tokens: 6500)
+        }
         let body: [String: Any] = ["contents": [["role": "user", "parts": [
             ["inlineData": ["mimeType": "image/jpeg", "data": upload.bytes.base64EncodedString()]],
             ["text": prompt + "\nFollow this JSON schema:\n" + schema]
         ]]], "generationConfig": ["maxOutputTokens": 6500, "thinkingConfig": ["thinkingLevel": "low"]]]
-        var request = URLRequest(url: URL(string: GeminiConnectionTest.endpoint + model.rawValue + ":generateContent")!)
+        var request = URLRequest(url: URL(string: ReceiptCloudConnectionTest.endpoint + model.rawValue + ":generateContent")!)
         request.httpMethod = "POST"; request.timeoutInterval = 120
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -63,12 +67,12 @@ Before returning, check the whole photo for missed items, repeated occurrences, 
                 guard data.count < Self.maximumResponseBytes else { throw ReceiptAIError.invalidResponse }
                 data.append(byte)
             }
-            guard response.statusCode == 200 else { throw GeminiConnectionTest.error(status: response.statusCode, data: data) }
+            guard response.statusCode == 200 else { throw ReceiptCloudConnectionTest.error(status: response.statusCode, data: data) }
             ReceiptImportTiming.end(.aiResponse, since: responseStarted)
             let validationStarted = ReceiptImportTiming.begin()
-            _ = try ReceiptModelAdapter.candidate(from: data)
+            let candidate = try model.candidate(data)
             ReceiptImportTiming.end(.aiValidate, since: validationStarted)
-            return data
+            return model.provider == .gemini ? data : candidate
         } catch is CancellationError { throw CancellationError() }
         catch let error as ReceiptAIError { throw error }
         catch let error as ReceiptModelError { throw error }
