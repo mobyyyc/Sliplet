@@ -1163,9 +1163,10 @@ final class ReceiptWorkspace {
         do {
             let credential = try aiConnection.uploadCredential(), model = aiConnection.preferences.model
             let transport = aiTransport
-            let reader = ReceiptCloudReader(service: model.provider, model: model.rawValue) { _ in
+            let reader = ReceiptCloudReader(service: model.provider, customHost: credential.endpoint?.url.host,
+                                            model: credential.endpoint?.model ?? model.rawValue) { _ in
                 // Intentionally ignore the local original. Only reviewed flattened bytes are sent.
-                try await transport.read(upload: upload, key: credential.key, model: model)
+                try await transport.read(upload: upload, key: credential.key, model: model, endpoint: credential.endpoint)
             }
             retryCovers = covers
             importCovers = covers.regions
@@ -1220,7 +1221,7 @@ final class ReceiptWorkspace {
                 }
                 let message: String
                 switch error as? ReceiptAIError {
-                case .timedOut: message = "\(self.aiConnection.preferences.model.title) didn’t respond in time."
+                case .timedOut: message = "\(self.aiConnection.modelTitle) didn’t respond in time."
                 case .serviceUnavailable: message = "\(model?.provider.name ?? "The provider") couldn’t complete the request. Try again later."
                 case .invalidResponse: message = "\(model?.provider.name ?? "The provider") returned an incomplete or unreadable result."
                 case .some(let safe): message = safe.message

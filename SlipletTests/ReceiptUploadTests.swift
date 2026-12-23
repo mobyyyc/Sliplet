@@ -35,7 +35,7 @@ private final class UploadKeys: ReceiptAIKeyStore, @unchecked Sendable {
     func delete() throws { lock.withLock { record = nil } }
 }
 private struct UploadTester: ReceiptAIConnectionTesting {
-    func verify(key: String, model: ReceiptAIModel) async throws { }
+    func verify(key: String, model: ReceiptAIModel, endpoint: ReceiptCustomEndpoint?) async throws { }
 }
 @MainActor final class ReceiptUploadTests: XCTestCase {
     func image(width: Int = 400, height: Int = 800, orientation: Int = 1) throws -> ReceiptImage {

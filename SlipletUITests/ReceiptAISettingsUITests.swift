@@ -64,3 +64,36 @@ import XCTest
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
     }
 }
+
+extension ReceiptAISettingsUITests {
+    func testCustomServerSetup() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p804-ai-settings-fixture"]
+        app.launch()
+        let settings = app.buttons["walletSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        app.buttons["aiRecognitionSettings"].tap()
+        let picker = app.segmentedControls["aiProvider"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.buttons["Custom"].tap()
+        app.buttons["connectGemini"].tap()
+        let address = app.textFields["customAPIAddress"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        address.tap()
+        address.typeText("https://example.invalid/v1")
+        let model = app.textFields["customModelName"]
+        model.tap()
+        model.typeText("vision-test")
+        let key = app.secureTextFields["geminiAPIKey"]
+        key.tap()
+        key.typeText("FICTIONAL_UI_TEST_KEY_NOT_REAL\n")
+        let verify = app.buttons["verifyAIConnection"]
+        reveal(verify, in: app)
+        verify.tap()
+        XCTAssertTrue(app.buttons["turnOnAIRecognition"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any)["aiCurrentModel"].firstMatch.value as? String, "vision-test")
+        XCTAssertTrue(app.staticTexts["https://example.invalid/v1/chat/completions"].exists)
+    }
+}

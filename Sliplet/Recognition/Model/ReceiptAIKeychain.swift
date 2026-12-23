@@ -4,6 +4,7 @@ import Security
 struct ReceiptAICredential: Codable, Sendable {
     let id: UUID
     let key: String
+    var endpoint: ReceiptCustomEndpoint? = nil
 }
 protocol ReceiptAIKeyStore: Sendable {
     func load() throws -> ReceiptAICredential?

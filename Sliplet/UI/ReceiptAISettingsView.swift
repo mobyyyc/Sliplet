@@ -21,6 +21,9 @@ struct ReceiptAISettingsView: View {
     @Bindable var connection: ReceiptAIConnection
     let privacyCovered: Bool
     private var provider: ReceiptCloudProvider { connection.provider }
+    @State private var address = ""
+    @State private var modelName = ""
+    private var proposed: ReceiptCustomEndpoint? { ReceiptCustomEndpoint(address: address, model: modelName) }
     @State private var key = ""
     @State private var enteringKey = false
     @State private var reviewingTerms = false
@@ -88,11 +91,16 @@ struct ReceiptAISettingsView: View {
                 .labelStyle(SlipSettingsLabel())
                 .font(.headline).padding(.vertical, 4)
                 .accessibilityIdentifier("aiConnectionStatus")
-            LabeledContent("Model", value: connection.preferences.model.title)
+            if !enteringKey, let endpoint = connection.endpoint {
+                Text(endpoint.url.absoluteString).font(.footnote.monospaced()).textSelection(.enabled)
+            }
+            if provider != .custom || (connection.hasKey && !enteringKey) {
+                LabeledContent("Model", value: connection.modelTitle)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Model")
-                .accessibilityValue(connection.preferences.model.title)
+                .accessibilityValue(connection.modelTitle)
                 .accessibilityIdentifier("aiCurrentModel")
+            }
             if connection.checking {
                 ProgressView("Reading a test image")
                 Button("Cancel check") { connection.cancel() }
@@ -109,9 +117,9 @@ struct ReceiptAISettingsView: View {
             if let message = feedback {
                 Text(message).accessibilityIdentifier("aiConnectionFeedback")
             } else if !connection.hasKey && !enteringKey && !connection.checking {
-                Text("Use your own \(provider.title) API key to read receipts. On-device reading is always available.")
+                Text("Use your own API key to read receipts. On-device reading is always available.")
             } else if connection.canUseAI {
-                Text("You approve each receipt image before Sliplet sends it to \(provider.name).")
+                Text("You approve each receipt image before Sliplet sends it to \(connection.destination).")
             }
         }
     }
@@ -120,7 +128,7 @@ struct ReceiptAISettingsView: View {
         if connection.status == .failed(.secureStorage) {
             Button("Check secure storage", action: connection.reload)
         } else if !connection.hasKey {
-            Button { enteringKey = true } label: {
+            Button { beginEntry() } label: {
                 Label("Connect \(provider.title)", systemImage: "key").frame(maxWidth: .infinity)
             }
                 .buttonStyle(ReceiptProminentStyle())
@@ -128,7 +136,7 @@ struct ReceiptAISettingsView: View {
                 .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0))
                 .accessibilityIdentifier("connectGemini")
         } else if connection.status == .failed(.invalidKey) {
-            Button("Replace key") { enteringKey = true }
+            Button(provider == .custom ? "Edit connection" : "Replace key") { beginEntry() }
                 .accessibilityIdentifier("replaceGeminiKey")
         } else if connection.status != .verified {
             if provider == .gemini && (connection.status == .failed(.modelUnavailable) || connection.status == .failed(.accessDenied)) {
@@ -154,6 +162,25 @@ struct ReceiptAISettingsView: View {
 
     private var keyEntry: some View {
         Group {
+            if provider == .custom {
+                Text("OpenAI-compatible server").font(.headline)
+                Text("Use a vision model that accepts Chat Completions. Enter the HTTPS base URL or the full chat endpoint. Keep API keys out of the URL.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("https://example.com/v1", text: $address)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityLabel("API address").accessibilityIdentifier("customAPIAddress")
+                    .onChange(of: address) { _, _ in key = "" }
+                TextField("Model ID", text: $modelName)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityIdentifier("customModelName")
+                if let proposed {
+                    Text(proposed.url.absoluteString).font(.footnote.monospaced())
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if !address.isEmpty && !modelName.isEmpty {
+                    Text("Check the HTTPS address and model ID. Remove spaces, URL credentials, queries and fragments.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             SecureField("\(provider.title) API key", text: $key)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -162,14 +189,16 @@ struct ReceiptAISettingsView: View {
                 .onSubmit { keyFocused = false }
                 .privacySensitive()
                 .accessibilityIdentifier("geminiAPIKey")
-            ReceiptExternalLink(title: "Get an API key from \(provider.name)", destination: provider.keysURL)
+            if let url = provider.keysURL {
+                ReceiptExternalLink(title: "Get an API key from \(provider.name)", destination: url)
+            }
             Text(testDisclosure).font(.footnote).foregroundStyle(.secondary)
             Button("Verify and save key") {
                 let candidate = key
                 clearKey()
-                connection.verify(replacement: candidate)
+                connection.verify(replacement: candidate, customEndpoint: provider == .custom ? proposed : nil)
             }
-            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (provider == .custom && proposed == nil))
             .accessibilityIdentifier("verifyAIConnection")
             Button("Cancel") { closeKeyEntry() }
         }
@@ -179,7 +208,7 @@ struct ReceiptAISettingsView: View {
         Group {
             Text(provider.notice + " Avoid sending personal or sensitive information.")
                 .font(.subheadline)
-            ReceiptExternalLink(title: "\(provider.name) data-use terms", destination: provider.termsURL)
+            if let terms = provider.termsURL { ReceiptExternalLink(title: "\(provider.name) data-use terms", destination: terms) }
             Button("Agree and turn on") {
                 connection.setPrivacyConfirmed(true)
                 connection.setEnabled(true)
@@ -219,10 +248,10 @@ struct ReceiptAISettingsView: View {
                     Text(testDisclosure).font(.footnote).foregroundStyle(.secondary)
                 }
                 if connection.status != .failed(.invalidKey) {
-                    Button("Replace key") { enteringKey = true }
+                    Button(provider == .custom ? "Edit connection" : "Replace key") { beginEntry() }
                 }
-                ReceiptExternalLink(title: "Usage and limits", destination: provider.usageURL)
-                ReceiptExternalLink(title: "\(provider.name) data-use terms", destination: provider.termsURL)
+                if let usage = provider.usageURL { ReceiptExternalLink(title: "Usage and limits", destination: usage) }
+                if let terms = provider.termsURL { ReceiptExternalLink(title: "\(provider.name) data-use terms", destination: terms) }
                 Button("Disconnect", role: .destructive) { confirmDisconnect = true }
                     .accessibilityIdentifier("disconnectAI")
             }
@@ -238,7 +267,11 @@ struct ReceiptAISettingsView: View {
     }
 
     private var testDisclosure: String {
-        "Verification sends one fictional test image to \(provider.name) using your API allowance. API charges may apply. Your receipts stay on this device during the test."
+        if provider == .custom {
+            let host = enteringKey ? proposed?.url.host : connection.endpoint?.url.host
+            return "Verification sends the API key and a fictional image to \(host ?? "the selected server"). Only use a server you trust. API charges may apply."
+        }
+        return "Verification sends one fictional test image to \(provider.name) using your API allowance. API charges may apply. Your receipts stay on this device during the test."
     }
 
     private var statusIcon: String {
@@ -251,8 +284,14 @@ struct ReceiptAISettingsView: View {
         }
     }
 
+    private func beginEntry() {
+        address = connection.endpoint?.url.absoluteString ?? ""
+        modelName = connection.endpoint?.model ?? ""
+        enteringKey = true
+    }
+
     private func clearKey() { key = ""; keyFocused = false }
-    private func closeKeyEntry() { clearKey(); enteringKey = false; connection.clearReplacementFeedback() }
+    private func closeKeyEntry() { clearKey(); address = ""; modelName = ""; enteringKey = false; connection.clearReplacementFeedback() }
 
     private func resetForm() {
         closeKeyEntry()

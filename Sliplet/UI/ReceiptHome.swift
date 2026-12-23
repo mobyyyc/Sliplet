@@ -1350,8 +1350,9 @@ struct ReceiptHome: View {
                 if workspace.image != nil {
                     VStack(alignment: .leading, spacing: 16) {
                         if workspace.aiUploadStarted {
-                            if workspace.lastAIReadFailure == .rateOrQuotaLimit || workspace.lastAIReadFailure == .billingRequired {
-                                ReceiptExternalLink(title: "Check \(workspace.aiConnection.provider.name) usage", destination: workspace.aiConnection.provider.usageURL)
+                            if let usage = workspace.aiConnection.provider.usageURL,
+                               workspace.lastAIReadFailure == .rateOrQuotaLimit || workspace.lastAIReadFailure == .billingRequired {
+                                ReceiptExternalLink(title: "Check \(workspace.aiConnection.provider.name) usage", destination: usage)
                             }
                             if retryUploadFirst {
                                 Button("Read on device instead", systemImage: "iphone", action: workspace.readImage)

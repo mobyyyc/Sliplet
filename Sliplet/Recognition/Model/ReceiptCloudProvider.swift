@@ -1,10 +1,11 @@
 import Foundation
 
 enum ReceiptCloudProvider: String, CaseIterable, Sendable {
-    case gemini, openAI, anthropic
+    case gemini, openAI, anthropic, custom
 
     var name: String {
         switch self {
+        case .custom: "Custom"
         case .gemini: "Google"
         case .openAI: "OpenAI"
         case .anthropic: "Anthropic"
@@ -14,33 +15,40 @@ enum ReceiptCloudProvider: String, CaseIterable, Sendable {
     var attribution: String { self == .gemini ? "Google Gemini" : self == .anthropic ? "Anthropic Claude" : name }
     var defaultModel: ReceiptAIModel {
         switch self {
+        case .custom: .custom
         case .gemini: .flashLite
         case .openAI: .mini
         case .anthropic: .haiku
         }
     }
-    var keysURL: URL {
+    var keysURL: URL? {
         switch self {
+        case .custom: nil
         case .gemini: URL(string: "https://aistudio.google.com/apikey")!
         case .openAI: URL(string: "https://platform.openai.com/api-keys")!
         case .anthropic: URL(string: "https://platform.claude.com/settings/keys")!
         }
     }
-    var termsURL: URL {
+    var termsURL: URL? {
         switch self {
+        case .custom: nil
         case .gemini: URL(string: "https://ai.google.dev/gemini-api/terms")!
         case .openAI: URL(string: "https://developers.openai.com/api/docs/guides/your-data/")!
         case .anthropic: URL(string: "https://privacy.anthropic.com/")!
         }
     }
-    var usageURL: URL {
+    var usageURL: URL? {
         switch self {
+        case .custom: nil
         case .gemini: URL(string: "https://aistudio.google.com/usage")!
         case .openAI: URL(string: "https://platform.openai.com/usage")!
         case .anthropic: URL(string: "https://platform.claude.com/settings/usage")!
         }
     }
     var notice: String {
+        if self == .custom {
+            return "The server you choose receives approved images and may retain or forward them. Check its privacy policy and fees before sending."
+        }
         if self == .gemini {
             return "Uses your API allowance. People may review free-tier uploads, and Google may use them to improve its products."
         }
@@ -52,28 +60,39 @@ extension ReceiptAIModel {
     var provider: ReceiptCloudProvider {
         switch self {
         case .flash, .flashLite: .gemini
+        case .custom: .custom
         case .mini: .openAI
         case .haiku: .anthropic
         }
     }
 
-    // Both the synthetic check and the approved upload use the same fixed host.
-    func visionRequest(key: String, image: Data, mime: String, prompt: String, tokens: Int) throws -> URLRequest {
+    // Both the synthetic check and the approved upload use the same destination.
+    func visionRequest(key: String, image: Data, mime: String, prompt: String, tokens: Int,
+                       endpoint: ReceiptCustomEndpoint? = nil) throws -> URLRequest {
+        guard (provider == .custom) == (endpoint != nil) else { throw ReceiptAIError.invalidResponse }
         var request: URLRequest
         let encoded = image.base64EncodedString()
         let body: [String: Any]
         switch provider {
         case .gemini: throw ReceiptAIError.modelUnavailable
-        case .openAI:
-            request = URLRequest(url: URL(string: "https://api.openai.com/v1/chat/completions")!)
+        case .openAI, .custom:
+            request = URLRequest(url: endpoint?.url ?? URL(string: "https://api.openai.com/v1/chat/completions")!)
             request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
             let parts: [[String: Any]] = [
                 ["type": "text", "text": prompt],
                 ["type": "image_url", "image_url": ["url": "data:\(mime);base64," + encoded]]
             ]
-            body = ["model": rawValue, "store": false, "reasoning_effort": "low",
-                    "max_completion_tokens": tokens + 2048, "response_format": ["type": "json_object"],
-                    "messages": [["role": "user", "content": parts]]]
+            var payload: [String: Any] = ["model": endpoint?.model ?? rawValue,
+                                          "messages": [["role": "user", "content": parts]]]
+            if endpoint == nil {
+                payload["store"] = false
+                payload["reasoning_effort"] = "low"
+                payload["max_completion_tokens"] = tokens + 2048
+                payload["response_format"] = ["type": "json_object"]
+            } else {
+                payload["max_tokens"] = tokens
+            }
+            body = payload
         case .anthropic:
             request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
             request.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -97,7 +116,7 @@ extension ReceiptAIModel {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               object["error"] == nil else { throw ReceiptAIError.invalidResponse }
         var text: String
-        if provider == .openAI {
+        if provider == .openAI || provider == .custom {
             guard let choices = object["choices"] as? [[String: Any]], choices.count == 1,
                   choices[0]["finish_reason"] as? String == "stop",
                   let message = choices[0]["message"] as? [String: Any],

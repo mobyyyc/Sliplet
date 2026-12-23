@@ -367,19 +367,23 @@ struct ReceiptUploadPreview: View {
                 HStack(spacing: 10) {
                     SlipGlyph(symbol: "sparkles")
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Send to \(workspace.aiConnection.provider.attribution)").font(.subheadline.weight(.semibold))
-                        Text(workspace.aiConnection.preferences.model.title).font(.caption).foregroundStyle(.secondary)
+                        Text("Send to \(workspace.aiConnection.endpoint?.url.host ?? workspace.aiConnection.provider.attribution)").font(.subheadline.weight(.semibold))
+                        Text(workspace.aiConnection.modelTitle).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Text(workspace.aiConnection.provider.notice)
                     .font(.footnote)
-                Text("\(workspace.aiConnection.provider.title) receives this image and reading instructions. Your original, photo metadata and other receipts stay on your device. Covering details cannot guarantee anonymity.")
+                Text("\(workspace.aiConnection.destination) receives this image and reading instructions. Your original, photo metadata and other receipts stay on your device. Covering details cannot guarantee anonymity.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                ReceiptExternalLink(title: "\(workspace.aiConnection.provider.name) data-use terms", destination: workspace.aiConnection.provider.termsURL)
-                    .font(.footnote)
+                if let terms = workspace.aiConnection.provider.termsURL {
+                    ReceiptExternalLink(title: "\(workspace.aiConnection.provider.name) data-use terms", destination: terms)
+                        .font(.footnote)
+                } else if let endpoint = workspace.aiConnection.endpoint {
+                    Text(endpoint.url.absoluteString).font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
+                }
                 Divider().padding(.top, 3)
                 Toggle(isOn: $acknowledged) {
-                    Text("Allow this upload to \(workspace.aiConnection.provider.name)").font(.subheadline.weight(.medium))
+                    Text("Allow this upload to \(workspace.aiConnection.destination)").font(.subheadline.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .tint(.green).frame(minHeight: 44).accessibilityIdentifier("uploadConsent")

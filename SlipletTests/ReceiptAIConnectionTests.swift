@@ -15,7 +15,7 @@ private final class AIKeys: ReceiptAIKeyStore, @unchecked Sendable {
 }
 private struct AITester: ReceiptAIConnectionTesting {
     let body: @Sendable (String) async throws -> Void
-    func verify(key: String, model: ReceiptAIModel) async throws { try await body(key) }
+    func verify(key: String, model: ReceiptAIModel, endpoint: ReceiptCustomEndpoint?) async throws { try await body(key) }
 }
 @MainActor final class ReceiptAIConnectionTests: XCTestCase {
     let first = "FICTIONAL_KEY_FIRST_NOT_REAL"
@@ -272,5 +272,69 @@ extension ReceiptAIConnectionTests {
         XCTAssertNil(try openAI.load())
         restored.selectProvider(.gemini)
         XCTAssertEqual(try restored.uploadCredential().key, first)
+    }
+}
+
+extension ReceiptAIConnectionTests {
+    func testCustomEndpointValidationAndTransport() throws {
+        let name = "vendor/vision-1:free"
+        for bad in ["", "http://test.invalid", "https://key@test.invalid", "https://test.invalid/a?key=x",
+                    "https://test.invalid/#x", "https://test.invalid:99999", "https://test.invalid/../v1",
+                    "https://test.invalid\\@other.invalid", "https://test.invalid/%2e%2e"] {
+            XCTAssertNil(ReceiptCustomEndpoint(address: bad, model: name))
+        }
+        XCTAssertNil(ReceiptCustomEndpoint(address: "https://test.invalid", model: " "))
+        XCTAssertEqual(ReceiptCustomEndpoint(address: "https://test.invalid", model: name)?.url.path, "/v1/chat/completions")
+        let endpoint = try XCTUnwrap(ReceiptCustomEndpoint(address: " https://TEST.invalid:8443/api/v2/ ", model: name))
+        XCTAssertEqual(endpoint.url.absoluteString, "https://test.invalid:8443/api/v2/chat/completions")
+        XCTAssertEqual(ReceiptCustomEndpoint(address: endpoint.url.absoluteString, model: name), endpoint)
+        XCTAssertEqual(try JSONDecoder().decode(ReceiptCustomEndpoint.self, from: JSONEncoder().encode(endpoint)), endpoint)
+        let image = ReceiptUploadImage(bytes: Data("fictional".utf8), width: 1, height: 1)
+        let probe = try ReceiptCloudConnectionTest.request(key: first, model: .custom, image: image.bytes, endpoint: endpoint)
+        let upload = try ReceiptCloudTransport.request(upload: image, key: first, model: .custom, endpoint: endpoint)
+        for request in [probe, upload] {
+            XCTAssertEqual(request.url, endpoint.url)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + first)
+            let data = try XCTUnwrap(request.httpBody)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(Set(body.keys), ["model","messages","max_tokens"])
+            XCTAssertEqual(body["model"] as? String, name)
+            XCTAssertNil(data.range(of: Data(first.utf8)))
+            XCTAssertNotNil(data.range(of: Data(image.bytes.base64EncodedString().utf8)))
+        }
+        XCTAssertThrowsError(try ReceiptCloudTransport.request(upload: image, key: first, model: .custom))
+        XCTAssertThrowsError(try ReceiptCloudTransport.request(upload: image, key: first, model: .mini, endpoint: endpoint))
+        let envelope = Data(#"{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}"#.utf8)
+        XCTAssertEqual(try ReceiptAIModel.custom.candidate(envelope), Data("{}".utf8))
+    }
+
+    func testCustomReplacementIsAtomicAndRequiresNewConsent() async throws {
+        let keys = AIKeys(), prefs = defaults()
+        let tester = AITester { if $0 == "bad" { throw ReceiptAIError.invalidKey } }
+        let a = try XCTUnwrap(ReceiptCustomEndpoint(address: "https://one.invalid", model: "vision-a"))
+        let b = try XCTUnwrap(ReceiptCustomEndpoint(address: "https://two.invalid", model: "vision-b"))
+        let c = ReceiptAIConnection(keys: AIKeys(), custom: keys, tester: tester, defaults: prefs)
+        c.selectProvider(.custom)
+        c.verify(replacement: first, customEndpoint: a)
+        try await wait { !c.checking }
+        c.setPrivacyConfirmed(true)
+        c.setEnabled(true)
+        let restored = ReceiptAIConnection(keys: AIKeys(), custom: keys, tester: tester, defaults: prefs)
+        XCTAssertEqual(try restored.uploadCredential().endpoint, a)
+        XCTAssertFalse(String(describing: prefs.dictionaryRepresentation()).contains("one.invalid"))
+        restored.verify(replacement: "bad", customEndpoint: b)
+        try await wait { !restored.checking }
+        XCTAssertEqual(try restored.uploadCredential().key, first)
+        XCTAssertEqual(restored.endpoint, a)
+        restored.verify(replacement: second, customEndpoint: b)
+        try await wait { !restored.checking }
+        XCTAssertFalse(restored.privacyConfirmed)
+        XCTAssertThrowsError(try restored.uploadCredential())
+        XCTAssertThrowsError(try c.uploadCredential())
+        XCTAssertEqual(restored.modelTitle, "vision-b")
+        XCTAssertEqual(try keys.load()?.endpoint, b)
+        restored.disconnect()
+        XCTAssertNil(restored.endpoint)
+        XCTAssertNil(try keys.load())
     }
 }

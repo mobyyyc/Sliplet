@@ -5,12 +5,14 @@ enum ReceiptAIModel: String, Codable, CaseIterable, Identifiable, Sendable {
     case flash = "gemini-3.6-flash"
     case flashLite = "gemini-3.5-flash-lite"
 
+    case custom = "openai-compatible"
     case mini = "gpt-5-mini"
     case haiku = "claude-haiku-4-5-20251001"
 
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .custom: "Custom model"
         case .mini: "GPT-5 mini"
         case .haiku: "Claude Haiku 4.5"
         case .flash: "Gemini 3.6 Flash"
@@ -43,7 +45,7 @@ enum ReceiptAIError: String, Error, Codable, Sendable, Equatable {
     }
 }
 protocol ReceiptAIConnectionTesting: Sendable {
-    func verify(key: String, model: ReceiptAIModel) async throws
+    func verify(key: String, model: ReceiptAIModel, endpoint: ReceiptCustomEndpoint?) async throws
 }
 
 /// Preferences contain only nonsecret metadata. A random credential ID binds checks
@@ -66,6 +68,9 @@ protocol ReceiptAIConnectionTesting: Sendable {
     private(set) var message: String?
     @ObservationIgnored private let stores: [ReceiptCloudProvider: any ReceiptAIKeyStore]
     private var keys: any ReceiptAIKeyStore { stores[provider]! }
+    private(set) var endpoint: ReceiptCustomEndpoint?
+    var modelTitle: String { endpoint?.model ?? preferences.model.title }
+    var destination: String { endpoint?.url.host ?? provider.name }
     var provider: ReceiptCloudProvider { preferences.model.provider }
     @ObservationIgnored private let tester: any ReceiptAIConnectionTesting
     @ObservationIgnored private let defaults: UserDefaults
@@ -97,8 +102,9 @@ protocol ReceiptAIConnectionTesting: Sendable {
     init(keys: any ReceiptAIKeyStore = ReceiptAIKeychain(),
          openAI: any ReceiptAIKeyStore = ReceiptAIKeychain(service: "com.sliplet.ai.openai"),
          anthropic: any ReceiptAIKeyStore = ReceiptAIKeychain(service: "com.sliplet.ai.anthropic"),
+         custom: any ReceiptAIKeyStore = ReceiptAIKeychain(service: "com.sliplet.ai.custom"),
          tester: any ReceiptAIConnectionTesting = ReceiptCloudConnectionTest(), defaults: UserDefaults = .standard) {
-        self.stores = [.gemini: keys, .openAI: openAI, .anthropic: anthropic]; self.tester = tester; self.defaults = defaults
+        self.stores = [.gemini: keys, .openAI: openAI, .anthropic: anthropic, .custom: custom]; self.tester = tester; self.defaults = defaults
         let selected = defaults.string(forKey: "ai.selectedProvider").flatMap(ReceiptCloudProvider.init(rawValue:)) ?? .gemini
         loadProvider(selected)
     }
@@ -111,6 +117,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
         defaults.set(next.rawValue, forKey: "ai.selectedProvider")
     }
     private func loadProvider(_ next: ReceiptCloudProvider) {
+        endpoint = nil
         hasKey = false
         status = .disconnected
         preferences = Preferences(model: next.defaultModel)
@@ -130,8 +137,10 @@ protocol ReceiptAIConnectionTesting: Sendable {
         guard !checking else { return }
         do {
             guard let credential = try keys.load() else {
-                hasKey = false; preferences = Preferences(model: preferences.model); persist(); status = .disconnected; return
+                endpoint = nil; hasKey = false; preferences = Preferences(model: preferences.model); persist(); status = .disconnected; return
             }
+            guard (credential.endpoint != nil) == (provider == .custom) else { throw ReceiptAIError.secureStorage }
+            endpoint = credential.endpoint
             hasKey = true
             if preferences.credentialID != credential.id { preferences = Preferences(model: preferences.model); persist() }
             // Last success is historical; do not infer present provider availability.
@@ -160,7 +169,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
     func uploadCredential() throws -> ReceiptAICredential {
         guard canUseAI else { throw ReceiptAIError.secureStorage }
         do {
-            guard let credential = try keys.load(), credential.id == preferences.credentialID else {
+            guard let credential = try keys.load(), credential.id == preferences.credentialID, credential.endpoint == endpoint else {
                 reload(); throw ReceiptAIError.secureStorage
             }
             return credential
@@ -203,20 +212,24 @@ protocol ReceiptAIConnectionTesting: Sendable {
     func disconnect() {
         cancel(); replacementError = nil; message = nil
         preferences.enabled = false; preferences.checkedAt = nil; preferences.privacyVersion = nil; persist()
-        do { try keys.delete(); hasKey = false; preferences = Preferences(model: provider.defaultModel); persist(); status = .disconnected; message = "Key removed from this device. Revoke it separately in your provider’s console if needed." }
+        do { try keys.delete(); endpoint = nil; hasKey = false; preferences = Preferences(model: provider.defaultModel); persist(); status = .disconnected; message = "Key removed from this device. Revoke it separately in your provider’s console if needed." }
         catch { status = .failed(.secureStorage) }
     }
     /// Candidate replacements remain only in memory until verification succeeds.
-    func verify(replacement: String? = nil) {
+    func verify(replacement: String? = nil, customEndpoint: ReceiptCustomEndpoint? = nil) {
         guard !checking else { return }
         let credential: ReceiptAICredential
         do {
             if let replacement {
                 let key = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard (16...512).contains(key.utf8.count), key.utf8.allSatisfy({ (33...126).contains($0) }) else { replacementError = .invalidKey; return }
-                credential = .init(id: UUID(), key: key)
+                guard (provider == .custom) == (customEndpoint != nil) else { return }
+                let minimum = provider == .custom ? 1 : 16
+                guard (minimum...512).contains(key.utf8.count), key.utf8.allSatisfy({ (33...126).contains($0) }) else { replacementError = .invalidKey; return }
+                credential = .init(id: UUID(), key: key, endpoint: customEndpoint)
             } else {
                 guard let stored = try keys.load() else { status = .disconnected; hasKey = false; return }
+                guard stored.endpoint == endpoint, (provider == .custom) == (endpoint != nil)
+                else { throw ReceiptAIError.secureStorage }
                 credential = stored
             }
         } catch { status = .failed(.secureStorage); return }
@@ -226,10 +239,10 @@ protocol ReceiptAIConnectionTesting: Sendable {
         let tester = tester
         job = Task { [weak self] in
             do {
-                try await tester.verify(key: credential.key, model: model)
+                try await tester.verify(key: credential.key, model: model, endpoint: credential.endpoint)
                 try Task.checkCancellation()
                 guard let self, self.operation == token, self.preferences.model == model else { return }
-                if replacing { try self.keys.save(credential) }
+                if replacing { try self.keys.save(credential); self.endpoint = credential.endpoint }
                 if replacing || self.preferences.credentialID != credential.id {
                     self.preferences.privacyVersion = nil; self.preferences.enabled = false
                 }

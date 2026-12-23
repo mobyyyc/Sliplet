@@ -609,3 +609,23 @@ and model provenance. The same local review rules apply. Offline protocol
 tests cover request authentication, image payloads, truncated responses,
 key isolation and restoring the selected connection. Real accounts,
 billing, live latency and cloud recognition quality remain unverified.
+
+### P35-23 · Custom Chat Completions
+
+Settings → AI recognition → Custom accepts one HTTPS endpoint, a vision
+model ID and a Bearer API key. A bare host becomes /v1/chat/completions.
+A base path such as /api/v1 gets /chat/completions appended. Full chat
+endpoints are accepted as entered, ignoring a trailing slash. The form
+shows the resulting URL before verification. URL credentials, query strings,
+fragments and redirects are rejected.
+
+The custom request uses model, messages with text and a base64 image URL,
+and max_tokens. The server must return a single completed Chat Completions
+choice with JSON text. No Responses API, text-only model or streaming support.
+Use a server you trust with both the key and receipt contents.
+
+The verified endpoint and model live with the key in a dedicated Keychain
+entry. Editing requires re-entering a key. Failed verification leaves the
+existing connection intact. Successful replacement resets consent. The
+preview shows the actual endpoint. Extraction records the host and model ID.
+Testing uses synthetic inputs only, without a live third-party server.

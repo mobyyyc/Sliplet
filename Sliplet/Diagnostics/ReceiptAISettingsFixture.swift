@@ -11,7 +11,7 @@ import Foundation
         func delete() throws { lock.withLock { value = nil } }
     }
     private struct Test: ReceiptAIConnectionTesting {
-        func verify(key: String, model: ReceiptAIModel) async throws {
+        func verify(key: String, model: ReceiptAIModel, endpoint: ReceiptCustomEndpoint?) async throws {
             try await Task.sleep(for: .milliseconds(150))
             guard key == "FICTIONAL_UI_TEST_KEY_NOT_REAL" else { throw ReceiptAIError.invalidKey }
         }
@@ -29,7 +29,7 @@ import Foundation
             let preferences = ReceiptAIConnection.Preferences(credentialID: credential.id, checkedAt: Date(), privacyVersion: ReceiptAIConnection.privacyVersion, enabled: true)
             defaults.set(try? JSONEncoder().encode(preferences), forKey: "ai.gemini.connection.v1")
         }
-        return ReceiptAIConnection(keys: keys, openAI: Keys(), anthropic: Keys(), tester: Test(), defaults: defaults)
+        return ReceiptAIConnection(keys: keys, openAI: Keys(), anthropic: Keys(), custom: Keys(), tester: Test(), defaults: defaults)
     }
 }
 #endif

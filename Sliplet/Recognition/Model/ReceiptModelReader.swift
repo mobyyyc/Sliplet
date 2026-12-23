@@ -289,7 +289,8 @@ enum ReceiptModelAdapter {
 /// explicitly authorized request operation; production connection UI is P8-04/05.
 struct ReceiptCloudReader: ReceiptModelReader {
     var service: ReceiptCloudProvider = .gemini
-    var provider: String { service.attribution }
+    var customHost: String? = nil
+    var provider: String { customHost ?? service.attribution }
     let model: String
     let response: @Sendable (ReceiptImage) async throws -> Data
     func payload(for image: ReceiptImage) async throws -> ReceiptModelPayload {

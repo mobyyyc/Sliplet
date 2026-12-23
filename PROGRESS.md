@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-23 · Custom Chat Completions
+
+[Custom API setup](docs/PHASE35_RECOGNITION.md#p35-23--custom-chat-completions) supports a user-selected HTTPS server and vision model. Changing the connection requires a new image check and consent.
+
 ## P35-22 · Cloud provider selection
 
 [OpenAI and Claude](docs/PHASE35_RECOGNITION.md#p35-22--cloud-provider-selection) join Gemini in AI recognition settings with separate keys and explicit image approval. No live uploads during development.
