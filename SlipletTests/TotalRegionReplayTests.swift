@@ -47,6 +47,34 @@ final class TotalRegionReplayTests: XCTestCase {
         XCTAssertNil(TotalRegionReplay.footer(resolved, parsed: ReceiptParser.parse(resolved)))
     }
 
+    func testAuditSeparatesPaymentFromSaleAndIgnoresRates() throws {
+        let expected = ReceiptMoney(minorUnits: 500, currency: .cad)
+        let input = try [line("TOTAL", 0.5), line("VISA 5.00", 0.4)]
+        XCTAssertEqual(TotalFailureAudit.trace(input, expected: expected), "adjacent+label+payment")
+        XCTAssertEqual(TotalFailureAudit.trace([try line("AMOUNT 5.00")], expected: expected), "amount+noLabel")
+        XCTAssertEqual(TotalFailureAudit.trace([try line("SUBTOTAL 5.00")], expected: expected), "noLabel+subtotal")
+        XCTAssertFalse(TotalFailureAudit.contains("TAX 5.00%", expected))
+        XCTAssertFalse(TotalFailureAudit.contains("BOX 15.00", expected))
+    }
+
+    func testAuditRecordsFirstRejection() throws {
+        let target = try XCTUnwrap(band([try line("TOTAL")]))
+        let cases: [([ReceiptOCRLine], TotalRegionReplay.Rejection)] = try [
+            ([line("VISA 5.00")], .noLabel),
+            ([line("TOTAL")], .noPrice),
+            ([line("TOTAL 4.00 5.00")], .ambiguousSyntax),
+            ([line("TOTAL USD 5.00")], .currency),
+            ([line("TOTAL 5.00", 0.42)], .displaced),
+            ([line("TOTAL 5.00"), line("TOTAL 4.00", 0.5)], .competingLabels)
+        ]
+        for (input, reason) in cases {
+            var rejections = [TotalRegionReplay.Rejection]()
+            let result = try TotalRegionReplay.candidate(input, band: target, currency: .cad) { rejections.append($0) }
+            XCTAssertNil(result)
+            XCTAssertEqual(rejections, [reason])
+        }
+    }
+
     func testFooterAnchorIsOnlyACropHint() throws {
         let payment = try line("DEBIT 4.00", 0.01)
         let target = try XCTUnwrap(band([payment]))

@@ -78,19 +78,31 @@ enum TotalRegionReplay {
         let evidence: [ReceiptOCRLine]
     }
 
+    enum Rejection: String {
+        case noLabel, competingLabels, noPrice, ambiguousSyntax, unresolved, currency, amount, displaced
+    }
+
     static func candidate(_ lines: [ReceiptOCRLine], band: Band, currency: ReceiptCurrency?,
-                          transform: ReceiptPhotoPreprocessor? = nil) throws -> Candidate? {
+                          transform: ReceiptPhotoPreprocessor? = nil,
+                          reject: (Rejection) -> Void = { _ in }) throws -> Candidate? {
         let parsed = ReceiptParser.parse(lines)
         let draft = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).fields
         let rows = ReceiptParser.rows(lines)
         let labels = rows.filter { ReceiptParser.summaryLabel($0.text)?.kind == .total }
-        guard labels.count == 1, let row = labels.first,
-              ReceiptParser.summaryAmountSyntaxIsClear(row.text),
-              let amount = draft.total, amount.currency == currency,
-              ReceiptParser.firstPrintedMoney(row.text) == amount.minorUnits,
-              !parsed.issues.contains(where: { $0.code == "currency_conflicting" }) else { return nil }
-        if let anchor = band.anchor {
-            guard abs(anchor.center - row.center) <= max(anchor.height, row.height) else { return nil }
+        guard let row = labels.first else { reject(.noLabel); return nil }
+        guard labels.count == 1 else { reject(.competingLabels); return nil }
+        guard ReceiptParser.summaryAmountSyntaxIsClear(row.text) else {
+            reject(ReceiptParser.monetaryTokens(row.text).isEmpty ? .noPrice : .ambiguousSyntax)
+            return nil
+        }
+        guard let amount = draft.total else { reject(.unresolved); return nil }
+        guard amount.currency == currency,
+              !parsed.issues.contains(where: { $0.code == "currency_conflicting" }) else {
+            reject(.currency); return nil
+        }
+        guard ReceiptParser.firstPrintedMoney(row.text) == amount.minorUnits else { reject(.amount); return nil }
+        if let anchor = band.anchor, abs(anchor.center - row.center) > max(anchor.height, row.height) {
+            reject(.displaced); return nil
         }
         let evidence = try row.parts.map { part -> ReceiptOCRLine in
             guard let b = part.boundingBox else { throw ReceiptValidationError.invalidEvidence }

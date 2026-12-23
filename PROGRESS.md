@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-20 · Failed total audit
+
+[Eleven diagnostic traces](docs/PHASE35_RECOGNITION.md#p35-20--failed-total-audit) cover every baseline failure. Wide crops on nine missing totals found four labels without prices, four missing labels and one competing set. Two wrong totals had matching payment evidence. Keep automatic tender substitution disabled.
+
 ## P35-19 · High-resolution total rereads
 
 [Simulator comparison](docs/PHASE35_RECOGNITION.md#p35-19--high-resolution-total-rereads) found no total gains on 24 development photos. Extra reads added 90–254 ms on average. No production change.

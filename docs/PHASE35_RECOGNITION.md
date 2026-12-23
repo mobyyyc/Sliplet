@@ -503,3 +503,64 @@ route. This does not distinguish unreadable print from candidate rejection.
 Contrast review produced one conflicting alternative that was wrong against
 the reference. It was not applied. Before trying further OCR variants, audit
 whether a printed total exists and which verification step rejects it.
+
+### P35-20 · Failed total audit
+
+Run `python3 scripts/evaluate-backup.py --audit-totals --simulator <UDID> <local.slipletplain>`.
+The simulator reruns the P35-19 baseline, then audits only incorrect and
+missing totals. This is a retrospective audit on 24 exposed development
+photos. Corrected values select failures and score observations. They are
+never sent to Vision, the routing rules or the independent on-device image
+check. No app behavior changed.
+
+The audit map counts anonymous patterns. Its fields in order are outcome,
+prepared rows, raw oriented rows, narrow crop, contrast crop, wide crop and
+image check. A token hit means equal minor units at two decimal places.
+It need not be a sale total. The crop suffix +token means an individual OCR
+fragment contains that value. The row checks instead use grouped text.
+The raw image pass skips preprocessing. The independent Apple image check
+sees an oriented thumbnail and no OCR text. Its output is a hint only.
+No images, values, OCR strings, hashes or account identifiers enter this report.
+
+Baseline reproduced 13 correct, 9 missing and 2 incorrect. The checked
+group had 6 misses and 2 errors, the other finished group 3 misses.
+The raw and prepared reads both had a matching token on 10 of 11 failures,
+zero on an explicit total row and two adjacent to one. Switching off
+preprocessing alone did not resolve those associations.
+
+Each row below represents one failure, sorted by evidence, not archive order.
+The last column compares the independent image read with the reference.
+
+| Case | Prepared evidence | First wide rejection or narrow result for wrong totals | Image check |
+|---|---|---|---|
+| M1 | Adjacent matching value | Label without price | Different |
+| M2 | Adjacent matching value | Label without price | Match |
+| M3 | Match on AMOUNT row | Label without price | Different |
+| M4 | Match on AMOUNT, payment and other rows | Label without price | Match |
+| M5 | AMOUNT and other matches, no total label | No label | Different |
+| M6 | Label but no matching token | No label | Different |
+| M7 | Other match, no total label | Multiple labels | Different |
+| M8 | Other match, no total label | No label | Different |
+| M9 | Other match, no total label | No label | Match |
+| W1 | Payment and other matches | Narrow lacked price, contrast returned an incorrect value | Match, possible payment slip |
+| W2 | Payment match only | Both narrow reads returned an incorrect value | Different |
+
+For M1–M4, all wide crops contained the matching token but the recognized
+total row lacked a parseable price. Both narrow variants failed at the same
+check. Only M1 and M2 show direct adjacency on the baseline. M3 and M4
+illustrate why a transaction amount cannot be promoted automatically.
+For M5–M9, narrow routing skipped four and found no label on M6. M7's
+wide crop recovered conflicting label candidates, not a unique total.
+No wide miss reached the currency or displacement check. No additional
+correct total was discarded by either of those later checks.
+
+The image check matched 4 of 11 and suggested a possible payment slip in
+one case. It flagged no obscured images. This does not prove complete
+photos, OCR character errors, document type or reference accuracy. In
+particular M6 remains unresolved. No manual visual verification or held-out
+accuracy claim is implied.
+
+Next test label-to-price geometry on M1 and M2 with competing neighboring
+rows as negative controls. Keep payment-only evidence reviewable and retain
+the 13 correct totals as regression controls. Separate wrong-token cases
+from absent labels before changing thresholds.

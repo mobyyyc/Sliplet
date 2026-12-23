@@ -56,6 +56,8 @@ def run(root, args):
     plan = plistlib.loads(runner.read_bytes())
     plan["SlipletTests"].setdefault("EnvironmentVariables", {})["SLIPLET_EVALUATION_ROOT"] = str(root)
     runner.write_bytes(plistlib.dumps(plan))
+    if args.audit_totals:
+        (root / "audit").touch()
     if args.total_regions:
         (root / "regions").touch()
     if args.total_comparison:
@@ -135,6 +137,10 @@ def run(root, args):
                 raise SystemExit("Incomplete paired comparison.")
         report.pop("reviewed")
         report.pop("finishedWithoutCheck")
+    if args.audit_totals:
+        groups = (report["reviewed"], report["finishedWithoutCheck"])
+        if sum(report["audit"].values()) != sum(g["totals"] - g["correctTotals"] for g in groups):
+            raise SystemExit("Incomplete total audit.")
     print(json.dumps(report, indent=2, sort_keys=True))
 
 
@@ -144,6 +150,7 @@ if __name__ == "__main__":
     comparison = parser.add_mutually_exclusive_group()
     comparison.add_argument("--make-local-copy", action="store_true",
                             help="Store a plaintext evaluation copy under this Mac account for future runs")
+    comparison.add_argument("--audit-totals", action="store_true", help="Audit failed totals locally using fixed diagnostic categories")
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")

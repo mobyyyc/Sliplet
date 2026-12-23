@@ -166,7 +166,8 @@ import CoreImage
         var routes = [String: Comparison]()
         var times = [String: [Double]]()
         var pdfs = 0
-        enum CodingKeys: CodingKey { case routes, pdfs, modelAvailable, drafts, duplicates, reviewed, finishedWithoutCheck }
+        var audit = [String: Int]()
+        enum CodingKeys: CodingKey { case routes, pdfs, audit, modelAvailable, drafts, duplicates, reviewed, finishedWithoutCheck }
         var modelAvailable = SystemLanguageModel.default.isAvailable
         var drafts = 0, duplicates = 0
         var reviewed = Score(), finishedWithoutCheck = Score()
@@ -391,7 +392,7 @@ import CoreImage
         }
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool, regions: Bool) async throws -> Report {
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool, regions: Bool, audit: Bool) async throws -> Report {
         let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -413,6 +414,24 @@ import CoreImage
             }
             guard label.review.isFinished else { report.drafts += 1; continue }
             guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
+            if audit {
+                guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; continue }
+                let image = try ReceiptImage.decodeOriginal(bytes)
+                var transform: ReceiptPhotoPreprocessor?
+                let lines = try autoreleasepool {
+                    let input = try preparePixels(image) { transform = $0 }
+                    let source = try XCTUnwrap(CGImageSourceCreateWithData(input as CFData, nil))
+                    let page = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                    return try ReceiptRecognitionJob().run(image, pixels: page).lines
+                }
+                let group: WritableKeyPath<Report, Score> = label.checked ? \.reviewed : \.finishedWithoutCheck
+                report[keyPath: group].add(HybridReplay.fields(lines), against: label.fields, lines: lines)
+                if let expected = label.fields.total,
+                   let trace = try await TotalFailureAudit.diagnose(lines, image: image, transform: transform, expected: expected) {
+                    report.audit[trace, default: 0] += 1
+                }
+                continue
+            }
             if totals || regions {
                 try autoreleasepool {
                     guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; return }
@@ -684,8 +703,9 @@ import CoreImage
         let scales = FileManager.default.fileExists(atPath: root.appendingPathComponent("scales").path)
         let totals = FileManager.default.fileExists(atPath: root.appendingPathComponent("totals").path)
         let regions = FileManager.default.fileExists(atPath: root.appendingPathComponent("regions").path)
+        let audit = FileManager.default.fileExists(atPath: root.appendingPathComponent("audit").path)
         let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple,
-                                        scales: scales, totals: totals, regions: regions)
+                                        scales: scales, totals: totals, regions: regions, audit: audit)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke {
             let key = totals ? "after_checked" : "vision_checked"
