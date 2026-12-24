@@ -663,34 +663,79 @@ separate upload consent and review. No live provider comparison is planned.
 
 ## Phase 35B · On-device receipt understanding
 
-Maximize local accuracy on the strongest available Simulator model first.
-Measure corrections and time to a correct draft. Defer smaller-model tuning
-and phone profiling until after this phase.
-Keep P35-22 through P35-25 unchanged. All experiments stay offline, with no
-Private Cloud Compute or other network fallback. Preserve review and exact reconciliation.
+Keep single-pass Vision text and the current parser as controls. Identify the
+first point at which each item or total becomes unrecoverable. Optimize for
+fewer corrections without new unsupported amounts. Simulator first, offline
+only. Preserve original evidence, review, exact minor-unit reconciliation
+and the opt-in cloud features of P35-22 through P35-25.
 
-### WWDC26 decisions
+### Decisions after P35-27
 
-- [Apple model availability](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models) lists AFM 3 Core Advanced as the larger on-device model. Target it first. Check availability, variant and context size on every run. Keep Core results separate.
-- A local probe on M5 Pro with 24 GB, macOS 27.3.1 and iOS 27.0 Simulator (iPhone 15 Pro profile) returned coreAdvanced3, 8192 tokens and a nonempty synthetic text response. This verifies text inference only. The physical A17 Pro uses AFM 3 Core.
-- [Foundation Models](https://developer.apple.com/videos/play/wwdc2026/241/) supports image attachments. AppleReceiptReader already uses a whole-photo thumbnail. Expanded pairing in P35-16 reduced exact items from 87 to 79 of 154. Test smaller questions with local evidence.
-- [Vision OCRTool](https://developer.apple.com/videos/play/wwdc2026/237/) can repeat recognition of dense text. Isolate its cost from [document recognition](https://developer.apple.com/videos/play/wwdc2025/272/), which supplies layout. Keep lines when tables or Chinese word boundaries are missing.
-- [Core AI](https://developer.apple.com/videos/play/wwdc2026/324/) can deploy custom models. Defer training, PaddleOCR and bundled VLMs until data and persistent errors justify them.
+- P35-26 rejected document tables as the default. P35-27 text generation
+  recovered 9 exact items versus 87 from the same Vision lines and produced
+  10 wrong totals versus 2. Close the open-ended generation experiments.
+  Combined image and text and OCRTool were not tested and are deferred.
+  Existing production Apple selection already uses candidate IDs. Leave it
+  unchanged. Do not let a model author money, dates or SKUs.
+- [Apple's web documentation](https://developer.apple.com/documentation/vision/vnrecognizetextrequest/minimumtextheight)
+  lists 1/32. With the iOS 27.3 SDK and iOS 27.0 Simulator the configured
+  VNRecognizeTextRequest (.accurate, revision 3, correction off) returned
+  minimumTextHeight 0.0, matching VNRecognizeTextRequest.h. The separate
+  RecognizeDocumentsRequest returned 0.03125. Log actual settings on every
+  run. Do not assume a lower threshold is available or that every internal
+  preprocessing step preserves full resolution.
+- The evaluation helper preparePixels caps the long edge at 4096. The
+  identity photo adjustment passes through the original. Manual edits have
+  a separate 4096 cap. Measure actual raster dimensions before assigning blame.
+  P35-17 two overlapping reads improved merchants 8 to 13 and dates 17 to
+  20 but reduced item hits 87 to 85 and raised mean time 764 to 1270 ms.
+  P35-19 found no benefit from broad total rereads. Target demonstrated misses.
+- [AFM availability](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models)
+  varies. The M5 Pro simulator probe returned coreAdvanced3 and 8192 tokens.
+  Any resolver comparison must record the actual variant. Keep device claims separate.
 
-### Proposed tasks
+### Revised tasks
 
-| ID | Experiment | Decision |
+| ID | Scope | Exit criterion |
 | --- | --- | --- |
-| P35-26 | Freeze production and Vision-only baselines on the 24 development photos. Compare Vision text, document output flattened to lines, then the same document output with row and cell hints. | Hold preparation and parser rules fixed. Separate transcription from grouping gains. Count missing tables and mixed-language failures. |
-| P35-27 | Test AFM 3 Core Advanced on synthetic images, then compare whole-image structured extraction, numbered Vision lines with coordinates, and the same lines with the image. | Record exact fields, unsupported amounts, context overflow and time. Score raw predictions separately from evidence-backed drafts. Free-form model values stay evaluation-only. |
-| P35-28 | Compare the best Advanced route with and without OCRTool on dense text. Include direct Vision crop reads as a control. | Log actual tool use, retries and latency. Keep only incremental gains. |
-| P35-29 | Build the minimum spatial graph needed for observed failures using source IDs, alternative readings where available, columns and optional cells. | Replay without new OCR. Map evidence to the original and prevent price reuse. |
-| P35-30 | Compare full context with local crops plus adjacent rows for headings, wrapped names, weighted items, discounts and repeated prices. | Ask Advanced for IDs or abstention. Score missed and extra rows. Preserve legitimate duplicates and reject unsupported joins. |
-| P35-31 | Rank subtotal, tax, tip, discount and total candidates using labels, geometry and minor-unit arithmetic. | No inferred amounts, payment promotion, double discounts or automatic balancing. Review conflicts. |
-| P35-32 | Target confirmed acquisition failures with blur, clipping and perspective guidance. | Compare paired captures. Never block quick capture or manual import. |
-| P35-33 | Test overlapping tiles on long receipts with small print. | Deduplicate by position and text. Check repeated items and peak memory. |
-| P35-34 | Show uncertain fields with original crops and one-tap alternatives. | Measure edits and review time. Protect manual changes against late results. |
-| P35-35 | Freeze the winning policy. Evaluate fresh purchases and unseen merchant layouts separately. Measure cold and warm Simulator runs. | Select the reference pipeline for subsequent device adaptation. Keep inconclusive experiments disabled. |
+| P35-26 | Completed. Compare text and document Vision. | Keep text Vision. |
+| P35-27 | Completed for photo-only and OCR-only generation. | Keep both out of production. Combined input deferred. |
+| P35-28 | Trace the 24-photo baseline from original dimensions through OCR, rows, candidates, field selection and validation. Reuse the simulator runner and scorer. | Reproduce the frozen baseline or explain drift. Account for misses, duplicates, wrong amounts and unresolved causes. No tuning. |
+| P35-29 | Isolate text, layout and parsing errors on a verified subset. Replay manually transcribed rows and boxes through the parser. Read verified single-line crops from originals. | Report OCR misses separately from wrong grouping and rejected candidates. Count alignment failures. |
+| P35-30 | Compare production pixels with the capped replay, then vary one factor at a time on confirmed small-text failures. Test two, four or adaptive overlapping tiles and targeted original-resolution crops only where justified. | Recover printed values and improve final pairs without new wrong totals, seam losses or duplicate items. Measure p95 and memory. Skip broad rereads if layout dominates. |
+| P35-31 | Build source-linked token and row relationships over the winning observations. Preserve raw strings, IDs, boxes, confidence, transforms and competing candidates. | Reproject to the original and replay without OCR. Preserve repeated purchases and prevent one price from serving two items. |
+| P35-32 | Match names, quantities, units, extensions and discounts using local columns, baseline offsets and neighboring rows. | Improve exact item pairs and relation F1 on annotated examples. Inspect gains and losses on all 24. |
+| P35-33 | Separate total, payment, tax, subtotal and discount candidates. Resolve currency separately from numeric values. | Report explicit, suggested and unknown currency separately. A dollar sign or locale alone cannot confirm currency. Arithmetic flags conflicts and never manufactures a value. |
+| P35-34 | Improve review with linked crops and alternatives. Test an optional local ID-only resolver only for remaining, measurable ambiguities. | Compare with deterministic selection on identical candidates. Reject unsupported IDs and preserve abstention, cancellation and manual edits. Skip inference if it adds no benefit. |
+| P35-35 | Freeze the policy. Test new purchases and report unseen merchant layouts separately. | Compare correction effort, numeric errors, coverage, cold and warm latency and peak memory. No release claims from simulator alone. |
+
+### Diagnostic protocol
+
+Keep raw stage snapshots opt-in, local, protected and outside Git. Store transforms
+and source IDs so frozen observations can be replayed. Never feed correction labels
+to ordinary recognition. Compare field-level numeric and strict currency matches,
+wrong versus missing totals, exact name and amount pairs, unsupported money and
+per-photo gains and losses. Separate candidate absence, misassociation, validation
+rejection, uncertain reference and multiple plausible causes. A matching price
+elsewhere is not proof of the right item. Check text height settings, languages,
+orientation and actual input dimensions. Retain Chinese support. Test language
+correction independently of resizing.
+
+The 24 records are a fixed regression set, excluded from training. Final fields
+are not token or box annotations. Use verified transcription and boxes for the
+manual parser control (O0) and line crops (O5). Swap text or geometry separately
+only for aligned observations. Compute digit CER, box recall and relationship F1
+only where corresponding references exist. Report annotated coverage and leave
+unknowns unscored. Compare full OCR and parser replay on identical inputs.
+A crop gain alone does not justify global tiling.
+
+Revisit PaddleOCR only if verified crops expose recurring Vision read errors.
+Use identical pixels, record actual detector resize, and separate recognition
+from detection. No model download or packaging in this plan. Defer specialist
+training until the graph leaves a repeatable classification or linking gap.
+Collect independent source-linked examples with merchant-disjoint validation
+before considering a small classifier. Dataset sizes and launch targets are
+planning hypotheses. Do not send private examples to external teachers.
 
 ### Evidence and promotion
 

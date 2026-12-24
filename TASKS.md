@@ -23,7 +23,10 @@
 
 ## Phase 35B · On-device receipt understanding
 
-[Proposed P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#phase-35b--on-device-receipt-understanding). [P35-26 comparison](docs/PHASE35_RECOGNITION.md#p35-26--vision-document-comparison) complete. Keep text Vision. [P35-27 original photo only](docs/PHASE35_RECOGNITION.md#p35-27--original-photo-only) and [Vision text only](docs/PHASE35_RECOGNITION.md#p35-27-vision-text-and-coordinates-only) evaluated and rejected. Combined input pending.
+[Revised P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#revised-tasks).
+P35-26 and the two P35-27 generation comparisons are complete. Combined input
+and OCRTool are deferred. Next is P35-28, tracing failures on the 24-photo
+regression set before changing recognition.
 
 ## Phase 32 · From capture to retrieval
 

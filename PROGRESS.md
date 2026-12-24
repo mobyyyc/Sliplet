@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 35B · Revised plan after P35-27
+
+[Prioritize error isolation](docs/PHASE35_RECOGNITION.md#decisions-after-p35-27).
+The simulator reported a minimum height of 0.0 for the production text request
+and 0.03125 for document recognition. P35-28 is planned. No reader changes.
+
 ## P35-27 · Vision text and coordinates
 
 [Paired simulator replay](docs/PHASE35_RECOGNITION.md#p35-27-vision-text-and-coordinates-only) found 9 exact items for the model versus 87 for the existing parser. Both matched 14 totals. Keep the existing reader.
