@@ -796,3 +796,22 @@ orientation metadata and nine after rendering upright pixels. This includes
 a rendering change and does not measure full structured extraction. Preserve
 strict scoring alongside numeric diagnostics. Test upright pixels and removal
 of example values independently before attributing other errors to the model.
+
+#### Upright original photos without an amount example
+
+The simulator-only `--direct-photo` path now renders non-upright EXIF orientations
+at native resolution and removes the example price. These changes were tested
+together. The strict scorer remains unchanged. After generation a diagnostic
+rescores numeric amounts using the reference two-decimal currency for comparison
+only. The same printed-name matcher consumes duplicates once. A synthetic
+wrong-currency case checks the separation. No reference enters the prompt.
+
+All 24 development photos returned structured results. Merchant 12/24, date
+3/24. Explicit currency matched on 6, differed on
+18 and was absent on 0. Total numeric
+hits 8/24 versus 5 in the previous diagnostic. Strict totals
+2 correct, 21 wrong, 1 missing. Of 135 predicted and 154 reference items,
+2 matched name and numeric amount, 0 also matched currency.
+Mean / median / p95 4302 / 2911 / 11408 ms including orientation rendering.
+The earlier mean included one failed call. Timing is a single simulator run.
+Keep the existing production reader. No OCR input or hybrid experiment.

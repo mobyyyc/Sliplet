@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-27 · Upright photo retest
+
+[Upright retest](docs/PHASE35_RECOGNITION.md#upright-original-photos-without-an-amount-example) yielded 8 numeric and 2 strict total matches on 24 photos. Keep the existing reader.
+
 ## P35-27 · Original photo only
 
 [Direct extraction](docs/PHASE35_RECOGNITION.md#p35-27--original-photo-only) returned 23 structured responses on 24 development photos with zero exact totals. No production change.
