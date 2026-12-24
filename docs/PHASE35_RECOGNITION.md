@@ -629,3 +629,23 @@ entry. Editing requires re-entering a key. Failed verification leaves the
 existing connection intact. Successful replacement resets consent. The
 preview shows the actual endpoint. Extraction records the host and model ID.
 Testing uses synthetic inputs only, without a live third-party server.
+
+### P35-24 · Photo reader preferences and model discovery
+
+Settings → AI recognition separates the default photo reader from the
+provider being managed. On device is initially primary. Selecting an enabled
+provider makes the cloud action primary on the photo check screen, with a
+local option alongside it. An unavailable default falls back to local.
+Quick capture and PDFs keep their existing behavior. A photo override does
+not change the saved model or default. Switching resets upload consent.
+The flattened image still requires an explicit upload action.
+
+Verification now requests a model list afterwards, without sending receipt
+data. Manage → Change model supports search and refresh. The list uses one
+bounded response (up to 1 MiB), so paginated or restricted servers can omit
+models. The custom server uses the sibling models path. Presets and saved
+models remain available if discovery fails. Server listings cannot guarantee
+image support. A new model must pass the fictional image test and be enabled
+before use. Fast switching is restricted to verified choices for the same
+credential. A key replacement clears that history. The simulator checks use
+fictional data, not live model quality or account access.

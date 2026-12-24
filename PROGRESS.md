@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-24 · Photo reader preferences and model discovery
+
+[Reader settings](docs/PHASE35_RECOGNITION.md#p35-24--photo-reader-preferences-and-model-discovery) now separate the photo default, connection management and one-photo overrides. Receipt uploads remain explicit.
+
 ## P35-23 · Custom Chat Completions
 
 [Custom API setup](docs/PHASE35_RECOGNITION.md#p35-23--custom-chat-completions) supports a user-selected HTTPS server and vision model. Changing the connection requires a new image check and consent.

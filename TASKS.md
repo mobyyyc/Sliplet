@@ -18,6 +18,7 @@
 - P35-21 · [Tilted total pairing](docs/PHASE35_RECOGNITION.md#p35-21--tilted-total-pairing) complete. One recovery, no losses on 24 development photos.
 - P35-22 · [Cloud provider selection](docs/PHASE35_RECOGNITION.md#p35-22--cloud-provider-selection) implemented. Further OCR tuning deferred.
 - P35-23 · [Custom Chat Completions](docs/PHASE35_RECOGNITION.md#p35-23--custom-chat-completions) with endpoint verification and separate Keychain storage.
+- P35-24 · [Photo reader preferences and model discovery](docs/PHASE35_RECOGNITION.md#p35-24--photo-reader-preferences-and-model-discovery).
 
 ## Phase 32 · From capture to retrieval
 

@@ -1,25 +1,6 @@
 import Foundation
 import Observation
 
-enum ReceiptAIModel: String, Codable, CaseIterable, Identifiable, Sendable {
-    case flash = "gemini-3.6-flash"
-    case flashLite = "gemini-3.5-flash-lite"
-
-    case custom = "openai-compatible"
-    case mini = "gpt-5-mini"
-    case haiku = "claude-haiku-4-5-20251001"
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .custom: "Custom model"
-        case .mini: "GPT-5 mini"
-        case .haiku: "Claude Haiku 4.5"
-        case .flash: "Gemini 3.6 Flash"
-        case .flashLite: "Gemini 3.5 Flash-Lite"
-        }
-    }
-}
 enum ReceiptAIError: String, Error, Codable, Sendable, Equatable {
     case invalidKey, accessDenied, modelUnavailable, rateOrQuotaLimit, billingRequired, offline, serviceUnavailable, timedOut, invalidResponse, secureStorage
     var invalidatesConnection: Bool {
@@ -44,7 +25,12 @@ enum ReceiptAIError: String, Error, Codable, Sendable, Equatable {
         }
     }
 }
+extension ReceiptAIConnectionTesting {
+    func models(provider: ReceiptCloudProvider, credential: ReceiptAICredential) async throws -> [ReceiptAIModel] { [] }
+}
+
 protocol ReceiptAIConnectionTesting: Sendable {
+    func models(provider: ReceiptCloudProvider, credential: ReceiptAICredential) async throws -> [ReceiptAIModel]
     func verify(key: String, model: ReceiptAIModel, endpoint: ReceiptCustomEndpoint?) async throws
 }
 
@@ -58,6 +44,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
         var lastFailure: ReceiptAIError?
         var privacyVersion: Int?
         var enabled = false
+        var verifiedModels: [ReceiptAIModel]?
     }
     enum Status: Equatable { case disconnected, unverified, checking, verified, failed(ReceiptAIError) }
     static let privacyVersion = 1
@@ -69,7 +56,100 @@ protocol ReceiptAIConnectionTesting: Sendable {
     @ObservationIgnored private let stores: [ReceiptCloudProvider: any ReceiptAIKeyStore]
     private var keys: any ReceiptAIKeyStore { stores[provider]! }
     private(set) var endpoint: ReceiptCustomEndpoint?
-    var modelTitle: String { endpoint?.model ?? preferences.model.title }
+    private(set) var defaultProvider: ReceiptCloudProvider?
+    private(set) var photoModel: ReceiptAIModel?
+    var activeModel: ReceiptAIModel { photoModel ?? preferences.model }
+    func displayTitle(_ model: ReceiptAIModel) -> String {
+        model == .custom ? endpoint?.model ?? model.title : model.title
+    }
+    var modelTitle: String { displayTitle(activeModel) }
+    private(set) var catalog: [ReceiptAIModel] = []
+    private(set) var fetchingModels = false
+    private(set) var catalogFailed = false
+    @ObservationIgnored private var catalogJob: Task<Void, Never>?
+
+    var modelOptions: [ReceiptAIModel] {
+        var seen = Set<ReceiptAIModel>()
+        return (ReceiptAIModel.presets + [preferences.model] + (preferences.verifiedModels ?? []) + catalog)
+            .filter { $0.provider == provider && seen.insert($0).inserted }
+    }
+
+    func refreshModels() {
+        guard !checking, !fetchingModels, hasKey,
+              let credential = try? keys.load(), credential.id == preferences.credentialID,
+              credential.endpoint == endpoint else { return }
+        fetchingModels = true
+        catalogFailed = false
+        let source = provider, tester = tester
+        catalogJob = Task { [weak self] in
+            let result = try? await tester.models(provider: source, credential: credential)
+            guard !Task.isCancelled, let self, self.provider == source,
+                  self.preferences.credentialID == credential.id else { return }
+            self.fetchingModels = false
+            self.catalogFailed = result?.isEmpty != false
+            if let result, !result.isEmpty { self.catalog = result }
+        }
+    }
+
+    private func saved(_ source: ReceiptCloudProvider) -> Preferences? {
+        if source == provider { return preferences }
+        guard let data = defaults.data(forKey: "ai.\(source.rawValue).connection.v1"),
+              let value = try? JSONDecoder().decode(Preferences.self, from: data),
+              value.model.provider == source else { return nil }
+        return value
+    }
+
+    func connectionSummary(_ source: ReceiptCloudProvider) -> String {
+        if source == provider { return settingsSummary }
+        guard let value = saved(source), value.credentialID != nil else { return "Not connected" }
+        if value.lastFailure != nil { return "Needs attention" }
+        if value.checkedAt == nil { return "Not verified" }
+        return readyModels(source).isEmpty ? "Off" : "Ready"
+    }
+
+    func readyModels(_ source: ReceiptCloudProvider) -> [ReceiptAIModel] {
+        guard let value = saved(source), value.enabled, value.credentialID != nil,
+              value.privacyVersion == Self.privacyVersion, value.lastFailure == nil,
+              value.checkedAt != nil, source != provider || canUseAI else { return [] }
+        return [value.model] + (value.verifiedModels ?? []).filter { $0.provider == source && $0 != value.model }
+    }
+
+    func setDefault(_ source: ReceiptCloudProvider?) {
+        if let source, readyModels(source).isEmpty { return }
+        defaultProvider = source
+        defaults.set(source?.rawValue, forKey: "ai.photoDefault")
+    }
+
+    // The provider being managed in Settings and the default for new photos are independent.
+    func beginPhoto() {
+        photoModel = nil
+        if defaultProvider == nil && canUseAI { return }
+        let source = defaultProvider ?? ReceiptCloudProvider.allCases.first(where: { !readyModels($0).isEmpty })
+        if let source, source != provider {
+            cancel()
+            loadProvider(source)
+        }
+    }
+
+    func chooseForPhoto(_ model: ReceiptAIModel) {
+        guard readyModels(model.provider).contains(model) else { return }
+        if provider != model.provider {
+            cancel()
+            loadProvider(model.provider)
+        }
+        guard readyModels(provider).contains(model) else { return }
+        photoModel = model
+    }
+
+    func endPhoto() {
+        photoModel = nil
+        let selected = defaults.string(forKey: "ai.selectedProvider").flatMap(ReceiptCloudProvider.init(rawValue:)) ?? .gemini
+        if selected != provider {
+            cancel()
+            loadProvider(selected)
+        }
+    }
+
     var destination: String { endpoint?.url.host ?? provider.name }
     var provider: ReceiptCloudProvider { preferences.model.provider }
     @ObservationIgnored private let tester: any ReceiptAIConnectionTesting
@@ -106,6 +186,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
          tester: any ReceiptAIConnectionTesting = ReceiptCloudConnectionTest(), defaults: UserDefaults = .standard) {
         self.stores = [.gemini: keys, .openAI: openAI, .anthropic: anthropic, .custom: custom]; self.tester = tester; self.defaults = defaults
         let selected = defaults.string(forKey: "ai.selectedProvider").flatMap(ReceiptCloudProvider.init(rawValue:)) ?? .gemini
+        defaultProvider = defaults.string(forKey: "ai.photoDefault").flatMap(ReceiptCloudProvider.init(rawValue:))
         loadProvider(selected)
     }
     func selectProvider(_ next: ReceiptCloudProvider) {
@@ -118,6 +199,11 @@ protocol ReceiptAIConnectionTesting: Sendable {
     }
     private func loadProvider(_ next: ReceiptCloudProvider) {
         endpoint = nil
+        catalog = []
+        catalogFailed = false
+        photoModel = nil
+        message = nil
+        replacementError = nil
         hasKey = false
         status = .disconnected
         preferences = Preferences(model: next.defaultModel)
@@ -142,7 +228,12 @@ protocol ReceiptAIConnectionTesting: Sendable {
             guard (credential.endpoint != nil) == (provider == .custom) else { throw ReceiptAIError.secureStorage }
             endpoint = credential.endpoint
             hasKey = true
-            if preferences.credentialID != credential.id { preferences = Preferences(model: preferences.model); persist() }
+            if preferences.credentialID != credential.id {
+                photoModel = nil
+                catalog = []
+                preferences = Preferences(model: provider == .custom ? .custom : preferences.model)
+                persist()
+            }
             // Last success is historical; do not infer present provider availability.
             status = savedStatus
         } catch { status = .failed(.secureStorage); preferences.enabled = false; persist() }
@@ -167,7 +258,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
 
     /// Re-read Keychain at explicit send time, never cache a developer or old key.
     func uploadCredential() throws -> ReceiptAICredential {
-        guard canUseAI else { throw ReceiptAIError.secureStorage }
+        guard canUseAI, readyModels(provider).contains(activeModel) else { throw ReceiptAIError.secureStorage }
         do {
             guard let credential = try keys.load(), credential.id == preferences.credentialID, credential.endpoint == endpoint else {
                 reload(); throw ReceiptAIError.secureStorage
@@ -180,6 +271,12 @@ protocol ReceiptAIConnectionTesting: Sendable {
     }
     func recordUploadFailure(_ error: ReceiptAIError, credentialID: UUID) {
         guard preferences.credentialID == credentialID else { return }
+        if error == .modelUnavailable, let temporary = photoModel, temporary != preferences.model {
+            preferences.verifiedModels?.removeAll { $0 == temporary }
+            photoModel = nil
+            persist()
+            return
+        }
         if error.invalidatesConnection {
             preferences.lastFailure = error; preferences.enabled = false; status = .failed(error); persist()
         }
@@ -190,13 +287,17 @@ protocol ReceiptAIConnectionTesting: Sendable {
         persist()
     }
     func setEnabled(_ value: Bool) {
-        if !value { cancel(); preferences.enabled = false; persist(); return }
+        if !value { cancel(); photoModel = nil; preferences.enabled = false; persist(); return }
         guard hasKey, status == .verified, preferences.checkedAt != nil, privacyConfirmed else { return }
         preferences.enabled = true; persist()
     }
     func changeModel(_ model: ReceiptAIModel) {
         guard model.provider == provider, model != preferences.model else { return }
         cancel()
+        if preferences.checkedAt != nil && preferences.lastFailure == nil {
+            rememberVerified(preferences.model)
+        }
+        photoModel = nil
         preferences.model = model
         preferences.checkedAt = nil
         preferences.lastFailure = nil
@@ -205,14 +306,22 @@ protocol ReceiptAIConnectionTesting: Sendable {
         message = nil
         status = hasKey ? .unverified : .disconnected; persist()
     }
+    private func rememberVerified(_ model: ReceiptAIModel) {
+        var previous = preferences.verifiedModels ?? []
+        if !previous.contains(model) { previous.append(model) }
+        preferences.verifiedModels = previous
+    }
     func cancel() {
+        catalogJob?.cancel()
+        catalogJob = nil
+        fetchingModels = false
         operation = UUID(); job?.cancel(); job = nil
         if checking { status = savedStatus }
     }
     func disconnect() {
         cancel(); replacementError = nil; message = nil
         preferences.enabled = false; preferences.checkedAt = nil; preferences.privacyVersion = nil; persist()
-        do { try keys.delete(); endpoint = nil; hasKey = false; preferences = Preferences(model: provider.defaultModel); persist(); status = .disconnected; message = "Key removed from this device. Revoke it separately in your provider’s console if needed." }
+        do { try keys.delete(); catalog = []; photoModel = nil; endpoint = nil; hasKey = false; preferences = Preferences(model: provider.defaultModel); persist(); status = .disconnected; message = "Key removed from this device. Revoke it separately in your provider’s console if needed." }
         catch { status = .failed(.secureStorage) }
     }
     /// Candidate replacements remain only in memory until verification succeeds.
@@ -234,20 +343,27 @@ protocol ReceiptAIConnectionTesting: Sendable {
             }
         } catch { status = .failed(.secureStorage); return }
         let replacing = replacement != nil, previousStatus = status
-        cancel(); let token = operation, model = preferences.model
+        cancel(); let token = operation, original = preferences.model
+        let model = replacing && provider == .custom ? ReceiptAIModel.custom : original
         status = .checking; replacementError = nil; message = nil
         let tester = tester
         job = Task { [weak self] in
             do {
                 try await tester.verify(key: credential.key, model: model, endpoint: credential.endpoint)
                 try Task.checkCancellation()
-                guard let self, self.operation == token, self.preferences.model == model else { return }
+                guard let self, self.operation == token, self.preferences.model == original else { return }
                 if replacing { try self.keys.save(credential); self.endpoint = credential.endpoint }
                 if replacing || self.preferences.credentialID != credential.id {
+                    self.photoModel = nil
+                    self.catalog = []
+                    self.preferences.verifiedModels = nil
                     self.preferences.privacyVersion = nil; self.preferences.enabled = false
                 }
+                self.preferences.model = model
+                self.rememberVerified(model)
                 self.preferences.credentialID = credential.id; self.preferences.checkedAt = Date(); self.preferences.lastFailure = nil
                 self.hasKey = true; self.status = .verified; self.persist(); self.job = nil
+                self.refreshModels()
             } catch is CancellationError {
                 guard let self, self.operation == token else { return }
                 self.cancel()

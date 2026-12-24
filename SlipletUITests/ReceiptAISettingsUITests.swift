@@ -97,3 +97,26 @@ extension ReceiptAISettingsUITests {
         XCTAssertTrue(app.staticTexts["https://example.invalid/v1/chat/completions"].exists)
     }
 }
+
+extension ReceiptAISettingsUITests {
+    func testReaderChoiceForOnePhoto() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p805-upload-fixture"]
+        app.launch()
+        let start = app.buttons["uploadFixture"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
+        let readers = app.buttons["photoReaderMenu"]
+        XCTAssertTrue(readers.waitForExistence(timeout: 8))
+        readers.tap()
+        app.buttons["Gemini 3.5 Flash-Lite"].firstMatch.tap()
+        let cloud = app.buttons["previewAI"]
+        XCTAssertTrue(cloud.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(cloud.frame.midY, app.buttons["readLocal"].frame.midY)
+        readers.tap()
+        app.buttons["On device"].firstMatch.tap()
+        XCTAssertGreaterThan(app.buttons["readLocal"].frame.midY, cloud.frame.midY)
+        XCTAssertFalse(app.buttons["sendReceiptAI"].exists)
+    }
+}

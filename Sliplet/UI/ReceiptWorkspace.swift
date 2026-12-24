@@ -1161,10 +1161,10 @@ final class ReceiptWorkspace {
     func sendToAI(_ upload: ReceiptUploadImage, covers: UploadCovers = UploadCovers()) {
         guard active, !privacyCovered, flow == .preparingUpload, let image, image.pdfBytes == nil, !saving else { return }
         do {
-            let credential = try aiConnection.uploadCredential(), model = aiConnection.preferences.model
+            let credential = try aiConnection.uploadCredential(), model = aiConnection.activeModel
             let transport = aiTransport
             let reader = ReceiptCloudReader(service: model.provider, customHost: credential.endpoint?.url.host,
-                                            model: credential.endpoint?.model ?? model.rawValue) { _ in
+                                            model: model.identifier(at: credential.endpoint)) { _ in
                 // Intentionally ignore the local original. Only reviewed flattened bytes are sent.
                 try await transport.read(upload: upload, key: credential.key, model: model, endpoint: credential.endpoint)
             }
@@ -1197,7 +1197,7 @@ final class ReceiptWorkspace {
                 let reading = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
                 try Task.checkCancellation()
                 guard let self, self.isCurrent(session), self.flow == .reading else { return }
-                if let credentialID, self.aiConnection.preferences.model != model ||
+                if let credentialID, self.aiConnection.activeModel != model ||
                     (try? self.aiConnection.uploadCredential().id) != credentialID {
                     self.errorMessage = "The AI connection changed while reading. This result was not applied. Your original is preserved."
                     self.flow = .failed; return
@@ -1215,7 +1215,7 @@ final class ReceiptWorkspace {
                 guard !Task.isCancelled, let self, self.isCurrent(session), self.flow == .reading else { return }
                 if let error = error as? ReceiptAIError, let credentialID {
                     self.lastAIReadFailure = error
-                    if self.aiConnection.preferences.model == model {
+                    if self.aiConnection.activeModel == model {
                         self.aiConnection.recordUploadFailure(error, credentialID: credentialID)
                     }
                 }
@@ -1301,6 +1301,7 @@ final class ReceiptWorkspace {
     }
 
     private func resetImport(to nextFlow: Flow = .wallet) {
+        aiConnection.endPhoto()
         flow = nextFlow
         newlyImportedReceiptID = nil
         resetSavedEdit()

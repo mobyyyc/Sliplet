@@ -338,3 +338,83 @@ extension ReceiptAIConnectionTests {
         XCTAssertNil(try keys.load())
     }
 }
+
+private struct CatalogTester: ReceiptAIConnectionTesting {
+    let listed: ReceiptAIModel
+    func verify(key: String, model: ReceiptAIModel, endpoint: ReceiptCustomEndpoint?) async throws {}
+    func models(provider: ReceiptCloudProvider, credential: ReceiptAICredential) async throws -> [ReceiptAIModel] {
+        [listed]
+    }
+}
+
+extension ReceiptAIConnectionTests {
+    func testPhotoDefaultsAndVerifiedOverridesStayIndependent() async throws {
+        let prefs = defaults(), google = AIKeys(), openAI = AIKeys()
+        let candidate = try XCTUnwrap(ReceiptAIModel(provider: .openAI, name: "gpt-fictional"))
+        let tester = CatalogTester(listed: candidate)
+        let c = ReceiptAIConnection(keys: google, openAI: openAI, tester: tester, defaults: prefs)
+        XCTAssertNil(c.defaultProvider)
+        c.setDefault(.openAI)
+        XCTAssertNil(c.defaultProvider)
+        try await connect(c, key: first)
+        c.setPrivacyConfirmed(true)
+        c.setEnabled(true)
+        c.setDefault(.gemini)
+        c.selectProvider(.openAI)
+        try await connect(c, key: second)
+        try await wait { !c.fetchingModels }
+        XCTAssertTrue(c.modelOptions.contains(candidate))
+        c.setPrivacyConfirmed(true)
+        c.setEnabled(true)
+        c.chooseForPhoto(candidate)
+        XCTAssertEqual(c.activeModel, .mini)
+        c.changeModel(candidate)
+        XCTAssertFalse(c.canUseAI)
+        c.verify()
+        try await wait { !c.checking }
+        c.setEnabled(true)
+        let restored = ReceiptAIConnection(keys: google, openAI: openAI, tester: tester, defaults: prefs)
+        XCTAssertEqual(restored.defaultProvider, .gemini)
+        restored.beginPhoto()
+        XCTAssertEqual(try restored.uploadCredential().key, first)
+        restored.chooseForPhoto(.mini)
+        XCTAssertEqual(restored.activeModel, .mini)
+        XCTAssertEqual(try restored.uploadCredential().key, second)
+        XCTAssertEqual(restored.preferences.model, candidate)
+        restored.endPhoto()
+        XCTAssertEqual(restored.activeModel, candidate)
+        restored.beginPhoto()
+        XCTAssertEqual(restored.provider, .gemini)
+        restored.disconnect()
+        restored.beginPhoto()
+        XCTAssertFalse(restored.canUseAI)
+        restored.setDefault(nil)
+        XCTAssertNil(restored.defaultProvider)
+        restored.chooseForPhoto(candidate)
+        try await connect(restored, key: first)
+        restored.setPrivacyConfirmed(true)
+        restored.setEnabled(true)
+        XCTAssertEqual(restored.readyModels(.openAI), [candidate])
+    }
+
+    func testCatalogNamesAndRequestsStayScoped() throws {
+        let google = Data(#"{"models":[{"name":"models/gemini-test","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-bad/evil","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-other","supportedGenerationMethods":["embedContent"]}]}"#.utf8)
+        XCTAssertEqual(try ReceiptCloudConnectionTest.catalog(google, provider: .gemini).map(\.rawValue), ["gemini-test"])
+        let list = Data(#"{"data":[{"id":"vendor/model:v1"},{"id":"vendor/model:v1"},{"id":"gpt-audio"},{"id":"gpt-test"}]}"#.utf8)
+        XCTAssertEqual(try ReceiptCloudConnectionTest.catalog(list, provider: .openAI).map(\.rawValue), ["gpt-test"])
+        let custom = try ReceiptCloudConnectionTest.catalog(list, provider: .custom)
+        XCTAssertEqual(custom.count, 3)
+        let endpoint = try XCTUnwrap(ReceiptCustomEndpoint(address: "https://test.invalid:8443/vendor/v1", model: "initial"))
+        let credential = ReceiptAICredential(id: UUID(), key: first, endpoint: endpoint)
+        let request = try ReceiptCloudConnectionTest.catalogRequest(provider: .custom, credential: credential)
+        XCTAssertEqual(request.url?.absoluteString, "https://test.invalid:8443/vendor/v1/models")
+        XCTAssertNil(request.httpBody)
+        XCTAssertThrowsError(try ReceiptCloudConnectionTest.catalogRequest(provider: .openAI, credential: credential))
+        let model = try XCTUnwrap(custom.last)
+        let probe = try ReceiptCloudConnectionTest.request(key: first, model: model, image: Data([1]), endpoint: endpoint)
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(probe.httpBody)) as? [String: Any]
+        XCTAssertEqual(body?["model"] as? String, "vendor/model:v1")
+        XCTAssertEqual(try JSONDecoder().decode(ReceiptAIModel.self, from: JSONEncoder().encode(model)), model)
+        XCTAssertEqual(try JSONDecoder().decode(ReceiptAIModel.self, from: Data(#""gpt-5-mini""#.utf8)), .mini)
+    }
+}

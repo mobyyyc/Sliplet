@@ -29,6 +29,7 @@ struct ReceiptAISettingsView: View {
     @State private var reviewingTerms = false
     @State private var confirmDisconnect = false
     @State private var choosingModel = false
+    @State private var search = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var managing = false
     @FocusState private var keyFocused: Bool
@@ -38,6 +39,21 @@ struct ReceiptAISettingsView: View {
             if privacyCovered {
                 ContentUnavailableView("Unlock to continue", systemImage: "lock")
             } else {
+                Section {
+                    Picker("Default for photos", selection: Binding(
+                        get: { connection.defaultProvider }, set: connection.setDefault
+                    )) {
+                        Text("On device").tag(ReceiptCloudProvider?.none)
+                        ForEach(ReceiptCloudProvider.allCases, id: \.self) { source in
+                            Text("\(source.title) · \(connection.connectionSummary(source))")
+                                .tag(Optional(source))
+                                .disabled(connection.readyModels(source).isEmpty)
+                        }
+                    }
+                    .accessibilityIdentifier("defaultPhotoReader")
+                } footer: {
+                    Text("On device keeps photos on this iPhone. Cloud reading always asks before sending. If unavailable, the main action stays local.")
+                }
                 Section {
                     Picker("Provider", selection: Binding(get: { provider }, set: { next in
                         resetForm()
@@ -67,21 +83,66 @@ struct ReceiptAISettingsView: View {
         } message: {
             Text("To revoke the key for other apps or devices, manage it with your provider.")
         }
-        .confirmationDialog("Choose a model", isPresented: $choosingModel, titleVisibility: .visible) {
-            ForEach(ReceiptAIModel.allCases.filter { $0.provider == provider }) { model in
-                Button(model.title) {
-                    connection.changeModel(model)
-                    managing = false
-                }
-            }
-        } message: {
-            Text("Changing models keeps your API key. Verify the model before turning AI recognition back on.")
+        .sheet(isPresented: $choosingModel, onDismiss: { search = "" }) {
+            modelPicker
         }
         .onAppear { connection.reload() }
         .onDisappear(perform: resetForm)
         .onChange(of: privacyCovered) { _, covered in if covered { resetForm() } }
         .onChange(of: connection.preferences.credentialID) { _, id in
             if enteringKey && id != nil { closeKeyEntry(); managing = false }
+        }
+    }
+
+    private var modelPicker: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        connection.refreshModels()
+                    } label: {
+                        HStack {
+                            Label("Refresh models", systemImage: "arrow.clockwise")
+                            if connection.fetchingModels { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(connection.fetchingModels)
+                    if connection.catalogFailed {
+                        Text("The server didn’t return a list. Saved models are still available.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text("Listed models may not read images. Changing the model turns off cloud reading for this provider until you verify it.")
+                }
+                Section {
+                    ForEach(connection.modelOptions.filter {
+                        search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.rawValue.localizedCaseInsensitiveContains(search)
+                    }) { model in
+                        Button {
+                            connection.changeModel(model)
+                            managing = false
+                            choosingModel = false
+                        } label: {
+                            HStack {
+                                Text(connection.displayTitle(model))
+                                Spacer()
+                                if model == connection.preferences.model {
+                                    Image(systemName: "checkmark").accessibilityHidden(true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                if connection.catalog.isEmpty && !connection.catalogFailed { connection.refreshModels() }
+            }
+            .navigationTitle("Choose a model")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, prompt: "Search models")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingModel = false } }
+            }
         }
     }
 
@@ -95,11 +156,11 @@ struct ReceiptAISettingsView: View {
                 Text(endpoint.url.absoluteString).font(.footnote.monospaced()).textSelection(.enabled)
             }
             if provider != .custom || (connection.hasKey && !enteringKey) {
-                LabeledContent("Model", value: connection.modelTitle)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Model")
-                .accessibilityValue(connection.modelTitle)
-                .accessibilityIdentifier("aiCurrentModel")
+                LabeledContent("Model", value: connection.displayTitle(connection.preferences.model))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Model")
+                    .accessibilityValue(connection.displayTitle(connection.preferences.model))
+                    .accessibilityIdentifier("aiCurrentModel")
             }
             if connection.checking {
                 ProgressView("Reading a test image")
@@ -139,7 +200,7 @@ struct ReceiptAISettingsView: View {
             Button(provider == .custom ? "Edit connection" : "Replace key") { beginEntry() }
                 .accessibilityIdentifier("replaceGeminiKey")
         } else if connection.status != .verified {
-            if provider == .gemini && (connection.status == .failed(.modelUnavailable) || connection.status == .failed(.accessDenied)) {
+            if (connection.status == .failed(.modelUnavailable) || connection.status == .failed(.accessDenied)) {
                 Button("Choose another model") { choosingModel = true }
                     .accessibilityIdentifier("aiModelName")
             } else {
@@ -236,7 +297,7 @@ struct ReceiptAISettingsView: View {
             .accessibilityValue(managing ? "Expanded" : "Collapsed")
             .accessibilityIdentifier("manageAIConnection")
             if managing {
-                if provider == .gemini && connection.status != .failed(.modelUnavailable) && connection.status != .failed(.accessDenied) {
+                if connection.status != .failed(.modelUnavailable) && connection.status != .failed(.accessDenied) {
                     Button("Change model") { choosingModel = true }
                         .accessibilityIdentifier("aiModelName")
                 }
@@ -269,9 +330,9 @@ struct ReceiptAISettingsView: View {
     private var testDisclosure: String {
         if provider == .custom {
             let host = enteringKey ? proposed?.url.host : connection.endpoint?.url.host
-            return "Verification sends the API key and a fictional image to \(host ?? "the selected server"). Only use a server you trust. API charges may apply."
+            return "Verification sends the API key and a fictional image to \(host ?? "the selected server"). The model list is requested after verification. Only use a server you trust. API charges may apply."
         }
-        return "Verification sends one fictional test image to \(provider.name) using your API allowance. API charges may apply. Your receipts stay on this device during the test."
+        return "Verification sends one fictional test image to \(provider.name) using your API allowance. The model list is requested after verification. API charges may apply. Your receipts stay on this device during the test."
     }
 
     private var statusIcon: String {

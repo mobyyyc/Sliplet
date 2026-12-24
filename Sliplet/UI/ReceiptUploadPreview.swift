@@ -28,6 +28,7 @@ struct ReceiptUploadPreview: View {
     @State private var preparing = false
     @State private var failure: String?
     @State private var settings = false
+    @State private var preferCloud = false
     @State private var expandedPreview = false
     private var forward: Bool { workspace.importForward }
     @State private var task: Task<Void, Never>?
@@ -68,18 +69,28 @@ struct ReceiptUploadPreview: View {
         }
         .onChange(of: redactions) { _, _ in clearUploadReview() }
         .onChange(of: workspace.aiConnection.preferences.credentialID) { _, _ in acknowledged = false }
-        .onChange(of: workspace.aiConnection.preferences.model) { _, _ in acknowledged = false }
+        .onChange(of: workspace.aiConnection.defaultProvider) { _, source in
+            preferCloud = source != nil
+            acknowledged = false
+        }
+        .onChange(of: workspace.aiConnection.activeModel) { _, _ in acknowledged = false }
         .onChange(of: workspace.aiConnection.canUseAI) { _, _ in acknowledged = false }
         .onChange(of: workspace.privacyCovered) { _, covered in
             if covered { acknowledged = false; cancelPreparation() }
         }
         .task {
             guard !initialized else { return }; initialized = true
+            workspace.aiConnection.beginPhoto()
+            preferCloud = workspace.aiConnection.defaultProvider != nil
             crop = [workspace.importAdjustment.crop]
             loadPhoto()
         }
         .onDisappear { acknowledged = false; cancelPreparation() }
-        .sheet(isPresented: $settings) {
+        .sheet(isPresented: $settings, onDismiss: {
+            if step == .photo && workspace.aiConnection.defaultProvider != nil {
+                workspace.aiConnection.beginPhoto()
+            }
+        }) {
             NavigationStack {
                 ReceiptAISettingsView(connection: workspace.aiConnection, privacyCovered: workspace.privacyCovered)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
@@ -151,14 +162,15 @@ struct ReceiptUploadPreview: View {
                     .disabled(preparing || photo == nil)
             } else {
                 VStack(spacing: 8) {
-                    if workspace.aiConnection.canUseAI {
-                        Button(action: startAI) {
-                            Label("Read with AI", systemImage: "sparkles").frame(maxWidth: .infinity)
+                    if workspace.aiConnection.canUseAI && preferCloud {
+                        localReadingAction.buttonStyle(ReceiptSecondaryStyle())
+                        cloudReadingAction.buttonStyle(ReceiptProminentStyle())
+                    } else {
+                        if workspace.aiConnection.canUseAI {
+                            cloudReadingAction.buttonStyle(ReceiptSecondaryStyle())
                         }
-                        .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("previewAI")
-                        .accessibilityHint("Opens privacy tools before upload")
+                        localReadingAction.buttonStyle(ReceiptProminentStyle())
                     }
-                    localReadingAction
                 }
                 .disabled(preparing || prepared == nil)
             }
@@ -173,11 +185,53 @@ struct ReceiptUploadPreview: View {
         }
     }
 
+    private var cloudReadingAction: some View {
+        Button(action: startAI) {
+            Label("Read with \(workspace.aiConnection.provider.title)", systemImage: "sparkles")
+                .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("previewAI")
+        .accessibilityHint("Opens privacy tools before upload")
+    }
+
+    private var photoReaderMenu: some View {
+        let connection = workspace.aiConnection
+        return Menu {
+            Button("On device", systemImage: "iphone") {
+                workspace.aiConnection.beginPhoto()
+                preferCloud = false
+            }
+            ForEach(ReceiptCloudProvider.allCases, id: \.self) { source in
+                let choices = connection.readyModels(source)
+                if !choices.isEmpty {
+                    Section(source.title) {
+                        ForEach(choices) { model in
+                            Button(model == .custom ? "Saved custom model" : model.title) {
+                                acknowledged = false
+                                connection.chooseForPhoto(model)
+                                preferCloud = connection.canUseAI
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(preferCloud && connection.canUseAI ? connection.modelTitle : "On device")
+                    .lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .font(.footnote.weight(.medium)).frame(minHeight: 44)
+        }
+        .accessibilityLabel("Reader for this photo")
+        .accessibilityIdentifier("photoReaderMenu")
+    }
+
     private var localReadingAction: some View {
         Button(action: workspace.readImage) {
             Label("Read on device", systemImage: "iphone").frame(maxWidth: .infinity)
         }
-            .buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("readLocal")
+            .accessibilityIdentifier("readLocal")
             .accessibilityHint("Reads offline on this iPhone")
     }
 
@@ -240,6 +294,9 @@ struct ReceiptUploadPreview: View {
                             .accessibilityHint("Saves this import on your iPhone and returns to Wallet")
                     }
                     Spacer(minLength: 0)
+                    if ReceiptCloudProvider.allCases.contains(where: { !workspace.aiConnection.readyModels($0).isEmpty }) {
+                        photoReaderMenu
+                    }
                     Button(workspace.aiConnection.canUseAI ? "AI settings" : workspace.aiConnection.settingsActionTitle) {
                         settings = true
                     }

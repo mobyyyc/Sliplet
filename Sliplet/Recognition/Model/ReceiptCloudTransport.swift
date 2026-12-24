@@ -32,10 +32,14 @@ Before returning, check the whole photo for missed items, repeated occurrences, 
             return try model.visionRequest(key: key, image: upload.bytes, mime: "image/jpeg",
                                            prompt: prompt + "\nFollow this JSON schema:\n" + schema, tokens: 6500, endpoint: endpoint)
         }
-        let body: [String: Any] = ["contents": [["role": "user", "parts": [
+        var body: [String: Any] = ["contents": [["role": "user", "parts": [
             ["inlineData": ["mimeType": "image/jpeg", "data": upload.bytes.base64EncodedString()]],
             ["text": prompt + "\nFollow this JSON schema:\n" + schema]
         ]]], "generationConfig": ["maxOutputTokens": 6500, "thinkingConfig": ["thinkingLevel": "low"]]]
+        if model != .flash && model != .flashLite, var config = body["generationConfig"] as? [String: Any] {
+            config.removeValue(forKey: "thinkingConfig")
+            body["generationConfig"] = config
+        }
         var request = URLRequest(url: URL(string: ReceiptCloudConnectionTest.endpoint + model.rawValue + ":generateContent")!)
         request.httpMethod = "POST"; request.timeoutInterval = 120
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")

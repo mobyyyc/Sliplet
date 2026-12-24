@@ -29,8 +29,12 @@ struct ReceiptCloudConnectionTest: ReceiptAIConnectionTesting {
             guard let size = request.httpBody?.count, size <= 300_000 else { throw ReceiptAIError.invalidResponse }
             return request
         }
-        let body: [String: Any] = ["contents": [["role": "user", "parts": [["inlineData": ["mimeType": "image/png", "data": image.base64EncodedString()]], ["text": prompt]]]],
+        var body: [String: Any] = ["contents": [["role": "user", "parts": [["inlineData": ["mimeType": "image/png", "data": image.base64EncodedString()]], ["text": prompt]]]],
                                   "generationConfig": ["maxOutputTokens": 512, "thinkingConfig": ["thinkingLevel": "low"], "responseMimeType": "application/json"]]
+        if model != .flash && model != .flashLite, var config = body["generationConfig"] as? [String: Any] {
+            config.removeValue(forKey: "thinkingConfig")
+            body["generationConfig"] = config
+        }
         var request = URLRequest(url: URL(string: endpoint + model.rawValue + ":generateContent")!)
         request.httpMethod = "POST"; request.timeoutInterval = 60
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")

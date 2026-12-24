@@ -57,15 +57,6 @@ enum ReceiptCloudProvider: String, CaseIterable, Sendable {
 }
 
 extension ReceiptAIModel {
-    var provider: ReceiptCloudProvider {
-        switch self {
-        case .flash, .flashLite: .gemini
-        case .custom: .custom
-        case .mini: .openAI
-        case .haiku: .anthropic
-        }
-    }
-
     // Both the synthetic check and the approved upload use the same destination.
     func visionRequest(key: String, image: Data, mime: String, prompt: String, tokens: Int,
                        endpoint: ReceiptCustomEndpoint? = nil) throws -> URLRequest {
@@ -82,11 +73,11 @@ extension ReceiptAIModel {
                 ["type": "text", "text": prompt],
                 ["type": "image_url", "image_url": ["url": "data:\(mime);base64," + encoded]]
             ]
-            var payload: [String: Any] = ["model": endpoint?.model ?? rawValue,
+            var payload: [String: Any] = ["model": identifier(at: endpoint),
                                           "messages": [["role": "user", "content": parts]]]
             if endpoint == nil {
                 payload["store"] = false
-                payload["reasoning_effort"] = "low"
+                if self == .mini { payload["reasoning_effort"] = "low" }
                 payload["max_completion_tokens"] = tokens + 2048
                 payload["response_format"] = ["type": "json_object"]
             } else {
