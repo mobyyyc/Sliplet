@@ -1039,3 +1039,12 @@ On the four manually aligned P35-29 references from one photo, native,
 PNG, two and four matched 3, 3, 1 and 3 pairs. No net gain on those rows
 justifies wider crop retries. Keep native whole-page reading. Defer adaptive
 tiling until additional verified examples isolate small-text misses.
+
+## P35-31a · Source observations
+
+The native arm of `--resolution` builds a transient ReceiptSourceSnapshot
+before parsing. It retains the unmodified reading pass and keys original
+boxes by observation ID after reversing deskew and then photo adjustment.
+Missing geometry stays absent. Only aggregate counts leave the test.
+The native timing now includes this projection. Token ranges, row links
+and candidate ownership remain pending.

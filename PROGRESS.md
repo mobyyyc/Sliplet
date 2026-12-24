@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-31a · Source observations
+
+The simulator probe now validates native observation IDs and maps available boxes back to the original. Two synthetic tests passed. No private replay or production changes.
+
 ## P35-30 · Resolution comparison
 
 [24-photo simulator comparison](docs/PHASE35_RECOGNITION.md#p35-30--resolution-comparison) found 88/154 strict item pairs on native first-pass pixels, 87 on PNG replay and 85 each with two and four tiles. Both tiled runs changed a total to an incorrect value and increased latency. Keep native inputs. No production change.

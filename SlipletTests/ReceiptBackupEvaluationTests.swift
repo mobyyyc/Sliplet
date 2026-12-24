@@ -493,7 +493,14 @@ private struct PhotoOnlyReceipt {
             let read: VisionScaleReplay.Mosaic
             if mode == "native" || mode == "replay" {
                 let pixels = mode == "native" ? prepared?.pixels : page
-                read = .init(lines: try ReceiptRecognitionJob().run(image, pixels: pixels).lines, seams: [])
+                let result = try ReceiptRecognitionJob().run(image, pixels: pixels)
+                read = .init(lines: result.lines, seams: [])
+                if mode == "native" {
+                    let pass = ReceiptReadingPass(lines: result.lines, revision: result.revision, usesLanguageCorrection: false)
+                    let snapshot = try ReceiptSourceSnapshot(pass, undoDeskew: prepared?.originalBox)
+                    report.audit["sourceLines", default: 0] += snapshot.pass.lines.count
+                    report.audit["originalBoxes", default: 0] += snapshot.originalBoxes.count
+                }
             } else {
                 read = try VisionScaleReplay.tiled(image, page: page, count: mode == "two" ? 2 : 4)
             }
