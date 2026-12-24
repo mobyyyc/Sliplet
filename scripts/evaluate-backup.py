@@ -66,6 +66,8 @@ def run(root, args):
         (root / "totals").touch()
     if args.vision_scales:
         (root / "scales").touch()
+    if args.documents:
+        (root / "documents").touch()
     if args.apple_comparison:
         (root / "apple").touch()
     password = None
@@ -120,11 +122,13 @@ def run(root, args):
             replay = json.loads((root / "report.json").read_bytes())
             if replay["routes"]["after_checked"]["score"]["attempted"] != 1:
                 raise SystemExit("Plaintext replay failed.")
-    if args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
+    if args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
             raise SystemExit("No local model or eligible photos for comparison.")
         names = ("vision", "existing", "items")
+        if args.documents:
+            names = ("vision", "document", "document-rows", "production")
         if args.vision_scales:
             names = [mode + suffix for mode in ("vision", "contrast", "reduced", "tiles")
                      for suffix in ("", "-rows")]
@@ -156,6 +160,7 @@ if __name__ == "__main__":
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
+    comparison.add_argument("--documents", action="store_true", help="Compare text Vision with document lines and table hints")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
     comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
     parser.add_argument("--smoke", action="store_true")

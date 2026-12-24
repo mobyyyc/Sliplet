@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-26 · Vision document comparison
+
+[24-photo simulator comparison](docs/PHASE35_RECOGNITION.md#p35-26--vision-document-comparison) retained text Vision. With matched languages it recovered 87 exact items and 14 totals at 808 ms mean. Document lines recovered 74 and 12 at 880 ms. Table hints lost one more total. No production change.
+
 ## Phase 35B · On-device receipt understanding
 
 [Proposed P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#phase-35b--on-device-receipt-understanding). Confirmed AFM 3 Core Advanced with 8192 tokens and synthetic text inference on iOS 27 Simulator. Prioritize this model. Receipt evaluation and phone adaptation remain pending.

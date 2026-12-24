@@ -706,3 +706,59 @@ Record OS, model variant, calls and timeouts. Keep private data local.
 Reject new wrong totals and unsupported money. Require better correctness or fewer
 edits without unexplained tail latency regressions. Test cancellation, manual edits
 and offline behavior. Recheck after model or OS changes.
+
+### P35-26 · Vision document comparison
+
+Run `python3 scripts/evaluate-backup.py --documents --simulator <UDID> --smoke`,
+then replace `--smoke` with a local evaluation archive. No cloud requests.
+Simulator only, iOS 27.0, M5 Pro. All 24 previously exposed development
+photos completed, including 12 marked checked and 12 other finished photos.
+No held-out purchases. Receipt-level labels support field and item comparisons,
+not a character error rate.
+
+Alternate the first two requests per photo on identical prepared pixels
+(long edge capped at 4096). Use English, French and both Chinese scripts,
+one candidate, no language correction or automatic language detection.
+Disable barcode detection. Feed both line arrays into the same parser and
+draft builder. The third route reuses the document read. Shift vertical centers
+to the row median only for unambiguous single-line cells mapping to distinct
+observations. Keep the original text, IDs and evidence boxes. Missing or
+ambiguous tables retain ordinary document lines.
+
+| Route | Merchant /24 | Date /24 | Total correct | Wrong | Missing | Item hits /154 | Predicted | F1 % | Mean ms | Median ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| vision | 8 | 17 | 14 | 2 | 8 | 87 | 129 | 61.5 | 808 | 794 | 991 |
+| document | 8 | 15 | 12 | 3 | 9 | 74 | 128 | 52.5 | 880 | 872 | 1061 |
+| document-rows | 8 | 15 | 11 | 3 | 10 | 74 | 129 | 52.3 | 880 | 870 | 1063 |
+| production | 8 | 17 | 14 | 2 | 8 | 88 | 130 | 62.0 | 1579 | 1656 | 2528 |
+
+Items match normalized printed name and exact amount one to one. The first
+three times cover recognition through draft construction, excluding shared
+preparation and scoring. Document timings each include the same OCR cost.
+Production runs separately on the original decoded image, including preparation,
+optional merchant retry, local Apple selection when eligible and evidence mapping.
+All timings exclude UI, storage and human review. Tail estimates are noisy.
+No device, energy or release claims.
+
+| Route | Checked totals /12 | Other totals /12 | Checked items /96 | Other items /58 | Photos gaining / losing item hits vs text | Photos gaining / losing correct total vs text |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| vision | 5 | 9 | 51 | 36 | 0 / 0 | 0 / 0 |
+| document | 4 | 8 | 44 | 30 | 2 / 6 | 0 / 2 |
+| document-rows | 3 | 8 | 44 | 30 | 2 / 6 | 0 / 3 |
+| production | 5 | 9 | 52 | 36 | 1 / 0 | 0 / 0 |
+
+Document Vision reported tables on 8 photos. Hints covered 75 rows
+across 8 photos. Among 2 photos with both Han and Latin
+characters in reference item names, exact item hits out of 10 were
+0 (text), 0 (document) and 0 (hints).
+This reference-based subset cannot measure language coverage generally.
+
+Two exploratory runs leaving document language detection at its default
+produced 74 exact items for both document routes and 13 and 12 correct totals
+respectively. Text Vision reached 87 items and 14 totals in both runs.
+
+Keep the production reader. Use text Vision as the P35-27 control. With matched
+settings both document variants were slower, missed more exact items and
+introduced an additional wrong total. This tests one conservative use of
+table hints with the existing parser. It does not establish that all table
+parsers or document recognition on other layouts would regress.

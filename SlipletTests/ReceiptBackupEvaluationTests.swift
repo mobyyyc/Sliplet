@@ -4,6 +4,7 @@ import Synchronization
 import FoundationModels
 import XCTest
 import CoreImage
+import Vision
 @testable import Sliplet
 
 /// Development data only. Never emit per-purchase details or pass corrections to the reader.
@@ -311,6 +312,137 @@ import CoreImage
         report.routes["after" + group] = entry
     }
 
+    // Replay a table hint only when every populated cell maps back to one unique
+    // line. Keep the original observations untouched for scoring and provenance.
+    private func tableHints(_ tables: [DocumentObservation.Container.Table], lines: [ReceiptOCRLine])
+        -> ([ReceiptOCRLine], Int) {
+        var result = lines, used = Set<Int>(), applied = 0
+        for row in tables.flatMap({ $0.rows }) {
+            let cells = row.filter { !$0.content.text.lines.isEmpty }
+            guard cells.count >= 2 else { continue }
+            var indices = [Int]()
+            for cell in cells {
+                guard cell.rowRange.count == 1, cell.content.text.lines.count == 1,
+                      let word = cell.content.text.lines.first else { break }
+                let rect = word.boundingBox.cgRect
+                let hits = lines.indices.filter { i in
+                    guard !used.contains(i), let box = lines[i].boundingBox,
+                          lines[i].text == word.transcript else { return false }
+                    return rect.contains(CGPoint(x: box.x + box.width / 2, y: box.y + box.height / 2))
+                }
+                guard hits.count == 1 else { break }
+                indices.append(hits[0])
+            }
+            guard indices.count == cells.count, Set(indices).count == indices.count else { continue }
+            let centers = indices.compactMap { lines[$0].boundingBox.map { $0.y + $0.height / 2 } }.sorted()
+            let center = centers[centers.count / 2]
+            for i in indices {
+                let line = lines[i]
+                guard let b = line.boundingBox else { continue }
+                let rect = CGRect(x: b.x, y: center - b.height / 2, width: b.width, height: b.height)
+                result[i] = ReceiptOCRLine(id: line.id, text: line.text, engineConfidence: line.engineConfidence,
+                                           boundingBox: ReceiptRecognitionJob.visibleBox(rect))
+            }
+            used.formUnion(indices)
+            applied += 1
+        }
+        return (result, applied)
+    }
+
+    private func compareDocuments(_ image: ReceiptImage, label: ReceiptStore.EvaluationLabel,
+                                  report: inout Report) async throws {
+        guard image.pdfBytes == nil else { report.pdfs += 1; return }
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(preparePixels(image) as CFData, nil))
+        let page = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0,
+            [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
+        var reads = [String: TimedRead]()
+        var tables = [DocumentObservation.Container.Table]()
+        let order = report.times["vision", default: []].count.isMultiple(of: 2)
+            ? ["vision", "document"] : ["document", "vision"]
+        for name in order {
+            try Task.checkCancellation()
+            let start = ProcessInfo.processInfo.systemUptime
+            let lines: [ReceiptOCRLine]?
+            do {
+                if name == "vision" {
+                    lines = try ReceiptRecognitionJob().run(image, pixels: page).lines
+                } else {
+                    var request = RecognizeDocumentsRequest()
+                    request.barcodeDetectionOptions.enabled = false
+                    // The document request defaults to auto detection, unlike the text request.
+                    request.textRecognitionOptions.automaticallyDetectLanguage = false
+                    request.textRecognitionOptions.useLanguageCorrection = false
+                    request.textRecognitionOptions.maximumCandidateCount = 1
+                    let languages = ["en-US", "fr-FR", "zh-Hans", "zh-Hant"].map { Locale.Language(identifier: $0) }
+                    let supported = request.supportedRecognitionLanguages
+                    request.textRecognitionOptions.recognitionLanguages = languages.filter(supported.contains)
+                    let docs = try await request.perform(on: page)
+                    tables = docs.flatMap { $0.document.tables }
+                    lines = docs.flatMap { $0.document.text.lines }.map { line in
+                        ReceiptOCRLine(id: line.uuid, text: line.transcript, engineConfidence: line.confidence,
+                                       boundingBox: ReceiptRecognitionJob.visibleBox(line.boundingBox.cgRect))
+                    }
+                }
+            } catch {
+                try Task.checkCancellation()
+                lines = nil
+            }
+            reads[name] = TimedRead(lines: lines, milliseconds: (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }
+        // Approximate script mix from reference names only, never as reader input.
+        let names = label.fields.items.map(\.paperName).joined(separator: " ")
+        let mixed = names.range(of: #"\p{Han}"#, options: .regularExpression) != nil &&
+            names.range(of: #"[a-zA-Z]"#, options: .regularExpression) != nil
+        let group = label.checked ? "_checked" : "_other"
+        var baseline = Score()
+        for name in ["vision", "document", "document-rows"] {
+            let read = try XCTUnwrap(reads[name == "vision" ? name : "document"])
+            let start = ProcessInfo.processInfo.systemUptime
+            var input = read.lines
+            var aligned = 0
+            if name == "document-rows", let lines = input {
+                (input, aligned) = tableHints(tables, lines: lines)
+            }
+            let fields = input.map { HybridReplay.fields($0) }
+            let ms = read.milliseconds + (ProcessInfo.processInfo.systemUptime - start) * 1000
+            report.times[name, default: []].append(ms)
+            let key = name + group
+            var entry = report.routes[key, default: Comparison()]
+            if name == "document-rows" {
+                if read.lines != nil {
+                    entry.score.events[tables.isEmpty ? "noTable" : "table", default: 0] += 1
+                }
+                entry.score.events["alignedRows", default: 0] += aligned
+                if aligned > 0 { entry.score.events["alignedPhotos", default: 0] += 1 }
+            }
+            if input?.isEmpty == true { entry.score.events["empty", default: 0] += 1 }
+            if let input, let original = read.lines {
+                XCTAssertTrue(input.elementsEqual(original) { $0.id == $1.id && $0.text == $1.text })
+            }
+            let single = entry.add(read.lines, label.fields, versus: name == "vision" ? nil : baseline, merged: fields)
+            if name == "vision" { baseline = single }
+            if mixed {
+                entry.score.events["mixedPhotos", default: 0] += 1
+                entry.score.events["mixedExpected", default: 0] += single.expectedItems
+                entry.score.events["mixedHits", default: 0] += single.correctItems
+            }
+            report.routes[key] = entry
+        }
+
+        // Time the shipping reader separately. Includes preparation, any header
+        // retry and Apple selection. Never supply reference data to the reader.
+        let start = ProcessInfo.processInfo.systemUptime
+        let reader = VisionReceiptReader(adjustment: ReceiptPhotoAdjustment(), adaptive: false,
+                                         job: ReceiptRecognitionJob())
+        let result = try? await ReceiptRecognitionEngine.read(image, using: reader)
+        try Task.checkCancellation()
+        report.times["production", default: []].append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        let key = "production" + group
+        var entry = report.routes[key, default: Comparison()]
+        _ = entry.add(result?.extraction.rawOCR, label.fields, versus: baseline, merged: result?.draft.fields)
+        report.routes[key] = entry
+    }
+
     private func compareScales(_ image: ReceiptImage, label: ReceiptStore.EvaluationLabel,
                                report: inout Report) throws {
         guard image.pdfBytes == nil else { report.pdfs += 1; return }
@@ -397,7 +529,7 @@ import CoreImage
         }
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, documents: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
         let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -454,6 +586,10 @@ import CoreImage
                         scoreTotals(lines, expected: label.fields, checked: label.checked, ocrMS: ms, geometry: geometry, report: &report)
                     }
                 }
+                continue
+            }
+            if documents {
+                try await compareDocuments(ReceiptImage.decodeOriginal(bytes), label: label, report: &report)
                 continue
             }
             if scales {
@@ -705,18 +841,19 @@ import CoreImage
             return
         }
         let apple = FileManager.default.fileExists(atPath: root.appendingPathComponent("apple").path)
+        let documents = FileManager.default.fileExists(atPath: root.appendingPathComponent("documents").path)
         let scales = FileManager.default.fileExists(atPath: root.appendingPathComponent("scales").path)
         let totals = FileManager.default.fileExists(atPath: root.appendingPathComponent("totals").path)
         let regions = FileManager.default.fileExists(atPath: root.appendingPathComponent("regions").path)
         let audit = FileManager.default.fileExists(atPath: root.appendingPathComponent("audit").path)
         let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple,
-                                        scales: scales, totals: totals,
+                                        documents: documents, scales: scales, totals: totals,
                                         geometry: FileManager.default.fileExists(atPath: root.appendingPathComponent("geometry").path),
                                         regions: regions, audit: audit)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke {
             let key = totals ? "after_checked" : "vision_checked"
-            XCTAssertEqual(regions || totals || apple || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
+            XCTAssertEqual(regions || totals || apple || documents || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
         }
     }
 }

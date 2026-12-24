@@ -23,7 +23,7 @@
 
 ## Phase 35B · On-device receipt understanding
 
-[Proposed P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#phase-35b--on-device-receipt-understanding). Next is P35-26, a paired Vision text and document comparison. Implementation pending.
+[Proposed P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#phase-35b--on-device-receipt-understanding). [P35-26 comparison](docs/PHASE35_RECOGNITION.md#p35-26--vision-document-comparison) complete. Keep text Vision. Next is P35-27, local multimodal extraction.
 
 ## Phase 32 · From capture to retrieval
 
