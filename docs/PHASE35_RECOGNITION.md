@@ -815,3 +815,31 @@ hits 8/24 versus 5 in the previous diagnostic. Strict totals
 Mean / median / p95 4302 / 2911 / 11408 ms including orientation rendering.
 The earlier mean included one failed call. Timing is a single simulator run.
 Keep the existing production reader. No OCR input or hybrid experiment.
+
+#### P35-27 Vision text and coordinates only
+
+Run `python3 scripts/evaluate-backup.py --vision-text-model --simulator <UDID> <local-archive>`.
+The simulator compares the existing parser with AFM 3 Core Advanced using
+the same single-pass Vision observations on each prepared photo. The model
+sees numbered strings and normalized left and vertical center coordinates.
+No image attachment, reference, tool or network. Same structured output,
+greedy decoding and 4096 response token limit as direct extraction.
+All 24 development photos completed on both routes. No holdout.
+
+| Route | Merchant | Date | Total correct | Wrong | Missing | Exact items /154 | Predicted | F1 % | Mean ms | Median ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| vision | 8 | 17 | 14 | 2 | 8 | 87 | 129 | 61.5 | 1283 | 1278 | 1459 |
+| text | 11 | 16 | 14 | 10 | 0 | 9 | 97 | 7.2 | 4733 | 4090 | 7350 |
+
+Both times include shared image preparation, PNG rendering and OCR plus
+each route's own field construction. Exclude scoring, persistence and UI.
+Do not compare directly to the earlier timing without shared preparation.
+
+Model currency matched on 22 photos. Ignoring currency recovered one more
+total (15/24) and no additional exact items (9/154). The model gained four
+correct totals and lost four. Exact item counts improved on two photos and
+fell on eleven. On 34 predicted items the amount was absent from the set
+of monetary tokens parsed from Vision rows. This check cannot distinguish
+OCR or tokenization errors from invented values. Presence does not prove
+a correct pairing. Reject unrestricted text extraction. Keep production
+unchanged. Combined image plus text remains untested.

@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-27 · Vision text and coordinates
+
+[Paired simulator replay](docs/PHASE35_RECOGNITION.md#p35-27-vision-text-and-coordinates-only) found 9 exact items for the model versus 87 for the existing parser. Both matched 14 totals. Keep the existing reader.
+
 ## P35-27 · Upright photo retest
 
 [Upright retest](docs/PHASE35_RECOGNITION.md#upright-original-photos-without-an-amount-example) yielded 8 numeric and 2 strict total matches on 24 photos. Keep the existing reader.

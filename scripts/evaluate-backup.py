@@ -66,6 +66,8 @@ def run(root, args):
         (root / "totals").touch()
     if args.vision_scales:
         (root / "scales").touch()
+    if args.vision_text_model:
+        (root / "text-model").touch()
     if args.direct_photo:
         (root / "direct").touch()
     if args.documents:
@@ -124,11 +126,13 @@ def run(root, args):
             replay = json.loads((root / "report.json").read_bytes())
             if replay["routes"]["after_checked"]["score"]["attempted"] != 1:
                 raise SystemExit("Plaintext replay failed.")
-    if args.direct_photo or args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
+    if args.vision_text_model or args.direct_photo or args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
             raise SystemExit("No local model or eligible photos for comparison.")
         names = ("vision", "existing", "items")
+        if args.vision_text_model:
+            names = ("vision", "text")
         if args.direct_photo:
             names = ("direct",)
         if args.documents:
@@ -164,6 +168,7 @@ if __name__ == "__main__":
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
+    comparison.add_argument("--vision-text-model", action="store_true", help="AFM 3 Core Advanced with Vision text and coordinates only")
     comparison.add_argument("--direct-photo", action="store_true", help="AFM 3 Core Advanced original photo only")
     comparison.add_argument("--documents", action="store_true", help="Compare text Vision with document lines and table hints")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
