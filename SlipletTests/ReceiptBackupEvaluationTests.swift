@@ -498,6 +498,9 @@ private struct PhotoOnlyReceipt {
                 if mode == "native" {
                     let pass = ReceiptReadingPass(lines: result.lines, revision: result.revision, usesLanguageCorrection: false)
                     let snapshot = try ReceiptSourceSnapshot(pass, undoDeskew: prepared?.originalBox)
+                    let rows = try snapshot.linkedRows()
+                    report.audit["sourceRows", default: 0] += rows.count
+                    report.audit["linkedTokens", default: 0] += rows.reduce(0) { $0 + $1.spans.count }
                     report.audit["sourceLines", default: 0] += snapshot.pass.lines.count
                     report.audit["sourceTokens", default: 0] += snapshot.tokens.count
                     report.audit["originalBoxes", default: 0] += snapshot.originalBoxes.count

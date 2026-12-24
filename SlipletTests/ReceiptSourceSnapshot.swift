@@ -14,6 +14,40 @@ struct ReceiptSourceSnapshot {
         let text: Substring
     }
 
+    struct Row {
+        struct Span: Equatable {
+            let tokenID: Token.ID
+            let range: NSRange
+        }
+        let source: ReceiptParser.Row
+        let spans: [Span]
+    }
+
+    /// Map parser UTF-16 offsets back to the pass without searching for repeated text.
+    func linkedRows() throws -> [Row] {
+        let byLine = Dictionary(grouping: tokens, by: { $0.id.lineID })
+        var remaining = Set(pass.lines.map(\.id))
+        let rows = try ReceiptParser.rows(pass.lines).map { row -> Row in
+            guard row.ids == row.parts.map(\.id), row.text == row.parts.map(\.text).joined(separator: " ") else {
+                throw ReceiptValidationError.invalidEvidence
+            }
+            var offset = 0
+            var spans = [Row.Span]()
+            for part in row.parts {
+                guard remaining.remove(part.id) != nil else { throw ReceiptValidationError.invalidEvidence }
+                for token in byLine[part.id] ?? [] {
+                    let local = token.id.range
+                    let range = NSRange(location: offset + local.location, length: local.length)
+                    spans.append(.init(tokenID: token.id, range: range))
+                }
+                offset += part.text.utf16.count + 1 // Parser inserts one space between parts.
+            }
+            return Row(source: row, spans: spans)
+        }
+        guard remaining.isEmpty else { throw ReceiptValidationError.invalidEvidence }
+        return rows
+    }
+
     let tokens: [Token]
     let pass: ReceiptReadingPass
     let originalBoxes: [UUID: ReceiptOCRBox]
@@ -39,6 +73,36 @@ struct ReceiptSourceSnapshot {
 }
 
 final class ReceiptSourceSnapshotTests: XCTestCase {
+    func testRowsKeepRepeatedPurchasesInVisualOrder() throws {
+        func part(_ text: String, _ x: Double, _ y: Double) throws -> ReceiptOCRLine {
+            ReceiptOCRLine(id: UUID(), text: text, engineConfidence: nil,
+                           boundingBox: try ReceiptOCRBox(x: x, y: y, width: 0.2, height: 0.04))
+        }
+        let lines = try [part("3.45", 0.7, 0.2), part("3.45", 0.7, 0.8),
+                         part("茶🍵  TEA ", 0.1, 0.2), part("茶🍵  TEA ", 0.1, 0.8)]
+        let snapshot = try ReceiptSourceSnapshot(.init(lines: lines, revision: 3, usesLanguageCorrection: false))
+        let rows = try snapshot.linkedRows()
+        XCTAssertEqual(rows.map { $0.spans.map(\.tokenID.lineID) },
+                       [[3, 3, 1], [2, 2, 0]].map { indices in indices.map { lines[$0].id } })
+        XCTAssertEqual(rows.flatMap(\.spans).count, snapshot.tokens.count)
+        for row in rows {
+            let values = try row.spans.map { span in
+                String(row.source.text[try XCTUnwrap(Range(span.range, in: row.source.text))])
+            }
+            XCTAssertEqual(values, ["茶🍵", "TEA", "3.45"])
+            XCTAssertEqual(row.spans.last?.range, ReceiptParser.monetaryTokens(row.source.text).first?.range)
+        }
+    }
+
+    func testRowsWithoutGeometryKeepBlankSourcesAndInputOrder() throws {
+        let lines = ["3.45", "  ", "TEA"].map { ReceiptOCRLine(id: UUID(), text: $0, engineConfidence: nil) }
+        let snapshot = try ReceiptSourceSnapshot(.init(lines: lines, revision: 3, usesLanguageCorrection: false))
+        let rows = try snapshot.linkedRows()
+        XCTAssertEqual(rows.flatMap(\.source.ids), lines.map(\.id))
+        XCTAssertEqual(rows.map { $0.spans.count }, [1, 0, 1])
+        XCTAssertEqual(rows.flatMap(\.spans).map(\.tokenID), snapshot.tokens.map(\.id))
+    }
+
     func testExactSourceRangesAcrossUnicodeAndWhitespace() throws {
         let line = ReceiptOCRLine(id: UUID(), text: "  茶🍵\tCafe\u{301}　$3.45\n", engineConfidence: nil)
         let snapshot = try ReceiptSourceSnapshot(.init(lines: [line], revision: 3, usesLanguageCorrection: false))

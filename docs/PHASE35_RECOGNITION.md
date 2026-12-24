@@ -1057,3 +1057,12 @@ source retains all separators. Repeated amounts stay distinct. Adjacent
 Chinese characters and punctuation stay together. Geometry and confidence
 remain at observation level. Only the aggregate token count is added to
 the native resolution audit. Row grouping remains pending.
+
+## P35-31c · Grouped rows
+
+The native simulator probe links each grouped row to source token IDs in
+parser order. UTF-16 ranges include the offset of the spaces inserted
+between observations. Each source observation must occur exactly once,
+including blank observations with no tokens. Missing geometry retains
+the parser's input-order fallback. The audit adds only aggregate row
+and linked token counts. Price assignment remains pending.
