@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 35B · On-device receipt understanding
+
+[Proposed P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#phase-35b--on-device-receipt-understanding). Confirmed AFM 3 Core Advanced with 8192 tokens and synthetic text inference on iOS 27 Simulator. Prioritize this model. Receipt evaluation and phone adaptation remain pending.
+
 ## P35-25 · API connection check
 
 [Connection checks](docs/PHASE35_RECOGNITION.md#p35-25--api-connection-check) accept completed image-request replies without grading transcription. No real receipts or live accounts used.

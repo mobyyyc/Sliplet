@@ -21,6 +21,10 @@
 - P35-24 · [Photo reader preferences and model discovery](docs/PHASE35_RECOGNITION.md#p35-24--photo-reader-preferences-and-model-discovery).
 - P35-25 · [API connection check](docs/PHASE35_RECOGNITION.md#p35-25--api-connection-check). No cloud accuracy benchmark.
 
+## Phase 35B · On-device receipt understanding
+
+[Proposed P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#phase-35b--on-device-receipt-understanding). Next is P35-26, a paired Vision text and document comparison. Implementation pending.
+
 ## Phase 32 · From capture to retrieval
 
 The wallet remains the home screen. Keep the paper projection, anchored open and return, native receipt swipes, pocket paging, section haptics and Reduce Motion path as interaction requirements.
