@@ -15,6 +15,22 @@ final class VisionScaleReplayTests: XCTestCase {
         XCTAssertEqual(stitched, [upper, lower])
     }
 
+    func testFourBandsKeepExactlyOneObservationAtEachJoin() throws {
+        var previous = [ReceiptOCRLine]()
+        for center in [0.25, 0.50, 0.75] {
+            let lower = try fragment(0.2, center - 0.04)
+            let upper = try fragment(0.2, center + 0.02)
+            let bottom = [try fragment(0.2, center + 0.021), lower] + previous
+            let top = [upper, try fragment(0.2, center - 0.041)]
+            let seam = VisionScaleReplay.boundary(bottom + top, center: center, radius: 0.03)
+            XCTAssertGreaterThan(seam, center - 0.02)
+            XCTAssertLessThan(seam, center + 0.02)
+            let joined = VisionScaleReplay.stitch(bottom: bottom, top: top, at: seam)
+            XCTAssertEqual(joined, [upper, lower] + previous)
+            previous = joined
+        }
+    }
+
     func testProjectionPreservesIDsAndRequiresConsistentEvidence() throws {
         var lines = [ReceiptOCRLine]()
         for y in [0.8, 0.7, 0.6] {

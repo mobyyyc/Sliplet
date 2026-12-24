@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-30 · Resolution comparison
+
+[24-photo simulator comparison](docs/PHASE35_RECOGNITION.md#p35-30--resolution-comparison) found 88/154 strict item pairs on native first-pass pixels, 87 on PNG replay and 85 each with two and four tiles. Both tiled runs changed a total to an incorrect value and increased latency. Keep native inputs. No production change.
+
 ## P35-29 · Line controls
 
 [Simulator results](docs/PHASE35_RECOGNITION.md#p35-29--line-controls) reproduced the 24-photo baseline twice. Among 105 price-anchored probes, automatic crops gained 3 pairs and lost 27. On four transcribed rows from one photo the parser matched 4, tight crops matched 2 and full-page recognition matched 3. Keep the production reader unchanged.

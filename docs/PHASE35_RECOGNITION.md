@@ -998,3 +998,44 @@ read the tight original crop (O5). The manual control ran on replay two.
   production and replay pixels first. Confirm failures on additional layouts,
   including split names and repeated prices, before selecting small-text
   regions. Keep unsupported cases unscored. No device or held-out claims.
+
+## P35-30 · Resolution comparison
+
+Use `scripts/evaluate-backup.py --resolution` with the simulator and local
+archive. Optionally include the P35-29 `--verified-lines` file. This comparison
+holds Vision settings and draft parsing fixed. Native uses the normal
+preprocessor output or the original and its orientation. Replay renders
+the P35-28 capped PNG. Neither route includes merchant retries or other
+downstream recovery. Tile counts vary on identical replay pixels. Each
+band extends 20% of its nominal height into each available neighbor.
+Reproject observations to page coordinates and join at maximum common
+clearance. Rotate run order per photo. Time OCR, stitching and draft parsing
+only, excluding shared preparation and evaluation.
+
+One iOS 27 simulator pass, 24 exposed photos, 0 failures, no holdout.
+Exact item pairs consume each prediction once. Times in milliseconds.
+
+| Input | Merchant | Date | Total correct / wrong / missing | Pairs checked + other | Predicted | Median / p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Native | 8 | 17 | 14 / 2 / 8 | 52 + 36 | 130 | 804 / 920 |
+| PNG | 8 | 17 | 14 / 2 / 8 | 51 + 36 | 129 | 786 / 971 |
+| Two | 13 | 20 | 13 / 2 / 9 | 49 + 36 | 135 | 1329 / 1479 |
+| Four | 9 | 18 | 15 / 2 / 7 | 50 + 35 | 132 | 1982 / 2222 |
+
+No photo hit the size cap. Native and PNG had identical ordered text on
+22 photos and identical ordered boxes on 22. Native gained one pair and
+lost none. Use native input for future comparisons. This does not establish
+why the two paths differed. The combined simulator test process peaked at
+1082 MiB RSS, including concurrent raster copies and test overhead. This is
+neither per-route memory nor device usage.
+
+Relative to PNG, two tiles gained 10 pairs and lost 12. Four gained 8
+and lost 10. Both changed one total to a new incorrect value even though
+aggregate wrong counts stayed flat. No excess repeated strict pair was
+flagged. Within one box height of a seam, 60/146 and 114/289 baseline
+observations lacked a nearby exact text match respectively. Segmentation
+changes can also cause this, so these are not proven seam losses.
+On the four manually aligned P35-29 references from one photo, native,
+PNG, two and four matched 3, 3, 1 and 3 pairs. No net gain on those rows
+justifies wider crop retries. Keep native whole-page reading. Defer adaptive
+tiling until additional verified examples isolate small-text misses.

@@ -27,30 +27,52 @@ enum VisionScaleReplay {
             }
             return try recognize(rendered)
         case .tiles:
-            let height = Double(page.height)
-            let span = ceil(height * 0.6)
-            let halves = try [height - span, 0].map { top -> [ReceiptOCRLine] in
-                let rect = CGRect(x: 0, y: top, width: Double(page.width), height: span)
+            return try tiled(image, page: page, count: 2).lines
+        }
+    }
+
+    struct Mosaic {
+        let lines: [ReceiptOCRLine]
+        let seams: [Double]
+    }
+
+    static func tiled(_ image: ReceiptImage, page: CGImage, count: Int) throws -> Mosaic {
+        guard [2, 4].contains(count), page.height >= count else { throw ReceiptValidationError.invalidEvidence }
+        let height = Double(page.height)
+        var result = [ReceiptOCRLine](), seams = [Double]()
+        for i in 0..<count {
+            try Task.checkCancellation()
+            let low = max(0, floor(height * (Double(i) - 0.2) / Double(count)))
+            let high = min(height, ceil(height * (Double(i) + 1.2) / Double(count)))
+            let rect = CGRect(x: 0, y: height - high, width: Double(page.width), height: high - low)
+            let region = try ReceiptOCRBox(x: 0, y: low / height, width: 1, height: (high - low) / height)
+            let lines = try autoreleasepool { () throws -> [ReceiptOCRLine] in
                 guard let crop = page.cropping(to: rect) else { throw ReceiptValidationError.invalidEvidence }
-                let region = try ReceiptOCRBox(x: 0, y: (height - top - span) / height, width: 1, height: span / height)
-                return try recognize(crop).map { line in
+                return try ReceiptRecognitionJob().run(image, pixels: crop).lines.map { line in
                     guard let b = line.boundingBox else { throw ReceiptValidationError.invalidEvidence }
                     let mapped = try ReceiptRegionReadingJob.originalBox(
                         local: CGRect(x: b.x, y: b.y, width: b.width, height: b.height), region: region)
                     return ReceiptOCRLine(id: line.id, text: line.text, engineConfidence: line.engineConfidence, boundingBox: mapped)
                 }
             }
-            return stitch(bottom: halves[0], top: halves[1])
+            if i == 0 { result = lines; continue }
+            let seam = boundary(result + lines, center: Double(i) / Double(count), radius: 0.12 / Double(count))
+            seams.append(seam)
+            result = stitch(bottom: result, top: lines, at: seam)
         }
+        return Mosaic(lines: result, seams: seams)
     }
 
-    static func stitch(bottom: [ReceiptOCRLine], top: [ReceiptOCRLine]) -> [ReceiptOCRLine] {
-        // Prefer whitespace common to both crops. Never deduplicate by text or value.
-        let boxes = (bottom + top).compactMap(\.boundingBox).filter { $0.y < 0.57 && $0.y + $0.height > 0.43 }
+    static func boundary(_ lines: [ReceiptOCRLine], center: Double, radius: Double) -> Double {
+        let boxes = lines.compactMap(\.boundingBox).filter { $0.y < center + radius * 1.2 && $0.y + $0.height > center - radius * 1.2 }
         func clearance(_ y: Double) -> Double {
-            boxes.reduce(0.06 - abs(y - 0.5)) { min($0, max($1.y - y, y - $1.y - $1.height)) }
+            boxes.reduce(radius - abs(y - center)) { min($0, max($1.y - y, y - $1.y - $1.height)) }
         }
-        let seam = (440...560).map { Double($0) / 1000 }.max { clearance($0) < clearance($1) } ?? 0.5
+        return (-60...60).map { center + Double($0) * radius / 60 }.max { clearance($0) < clearance($1) } ?? center
+    }
+
+    static func stitch(bottom: [ReceiptOCRLine], top: [ReceiptOCRLine], at chosen: Double? = nil) -> [ReceiptOCRLine] {
+        let seam = chosen ?? boundary(bottom + top, center: 0.5, radius: 0.06)
         func above(_ line: ReceiptOCRLine) -> Bool {
             guard let box = line.boundingBox else { return false }
             return box.y + box.height / 2 >= seam

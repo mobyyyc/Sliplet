@@ -43,11 +43,14 @@ def run(root, args):
     build = root / "build"
     common = ["-destination", destination, "-only-testing:" + SUITE, "-parallel-testing-enabled", "NO"]
 
+    if args.resolution:
+        common.append("-only-testing:SlipletTests/VisionScaleReplayTests")
+        (root / "resolution").touch()
     if args.line_controls:
         common.append("-only-testing:SlipletTests/LineControlTests")
         (root / "line-controls").touch()
-        if args.verified_lines:
-            shutil.copyfile(args.verified_lines, root / "verified.json")
+    if args.verified_lines:
+        shutil.copyfile(args.verified_lines, root / "verified.json")
     if args.trace_stages:
         common.append("-only-testing:SlipletTests/RecognitionTraceTests")
         (root / "trace").touch()
@@ -152,11 +155,13 @@ def run(root, args):
             raise SystemExit("No eligible photos for stage trace.")
         report.pop("reviewed")
         report.pop("finishedWithoutCheck")
-    if args.vision_text_model or args.direct_photo or args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
+    if args.resolution or args.vision_text_model or args.direct_photo or args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
             raise SystemExit("No local model or eligible photos for comparison.")
         names = ("vision", "existing", "items")
+        if args.resolution:
+            names = ("native", "replay", "two", "four")
         if args.vision_text_model:
             names = ("vision", "text")
         if args.direct_photo:
@@ -175,6 +180,16 @@ def run(root, args):
                       for route in names]
             if len(set(counts)) != 1:
                 raise SystemExit("Incomplete paired comparison.")
+            if args.resolution and counts[0]:
+                baseline = routes["replay" + group]["score"]
+                for name, seams in zip(names, (0, 0, 1, 3)):
+                    score = routes[name + group]["score"]
+                    events = score["events"]
+                    if (score["failures"] or score["expectedItems"] != baseline["expectedItems"]
+                            or events.get("seams", 0) != seams * counts[0]
+                            or score["correctItems"] - baseline["correctItems"]
+                            != events.get("gained", 0) - events.get("lost", 0)):
+                        raise SystemExit("Inconsistent resolution probe.")
         report.pop("reviewed")
         report.pop("finishedWithoutCheck")
     if args.audit_totals:
@@ -194,6 +209,7 @@ if __name__ == "__main__":
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
+    comparison.add_argument("--resolution", action="store_true", help="Pair native Vision pixels with PNG replay and two or four tiles")
     comparison.add_argument("--line-controls", action="store_true", help="Probe isolated parser rows and original line crops")
     comparison.add_argument("--trace-stages", action="store_true", help="Audit Vision evidence through review without model calls")
     comparison.add_argument("--vision-text-model", action="store_true", help="AFM 3 Core Advanced with Vision text and coordinates only")
@@ -201,12 +217,12 @@ if __name__ == "__main__":
     comparison.add_argument("--documents", action="store_true", help="Compare text Vision with document lines and table hints")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
     comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
-    parser.add_argument("--verified-lines", type=Path, help="Private hand-transcribed JSON for --line-controls")
+    parser.add_argument("--verified-lines", type=Path, help="Private hand-transcribed JSON for --line-controls or --resolution")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--simulator", required=True, help="iOS Simulator UDID")
     options = parser.parse_args()
-    if options.verified_lines and (not options.line_controls or options.smoke):
-        parser.error("--verified-lines requires --line-controls and an archive")
+    if options.verified_lines and (not (options.line_controls or options.resolution) or options.smoke):
+        parser.error("--verified-lines requires --line-controls or --resolution and an archive")
     if options.line_controls:
         options.trace_stages = True
     if options.total_geometry:
