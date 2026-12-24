@@ -1048,3 +1048,12 @@ boxes by observation ID after reversing deskew and then photo adjustment.
 Missing geometry stays absent. Only aggregate counts leave the test.
 The native timing now includes this projection. Token ranges, row links
 and candidate ownership remain pending.
+
+## P35-31b · Token provenance
+
+Each non-whitespace run retains its original substring and a stable identity
+within the frozen pass (observation UUID and UTF-16 range). The untouched
+source retains all separators. Repeated amounts stay distinct. Adjacent
+Chinese characters and punctuation stay together. Geometry and confidence
+remain at observation level. Only the aggregate token count is added to
+the native resolution audit. Row grouping remains pending.

@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-31b · Token provenance
+
+Native simulator snapshots now retain exact source spans for whitespace-delimited tokens. Four focused tests passed. No production changes or private replay.
+
 ## P35-31a · Source observations
 
 The simulator probe now validates native observation IDs and maps available boxes back to the original. Two synthetic tests passed. No private replay or production changes.
