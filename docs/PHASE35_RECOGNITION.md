@@ -779,3 +779,20 @@ Mean / median / p95 10441 / 2564 / 6359 ms including failures, decoding,
 generation and field conversion. No timing attribution to individual errors.
 No raw model output retained. Reject this direct path. Cause undetermined.
 No text or combined experiments, no device or held-out validation.
+
+#### P35-27 diagnostic follow-up
+
+A temporary local Simulator probe matched all 24 image digests. Two fictional
+images with different printed answers returned both sets of fields correctly.
+The original-photo structured replay with the same prompt and 4096 token cap
+returned 23 responses and 83 items. All 23 effective currency codes differed
+from the references. Five totals matched numerically but failed strict currency
+equality. Eight outputs repeated the prompt's example total. This suggests
+anchoring, without proving causality. Exact dates remained zero.
+
+In a separate total-only prompt, five of 24 matched numerically. Among the
+21 images requiring EXIF rotation, the same question matched five using
+orientation metadata and nine after rendering upright pixels. This includes
+a rendering change and does not measure full structured extraction. Preserve
+strict scoring alongside numeric diagnostics. Test upright pixels and removal
+of example values independently before attributing other errors to the model.
