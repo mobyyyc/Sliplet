@@ -762,3 +762,20 @@ settings both document variants were slower, missed more exact items and
 introduced an additional wrong total. This tests one conservative use of
 table hints with the existing parser. It does not establish that all table
 parsers or document recognition on other layouts would regress.
+
+### P35-27 · Original photo only
+
+Run `python3 scripts/evaluate-backup.py --direct-photo --simulator <UDID> <local-archive>`.
+AFM 3 Core Advanced, iOS 27 Simulator, one fresh session per original oriented
+photo, greedy guided output, 4096 response tokens. No OCR input, tools, image
+preprocessing by the app, cloud, corrections or retries. Missing currency defaults
+to CAD. Printed amounts use two decimals. No line evidence is fabricated.
+A fictional scoring test verifies known merchant, date, amount and item matches.
+
+24 exposed development photos. 1 failed, 7 exact merchants, 0 exact dates,
+0 correct totals, 23 wrong, 1 missing including failures. Six name-only
+matches and 0 exact items from 83 predictions against 154 references.
+Mean / median / p95 10441 / 2564 / 6359 ms including failures, decoding,
+generation and field conversion. No timing attribution to individual errors.
+No raw model output retained. Reject this direct path. Cause undetermined.
+No text or combined experiments, no device or held-out validation.

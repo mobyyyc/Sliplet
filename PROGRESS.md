@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-27 · Original photo only
+
+[Direct extraction](docs/PHASE35_RECOGNITION.md#p35-27--original-photo-only) returned 23 structured responses on 24 development photos with zero exact totals. No production change.
+
 ## P35-26 · Vision document comparison
 
 [24-photo simulator comparison](docs/PHASE35_RECOGNITION.md#p35-26--vision-document-comparison) retained text Vision. With matched languages it recovered 87 exact items and 14 totals at 808 ms mean. Document lines recovered 74 and 12 at 880 ms. Table hints lost one more total. No production change.
