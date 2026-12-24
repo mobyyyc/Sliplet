@@ -2,11 +2,15 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-28 · Stage trace
+
+[Two simulator replays](docs/PHASE35_RECOGNITION.md#p35-28--stage-trace) reproduced 87 exact item pairs and 14 correct totals. No input hit the replay size cap. Of 67 missed items, 34 had price evidence only and 22 had separated name and price evidence. No production change.
+
 ## Phase 35B · Revised plan after P35-27
 
 [Prioritize error isolation](docs/PHASE35_RECOGNITION.md#decisions-after-p35-27).
 The simulator reported a minimum height of 0.0 for the production text request
-and 0.03125 for document recognition. P35-28 is planned. No reader changes.
+and 0.03125 for document recognition. No reader changes.
 
 ## P35-27 · Vision text and coordinates
 

@@ -25,8 +25,8 @@
 
 [Revised P35-26 through P35-35](docs/PHASE35_RECOGNITION.md#revised-tasks).
 P35-26 and the two P35-27 generation comparisons are complete. Combined input
-and OCRTool are deferred. Next is P35-28, tracing failures on the 24-photo
-regression set before changing recognition.
+and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-28--stage-trace) complete.
+Next is P35-29, verified line crops and parser controls.
 
 ## Phase 32 · From capture to retrieval
 

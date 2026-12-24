@@ -714,7 +714,48 @@ private struct PhotoOnlyReceipt {
         report.routes["text" + group] = entry
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, textModel: Bool, direct: Bool, documents: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
+    private func traceStages(_ bytes: Data, label: ReceiptStore.EvaluationLabel, report: inout Report) throws {
+        let start = ProcessInfo.processInfo.systemUptime
+        let image = try ReceiptImage.decodeOriginal(bytes)
+        var prepared: ReceiptPhotoPreprocessor?
+        let data = try preparePixels(image) { prepared = $0 }
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let page = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let read = try ReceiptRecognitionJob().run(image, pixels: page)
+        let grouped = ReceiptParser.rows(read.lines)
+        let parsed = ReceiptParser.parseRows(read.lines, grouped: grouped)
+        let draft = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true)
+        let fields = draft.fields
+        report.times["trace", default: []].append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+
+        try ReceiptReadingPass(lines: read.lines, revision: read.revision, usesLanguageCorrection: false).validate()
+        var trace = RecognitionTrace()
+        let before = max(prepared?.pixels.width ?? image.pixelWidth, prepared?.pixels.height ?? image.pixelHeight)
+        trace.count("rotated", image.orientation == .up ? 0 : 1)
+        trace.count("prepared", prepared == nil ? 0 : 1)
+        trace.count("capped", before > max(page.width, page.height) ? 1 : 0)
+        trace.count("originalLongEdgeSum", max(image.pixelWidth, image.pixelHeight))
+        trace.count("ocrLongEdgeSum", max(page.width, page.height))
+        try trace.probeSettings(revision: read.revision)
+        trace.count("revision\(read.revision)")
+        if let prepared {
+            for line in read.lines {
+                if let box = line.boundingBox { _ = try prepared.originalBox(box) }
+            }
+        }
+        try trace.inspect(read.lines, grouped: grouped, parsed: parsed, draft: draft, expected: label.fields)
+        let key = label.checked ? "trace_checked" : "trace_other"
+        var entry = report.routes[key, default: Comparison()]
+        let single = entry.add(read.lines, label.fields, versus: nil, merged: fields)
+        guard single.correctItems == trace.counts["item.exact", default: 0],
+              single.correctTotals == trace.counts["total.exact", default: 0] else {
+            throw ReceiptValidationError.invalidEvidence
+        }
+        entry.score.events.merge(trace.counts, uniquingKeysWith: +)
+        report.routes[key] = entry
+    }
+
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, trace: Bool, textModel: Bool, direct: Bool, documents: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
         let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -736,6 +777,11 @@ private struct PhotoOnlyReceipt {
             }
             guard label.review.isFinished else { report.drafts += 1; continue }
             guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
+            if trace {
+                guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; continue }
+                try autoreleasepool { try traceStages(bytes, label: label, report: &report) }
+                continue
+            }
             if audit {
                 guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; continue }
                 let image = try ReceiptImage.decodeOriginal(bytes)
@@ -1045,6 +1091,7 @@ private struct PhotoOnlyReceipt {
             return
         }
         let apple = FileManager.default.fileExists(atPath: root.appendingPathComponent("apple").path)
+        let trace = FileManager.default.fileExists(atPath: root.appendingPathComponent("trace").path)
         let textModel = FileManager.default.fileExists(atPath: root.appendingPathComponent("text-model").path)
         let direct = FileManager.default.fileExists(atPath: root.appendingPathComponent("direct").path)
         let documents = FileManager.default.fileExists(atPath: root.appendingPathComponent("documents").path)
@@ -1053,15 +1100,15 @@ private struct PhotoOnlyReceipt {
         let regions = FileManager.default.fileExists(atPath: root.appendingPathComponent("regions").path)
         let audit = FileManager.default.fileExists(atPath: root.appendingPathComponent("audit").path)
         let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple,
-                                        textModel: textModel, direct: direct, documents: documents, scales: scales, totals: totals,
+                                        trace: trace, textModel: textModel, direct: direct, documents: documents, scales: scales, totals: totals,
                                         geometry: FileManager.default.fileExists(atPath: root.appendingPathComponent("geometry").path),
                                         regions: regions, audit: audit)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke {
             if textModel { XCTAssertEqual(report.routes["text_checked"]?.score.failures, 0) }
-            let key = direct ? "direct_checked" : totals ? "after_checked" : "vision_checked"
+            let key = trace ? "trace_checked" : direct ? "direct_checked" : totals ? "after_checked" : "vision_checked"
             if direct { XCTAssertEqual(report.routes[key]?.score.failures, 0) }
-            XCTAssertEqual(textModel || direct || regions || totals || apple || documents || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
+            XCTAssertEqual(trace || textModel || direct || regions || totals || apple || documents || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
         }
     }
 }

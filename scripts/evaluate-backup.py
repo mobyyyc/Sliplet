@@ -43,6 +43,10 @@ def run(root, args):
     build = root / "build"
     common = ["-destination", destination, "-only-testing:" + SUITE, "-parallel-testing-enabled", "NO"]
 
+    if args.trace_stages:
+        common.append("-only-testing:SlipletTests/RecognitionTraceTests")
+        (root / "trace").touch()
+
     def xcode(*flags):
         with (root / "xcode.log").open("wb") as log:
             result = subprocess.run(["xcodebuild", *flags, *common], stdout=log, stderr=log)
@@ -126,6 +130,20 @@ def run(root, args):
             replay = json.loads((root / "report.json").read_bytes())
             if replay["routes"]["after_checked"]["score"]["attempted"] != 1:
                 raise SystemExit("Plaintext replay failed.")
+    if args.trace_stages:
+        for key in ("trace_checked", "trace_other"):
+            score = report["routes"].get(key, {}).get("score", {})
+            events = score.get("events", {})
+            def count(prefix):
+                return sum(value for name, value in events.items() if name.startswith(prefix))
+            if (count("item.") != score.get("expectedItems", 0)
+                    or count("total.") != score.get("attempted", 0)
+                    or count("extra.") + score.get("correctItems", 0) != score.get("predictedItems", 0)):
+                raise SystemExit("Incomplete stage trace.")
+        if not report["routes"]:
+            raise SystemExit("No eligible photos for stage trace.")
+        report.pop("reviewed")
+        report.pop("finishedWithoutCheck")
     if args.vision_text_model or args.direct_photo or args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
@@ -168,6 +186,7 @@ if __name__ == "__main__":
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
+    comparison.add_argument("--trace-stages", action="store_true", help="Audit Vision evidence through review without model calls")
     comparison.add_argument("--vision-text-model", action="store_true", help="AFM 3 Core Advanced with Vision text and coordinates only")
     comparison.add_argument("--direct-photo", action="store_true", help="AFM 3 Core Advanced original photo only")
     comparison.add_argument("--documents", action="store_true", help="Compare text Vision with document lines and table hints")

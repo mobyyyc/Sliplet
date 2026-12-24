@@ -700,7 +700,7 @@ and the opt-in cloud features of P35-22 through P35-25.
 | --- | --- | --- |
 | P35-26 | Completed. Compare text and document Vision. | Keep text Vision. |
 | P35-27 | Completed for photo-only and OCR-only generation. | Keep both out of production. Combined input deferred. |
-| P35-28 | Trace the 24-photo baseline from original dimensions through OCR, rows, candidates, field selection and validation. Reuse the simulator runner and scorer. | Reproduce the frozen baseline or explain drift. Account for misses, duplicates, wrong amounts and unresolved causes. No tuning. |
+| P35-28 | Completed. Trace the 24-photo baseline from original dimensions through OCR, rows, candidates, field selection and validation. Reuse the simulator runner and scorer. | Reproduce the frozen baseline or explain drift. Account for misses, duplicates, wrong amounts and unresolved causes. No tuning. |
 | P35-29 | Isolate text, layout and parsing errors on a verified subset. Replay manually transcribed rows and boxes through the parser. Read verified single-line crops from originals. | Report OCR misses separately from wrong grouping and rejected candidates. Count alignment failures. |
 | P35-30 | Compare production pixels with the capped replay, then vary one factor at a time on confirmed small-text failures. Test two, four or adaptive overlapping tiles and targeted original-resolution crops only where justified. | Recover printed values and improve final pairs without new wrong totals, seam losses or duplicate items. Measure p95 and memory. Skip broad rereads if layout dominates. |
 | P35-31 | Build source-linked token and row relationships over the winning observations. Preserve raw strings, IDs, boxes, confidence, transforms and competing candidates. | Reproject to the original and replay without OCR. Preserve repeated purchases and prevent one price from serving two items. |
@@ -888,3 +888,62 @@ of monetary tokens parsed from Vision rows. This check cannot distinguish
 OCR or tokenization errors from invented values. Presence does not prove
 a correct pairing. Reject unrestricted text extraction. Keep production
 unchanged. Combined image plus text remains untested.
+
+### P35-28 · Stage trace
+
+Run `python3 scripts/evaluate-backup.py --trace-stages --simulator <UDID> --smoke`,
+then replace `--smoke` with a local evaluation archive. The simulator reuses the
+P35-27 Vision control. No AFM, network, retry, manual correction or production
+change. Raw observations and candidate rows stay transient. Only aggregate
+counters leave staging. The scorer checks one-to-one pair matches, partitions
+all references and surplus predictions and checks source ID conservation.
+Fictional tests cover repeated references, detached prices and lost source IDs.
+
+Two runs agreed on shared scores and evidence counts. All 24 exposed development
+photos completed, split into 12 checked and 12 other finished. No holdout.
+21 needed orientation handling and 22 had an enhanced raster. None hit the
+4096 long-edge cap. Average input and OCR long edge 4032 pixels. Revision 3
+returned 1461 observations with boxes and confidence. The initial 872 rows
+became 870 interpretation rows. All prepared boxes passed inverse mapping.
+This checks valid geometry, not human-verified localization.
+
+| Outcome | Checked | Other | All |
+| --- | ---: | ---: | ---: |
+| Exact product pairs | 51 | 36 | 87 |
+| Price found, compact name absent | 21 | 13 | 34 |
+| Both found on separate rows | 15 | 7 | 22 |
+| Both on one row without an exact output | 3 | 2 | 5 |
+| Name only | 2 | 0 | 2 |
+| Neither found | 4 | 0 | 4 |
+| Reference items | 96 | 58 | 154 |
+| Unmatched predictions | 13 | 29 | 42 |
+
+Names use uppercase alphanumeric substring search for diagnosis only.
+Amounts are printed monetary tokens in minor units. Searching the whole
+receipt can find unrelated prices, taxes or repeated products. Five repeated
+reference pairs were retained. On 16 misses the price occurred on multiple
+interpretation rows. Only 10 of the 22 separate cases had one matching
+name row and one matching price row adjacent. Even these need visual checks.
+Of 129 predictions, 107 matched reference amounts one-to-one without names,
+including the 87 strict pairs. This leaves 20 more same-value possibilities
+and 22 surplus amounts. The 42 unmatched predictions are not proof of inventions.
+
+Of 10 strict total misses (2 wrong, 8 missing), five had a matching value
+away from a recognized total label, four had a matching value without a
+recognized total label, and one lacked a matching token. No missed amount
+was a clear matching candidate on an interpreted total row. Never promote
+a payment by equality. Draft conversion changed no product IDs, prices or
+totals. Structural validation passed on all drafts. Only two had zero
+reconciliation difference. Default CAD was used on 19, so strict agreement
+alone does not demonstrate currency recognition.
+
+Merchant matches were 8/24. Of the 16 misses, 12 compact names appeared
+in grouped text and eight in suggested headings. Dates matched on 17/24.
+The independent settings probe reported minimum height 0.0, automatic
+language detection off and en-US, fr-FR, zh-Hans, zh-Hant. Mean / median /
+p95 were 1283 / 1279 / 1474 ms on the second iOS 27 simulator run,
+from image decode through draft construction, excluding tracing and scoring.
+
+Next verify missing names, unique adjacent pairs and ambiguous repeated
+prices with manually checked line crops and parser controls. No conclusions
+about character accuracy or ground-truth relationships without those labels.
