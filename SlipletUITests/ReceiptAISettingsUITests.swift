@@ -95,6 +95,7 @@ extension ReceiptAISettingsUITests {
         XCTAssertTrue(app.buttons["turnOnAIRecognition"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.descendants(matching: .any)["aiCurrentModel"].firstMatch.value as? String, "vision-test")
         XCTAssertTrue(app.staticTexts["https://example.invalid/v1/chat/completions"].exists)
+        XCTAssertTrue(app.staticTexts["aiConnectionPassed"].exists)
     }
 }
 

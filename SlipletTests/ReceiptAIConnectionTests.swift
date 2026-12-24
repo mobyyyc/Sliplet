@@ -205,14 +205,19 @@ private struct AITester: ReceiptAIConnectionTesting {
         XCTAssertNil(object["tools"]); XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertLessThan(request.httpBody!.count, 300_000)
     }
-    func testImageCapabilityRequiresCorrectFictionalContent() throws {
-        func response(_ total: String) throws -> Data {
-            let text = "{\"merchant\":\"SLIPLET TEST\",\"total\":\"\(total)\",\"items\":[{\"description\":\"TEST APPLES\",\"amount\":\"1.00\"}]}"
-            return try JSONSerialization.data(withJSONObject: ["candidates": [["finishReason":"STOP","content":["parts":[["text":text]]]]]])
+    func testConnectionChecksCompletedRepliesWithoutGradingContent() throws {
+        let gemini = #"{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"OK"}]}}]}"#
+        let chat = #"{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}]}"#
+        let claude = #"{"stop_reason":"end_turn","content":[{"type":"text","text":"OK"}]}"#
+        for (model, reply) in [(ReceiptAIModel.flash, gemini), (.mini, chat), (.custom, chat), (.haiku, claude)] {
+            XCTAssertNoThrow(try ReceiptCloudConnectionTest.validate(Data(reply.utf8), model: model))
+            for invalid in ["{}", "not JSON", reply.replacingOccurrences(of: "OK", with: "  "),
+                            reply.replacingOccurrences(of: "stop", with: "length")
+                                .replacingOccurrences(of: "STOP", with: "MAX_TOKENS")] {
+                XCTAssertThrowsError(try ReceiptCloudConnectionTest.validate(Data(invalid.utf8), model: model))
+            }
         }
-        XCTAssertNoThrow(try ReceiptCloudConnectionTest.validate(response("1.00")))
-        XCTAssertThrowsError(try ReceiptCloudConnectionTest.validate(response("9.00")))
-        XCTAssertThrowsError(try ReceiptCloudConnectionTest.validate(Data("{}".utf8)))
+        XCTAssertThrowsError(try ReceiptAIModel.custom.candidate(Data(chat.utf8)))
     }
     func testKeychainIsDeviceOnlyNonSynchronizingAndDeletionWorks() throws {
         let account = UUID().uuidString, service = "com.sliplet.ai.unit-tests"

@@ -148,7 +148,7 @@ struct ReceiptAISettingsView: View {
 
     private var connectionSection: some View {
         Section {
-            Label(connection.settingsSummary, systemImage: statusIcon)
+            Label(connection.status == .verified && !connection.canUseAI ? "Connected · AI off" : connection.settingsSummary, systemImage: statusIcon)
                 .labelStyle(SlipSettingsLabel())
                 .font(.headline).padding(.vertical, 4)
                 .accessibilityIdentifier("aiConnectionStatus")
@@ -163,7 +163,7 @@ struct ReceiptAISettingsView: View {
                     .accessibilityIdentifier("aiCurrentModel")
             }
             if connection.checking {
-                ProgressView("Reading a test image")
+                ProgressView("Testing connection")
                 Button("Cancel check") { connection.cancel() }
             } else if enteringKey {
                 keyEntry
@@ -177,6 +177,9 @@ struct ReceiptAISettingsView: View {
         } footer: {
             if let message = feedback {
                 Text(message).accessibilityIdentifier("aiConnectionFeedback")
+            } else if connection.status == .verified, let date = connection.preferences.checkedAt, !enteringKey {
+                Text("Connection test passed at \(date, style: .time) on \(date, style: .date). You approve each image before upload.")
+                    .accessibilityIdentifier("aiConnectionPassed")
             } else if !connection.hasKey && !enteringKey && !connection.checking {
                 Text("Use your own API key to read receipts. On-device reading is always available.")
             } else if connection.canUseAI {
@@ -204,7 +207,7 @@ struct ReceiptAISettingsView: View {
                 Button("Choose another model") { choosingModel = true }
                     .accessibilityIdentifier("aiModelName")
             } else {
-                Button("Verify model") { connection.verify() }
+                Button("Test connection") { connection.verify() }
                     .accessibilityIdentifier("verifyAIConnection")
                 Text(testDisclosure).font(.footnote).foregroundStyle(.secondary)
             }
@@ -254,7 +257,7 @@ struct ReceiptAISettingsView: View {
                 ReceiptExternalLink(title: "Get an API key from \(provider.name)", destination: url)
             }
             Text(testDisclosure).font(.footnote).foregroundStyle(.secondary)
-            Button("Verify and save key") {
+            Button("Test connection and save key") {
                 let candidate = key
                 clearKey()
                 connection.verify(replacement: candidate, customEndpoint: provider == .custom ? proposed : nil)
@@ -330,9 +333,9 @@ struct ReceiptAISettingsView: View {
     private var testDisclosure: String {
         if provider == .custom {
             let host = enteringKey ? proposed?.url.host : connection.endpoint?.url.host
-            return "Verification sends the API key and a fictional image to \(host ?? "the selected server"). The model list is requested after verification. Only use a server you trust. API charges may apply."
+            return "Verification sends the API key and a small test image to \(host ?? "the selected server"). The model list is requested after verification. Only use a server you trust. API charges may apply."
         }
-        return "Verification sends one fictional test image to \(provider.name) using your API allowance. The model list is requested after verification. API charges may apply. Your receipts stay on this device during the test."
+        return "Verification sends one small test image to \(provider.name) using your API allowance. The model list is requested after verification. API charges may apply. Your receipts stay on this device during the test."
     }
 
     private var statusIcon: String {

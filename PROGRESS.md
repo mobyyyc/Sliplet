@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-25 · API connection check
+
+[Connection checks](docs/PHASE35_RECOGNITION.md#p35-25--api-connection-check) accept completed image-request replies without grading transcription. No real receipts or live accounts used.
+
 ## P35-24 · Photo reader preferences and model discovery
 
 [Reader settings](docs/PHASE35_RECOGNITION.md#p35-24--photo-reader-preferences-and-model-discovery) now separate the photo default, connection management and one-photo overrides. Receipt uploads remain explicit.

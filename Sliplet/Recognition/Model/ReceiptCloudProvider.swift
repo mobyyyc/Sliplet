@@ -101,7 +101,7 @@ extension ReceiptAIModel {
         return request
     }
 
-    func candidate(_ data: Data) throws -> Data {
+    func completedText(_ data: Data) throws -> Data {
         if provider == .gemini { return try ReceiptModelAdapter.candidate(from: data) }
         guard data.count <= ReceiptModelPayload.maxBytes,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -123,7 +123,12 @@ extension ReceiptAIModel {
         }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix("```json\n"), text.hasSuffix("```") { text = String(text.dropFirst(8).dropLast(3)) }
-        let bytes = Data(text.utf8)
+        return Data(text.utf8)
+    }
+
+    func candidate(_ data: Data) throws -> Data {
+        let bytes = try completedText(data)
+        if provider == .gemini { return bytes }
         guard (try? JSONSerialization.jsonObject(with: bytes)) is [String: Any] else { throw ReceiptAIError.invalidResponse }
         return bytes
     }

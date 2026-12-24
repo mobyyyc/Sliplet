@@ -19,6 +19,7 @@
 - P35-22 · [Cloud provider selection](docs/PHASE35_RECOGNITION.md#p35-22--cloud-provider-selection) implemented. Further OCR tuning deferred.
 - P35-23 · [Custom Chat Completions](docs/PHASE35_RECOGNITION.md#p35-23--custom-chat-completions) with endpoint verification and separate Keychain storage.
 - P35-24 · [Photo reader preferences and model discovery](docs/PHASE35_RECOGNITION.md#p35-24--photo-reader-preferences-and-model-discovery).
+- P35-25 · [API connection check](docs/PHASE35_RECOGNITION.md#p35-25--api-connection-check). No cloud accuracy benchmark.
 
 ## Phase 32 · From capture to retrieval
 

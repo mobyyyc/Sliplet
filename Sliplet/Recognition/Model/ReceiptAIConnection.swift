@@ -20,7 +20,7 @@ enum ReceiptAIError: String, Error, Codable, Sendable, Equatable {
         case .offline: "No connection. Check your internet access and try again."
         case .serviceUnavailable: "The provider could not complete the request. Try again later."
         case .timedOut: "The connection test timed out. You can try again."
-        case .invalidResponse: "The model did not pass the fictional image check. It has not been verified."
+        case .invalidResponse: "No complete reply to the test image. Check the model and API format."
         case .secureStorage: "Secure key storage is unavailable. Unlock your device and try again."
         }
     }
@@ -174,7 +174,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
         switch status {
         case .disconnected: "Not connected"
         case .unverified: "Not verified"
-        case .checking: "Checking fictional image…"
+        case .checking: "Testing connection…"
         case .verified: enabled ? "Ready · last check passed" : "Verified · AI disabled"
         case .failed(let error): error.message
         }

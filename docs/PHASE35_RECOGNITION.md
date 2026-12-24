@@ -649,3 +649,14 @@ image support. A new model must pass the fictional image test and be enabled
 before use. Fast switching is restricted to verified choices for the same
 credential. A key replacement clears that history. The simulator checks use
 fictional data, not live model quality or account access.
+
+### P35-25 · API connection check
+
+Scope is connectivity only. Test connection sends a generated 128 × 128
+PNG with a black square to the selected model. No saved or pending receipt
+is used. The API may charge for this request. A successful HTTP response
+must include a completed, nonempty text reply in the provider's protocol.
+No merchant, amount, line item or exact phrase is scored. The check does
+not establish whether a server actually inspected the pixels or can read
+receipts accurately. Real receipt imports still require structured results,
+separate upload consent and review. No live provider comparison is planned.

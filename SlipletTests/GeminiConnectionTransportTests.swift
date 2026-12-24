@@ -52,8 +52,8 @@ private final class FictionalGeminiProtocol: URLProtocol, @unchecked Sendable {
             catch { XCTAssertEqual(error as? ReceiptAIError, expected) }
         }
     }
-    func testTransportAcceptsOnlyValidImageReading() async throws {
-        let text = "{\"merchant\":\"SLIPLET TEST\",\"total\":\"1.00\",\"items\":[{\"description\":\"TEST APPLES\",\"amount\":\"1.00\"}]}"
+    func testTransportAcceptsCompletedProbeReply() async throws {
+        let text = #"{"ok":true}"#
         let bytes = try JSONSerialization.data(withJSONObject: ["candidates": [["finishReason":"STOP","content":["parts":[["text":text]]]]]])
         try await run(bytes: bytes)
     }
