@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-29 · Line controls
+
+[Simulator results](docs/PHASE35_RECOGNITION.md#p35-29--line-controls) reproduced the 24-photo baseline twice. Among 105 price-anchored probes, automatic crops gained 3 pairs and lost 27. On four transcribed rows from one photo the parser matched 4, tight crops matched 2 and full-page recognition matched 3. Keep the production reader unchanged.
+
 ## P35-28 · Stage trace
 
 [Two simulator replays](docs/PHASE35_RECOGNITION.md#p35-28--stage-trace) reproduced 87 exact item pairs and 14 correct totals. No input hit the replay size cap. Of 67 missed items, 34 had price evidence only and 22 had separated name and price evidence. No production change.

@@ -714,7 +714,7 @@ private struct PhotoOnlyReceipt {
         report.routes["text" + group] = entry
     }
 
-    private func traceStages(_ bytes: Data, label: ReceiptStore.EvaluationLabel, report: inout Report) throws {
+    private func traceStages(_ bytes: Data, controls: [LineControls.Reference]?, label: ReceiptStore.EvaluationLabel, report: inout Report) throws {
         let start = ProcessInfo.processInfo.systemUptime
         let image = try ReceiptImage.decodeOriginal(bytes)
         var prepared: ReceiptPhotoPreprocessor?
@@ -744,6 +744,11 @@ private struct PhotoOnlyReceipt {
             }
         }
         try trace.inspect(read.lines, grouped: grouped, parsed: parsed, draft: draft, expected: label.fields)
+        if let controls {
+            try LineControls.inspect(image, prepared: prepared, lines: read.lines, expected: label.fields,
+                actual: fields, trace: &trace, references: controls.filter { $0.sha256 == label.sha256 },
+                times: &report.times["lineOCR", default: []])
+        }
         let key = label.checked ? "trace_checked" : "trace_other"
         var entry = report.routes[key, default: Comparison()]
         let single = entry.add(read.lines, label.fields, versus: nil, merged: fields)
@@ -755,7 +760,7 @@ private struct PhotoOnlyReceipt {
         report.routes[key] = entry
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, trace: Bool, textModel: Bool, direct: Bool, documents: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, trace: Bool, controls: [LineControls.Reference]?, textModel: Bool, direct: Bool, documents: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
         let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -779,7 +784,7 @@ private struct PhotoOnlyReceipt {
             guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
             if trace {
                 guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; continue }
-                try autoreleasepool { try traceStages(bytes, label: label, report: &report) }
+                try autoreleasepool { try traceStages(bytes, controls: controls, label: label, report: &report) }
                 continue
             }
             if audit {
@@ -873,6 +878,16 @@ private struct PhotoOnlyReceipt {
             }
         }
         try reader.finish()
+        if let controls {
+            guard report.routes.values.reduce(0, { $0 + $1.score.events["manual.rows", default: 0] }) == controls.count else {
+                throw ReceiptValidationError.invalidEvidence
+            }
+            let times = report.times.removeValue(forKey: "lineOCR")?.sorted() ?? []
+            if !times.isEmpty {
+                report.audit["cropMedianMS"] = Int(times[times.count / 2])
+                report.audit["cropP95MS"] = Int(times[Int(ceil(Double(times.count) * 0.95)) - 1])
+            }
+        }
         for (name, times) in report.times {
             let values = times.sorted(), n = times.count
             for group in ["_checked", "_other"] {
@@ -1099,8 +1114,13 @@ private struct PhotoOnlyReceipt {
         let totals = FileManager.default.fileExists(atPath: root.appendingPathComponent("totals").path)
         let regions = FileManager.default.fileExists(atPath: root.appendingPathComponent("regions").path)
         let audit = FileManager.default.fileExists(atPath: root.appendingPathComponent("audit").path)
+        let referenceURL = root.appendingPathComponent("verified.json")
+        let controls: [LineControls.Reference]? = FileManager.default.fileExists(atPath: root.appendingPathComponent("line-controls").path)
+            ? (FileManager.default.fileExists(atPath: referenceURL.path)
+                ? try JSONDecoder().decode([LineControls.Reference].self, from: Data(contentsOf: referenceURL)) : []) : nil
         let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple,
-                                        trace: trace, textModel: textModel, direct: direct, documents: documents, scales: scales, totals: totals,
+                                        trace: trace, controls: controls,
+                                        textModel: textModel, direct: direct, documents: documents, scales: scales, totals: totals,
                                         geometry: FileManager.default.fileExists(atPath: root.appendingPathComponent("geometry").path),
                                         regions: regions, audit: audit)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)

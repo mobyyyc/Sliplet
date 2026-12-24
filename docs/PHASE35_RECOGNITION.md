@@ -947,3 +947,54 @@ from image decode through draft construction, excluding tracing and scoring.
 Next verify missing names, unique adjacent pairs and ambiguous repeated
 prices with manually checked line crops and parser controls. No conclusions
 about character accuracy or ground-truth relationships without those labels.
+
+## P35-29 · Line controls
+
+Run the simulator evaluation with `--line-controls` instead of `--trace-stages`.
+Add `--verified-lines <private-file>` for the manual subset. Each entry in
+the JSON array has the image digest `sha256` in base64 and ordered `parts`
+with literal `text` and a normalized upright lower-left `box` (x, y, width,
+height). Put the line price last. Keep this file beside the private local
+export, outside Git. Only counts and timing summaries leave the runner.
+
+Two iOS 27 simulator replays of all 24 development photos reproduced 87/154
+strict pairs and 14/24 totals. The second baseline median and p95 were
+1287 and 1469 ms per photo. The controls never change that draft.
+
+| Same reference subset | Full page | Isolated grouped row | Original band OCR then parser |
+| --- | ---: | ---: | ---: |
+| Checked, 70 | 40 | 33 | 26 |
+| Other finished, 35 | 24 | 17 | 14 |
+| Combined, 105 | 64 | 50 | 40 |
+
+The automatic probe uses the expected amount to find one unique raw OCR
+occurrence. It excludes 32 repeated references, 13 ambiguous observations
+and 4 absent amounts. It cannot estimate price recall or establish identity.
+Expand the anchor vertically by 30% per side across the page, undo deskew,
+then read the enclosing upright original rectangle without language correction.
+Of 105 bands, 47 yielded multiple rows and 2 yielded none. The amount
+reappeared in 95. Of 41 baseline misses, 3 matched after cropping (2 on
+single-row reads). Of 64 baseline hits, 27 were lost. Isolating the existing
+grouped row alone lost 14 and gained none, so loss of context matters too.
+Median and p95 were 292 and 333 ms per additional OCR call excluding crop
+rendering. Synthetic aligned columns using corrected names and amounts
+matched 151/154. This measures parser compatibility with simplified input.
+
+### Manual subset
+
+Inspect separated, shuffled glyphs and column spans from one checked photo.
+Four lines agreed with the saved descriptions and prices. Exclude one
+disputed character on a fifth line. This convenience sample favors legible
+single-line purchases. The private sidecar records four column boxes per
+line. Replay the literal columns through the parser (O0) and independently
+read the tight original crop (O5). The manual control ran on replay two.
+
+- O0 matched 4/4 pairs. Full-page recognition matched 3/4.
+- O5 read 4/4 amounts, matched 2/4 normalized literal rows and produced
+  2/4 strict pairs. All four failed one-to-one column alignment for text
+  and geometry swaps. Skip those swaps. No character or layout attribution
+  for the remaining cases.
+- No evidence here supports blanket line rereading. In P35-30 compare
+  production and replay pixels first. Confirm failures on additional layouts,
+  including split names and repeated prices, before selecting small-text
+  regions. Keep unsupported cases unscored. No device or held-out claims.

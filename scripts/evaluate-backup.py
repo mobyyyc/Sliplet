@@ -43,6 +43,11 @@ def run(root, args):
     build = root / "build"
     common = ["-destination", destination, "-only-testing:" + SUITE, "-parallel-testing-enabled", "NO"]
 
+    if args.line_controls:
+        common.append("-only-testing:SlipletTests/LineControlTests")
+        (root / "line-controls").touch()
+        if args.verified_lines:
+            shutil.copyfile(args.verified_lines, root / "verified.json")
     if args.trace_stages:
         common.append("-only-testing:SlipletTests/RecognitionTraceTests")
         (root / "trace").touch()
@@ -136,6 +141,9 @@ def run(root, args):
             events = score.get("events", {})
             def count(prefix):
                 return sum(value for name, value in events.items() if name.startswith(prefix))
+            if args.line_controls and (count("anchor.") != score.get("expectedItems", 0)
+                    or events.get("anchor.located", 0) != events.get("kept.attempted", 0) + events.get("missed.attempted", 0)):
+                raise SystemExit("Incomplete line controls.")
             if (count("item.") != score.get("expectedItems", 0)
                     or count("total.") != score.get("attempted", 0)
                     or count("extra.") + score.get("correctItems", 0) != score.get("predictedItems", 0)):
@@ -186,15 +194,21 @@ if __name__ == "__main__":
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
+    comparison.add_argument("--line-controls", action="store_true", help="Probe isolated parser rows and original line crops")
     comparison.add_argument("--trace-stages", action="store_true", help="Audit Vision evidence through review without model calls")
     comparison.add_argument("--vision-text-model", action="store_true", help="AFM 3 Core Advanced with Vision text and coordinates only")
     comparison.add_argument("--direct-photo", action="store_true", help="AFM 3 Core Advanced original photo only")
     comparison.add_argument("--documents", action="store_true", help="Compare text Vision with document lines and table hints")
     comparison.add_argument("--vision-scales", action="store_true", help="Compare Vision rendering and row geometry")
     comparison.add_argument("--apple-comparison", action="store_true", help="Pair Vision with independent local Apple model policies")
+    parser.add_argument("--verified-lines", type=Path, help="Private hand-transcribed JSON for --line-controls")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--simulator", required=True, help="iOS Simulator UDID")
     options = parser.parse_args()
+    if options.verified_lines and (not options.line_controls or options.smoke):
+        parser.error("--verified-lines requires --line-controls and an archive")
+    if options.line_controls:
+        options.trace_stages = True
     if options.total_geometry:
         options.total_comparison = True
     if options.smoke == bool(options.archive):
