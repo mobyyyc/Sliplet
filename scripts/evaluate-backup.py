@@ -43,6 +43,11 @@ def run(root, args):
     build = root / "build"
     common = ["-destination", destination, "-only-testing:" + SUITE, "-parallel-testing-enabled", "NO"]
 
+    if args.item_comparison:
+        (root / "source").mkdir(mode=0o700)
+        (root / "source" / "items").touch()
+        common.extend("-only-testing:SlipletTests/" + suite for suite in
+                      ("ReceiptPurchaseAssemblyTests", "ReceiptRetailerParserTests", "ReceiptSummaryParserTests", "ReceiptModelTests"))
     if args.source_replay:
         common.extend("-only-testing:SlipletTests/" + suite for suite in
                       ("ReceiptSourceSnapshotTests", "FrozenReceiptSourceTests", "ReceiptPhotoPreprocessorTests"))
@@ -177,11 +182,15 @@ def run(root, args):
             raise SystemExit("No eligible photos for stage trace.")
         report.pop("reviewed")
         report.pop("finishedWithoutCheck")
-    if args.resolution or args.vision_text_model or args.direct_photo or args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
+    if args.item_comparison or args.resolution or args.vision_text_model or args.direct_photo or args.documents or args.apple_comparison or args.vision_scales or args.total_comparison or args.total_regions:
         routes = report["routes"]
         if (args.apple_comparison and not report["modelAvailable"]) or not routes:
             raise SystemExit("No local model or eligible photos for comparison.")
         names = ("vision", "existing", "items")
+        if args.item_comparison:
+            names = ("legacy", "linked")
+            if sum(v["score"]["attempted"] for k, v in routes.items() if k.startswith("legacy_")) != report["audit"].get("visionCalls", 0):
+                raise SystemExit("Missing native read.")
         if args.resolution:
             names = ("native", "replay", "two", "four")
         if args.vision_text_model:
@@ -231,6 +240,7 @@ if __name__ == "__main__":
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
+    comparison.add_argument("--item-comparison", action="store_true", help="Compare purchase links on shared native Vision observations")
     comparison.add_argument("--source-replay", action="store_true", help="Freeze native reads and verify a second run without OCR")
     comparison.add_argument("--resolution", action="store_true", help="Pair native Vision pixels with PNG replay and two or four tiles")
     comparison.add_argument("--line-controls", action="store_true", help="Probe isolated parser rows and original line crops")

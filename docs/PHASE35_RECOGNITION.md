@@ -1107,3 +1107,46 @@ replay. Timings include snapshot I/O, grouping and draft creation, excluding
 archive reads, verification and scoring. Capture also includes preparation
 and OCR. These are development measurements on exposed photos, with no
 held-out or physical device claims.
+
+## P35-32 · Purchase links
+
+The parser rotates grouping coordinates only when vertical boxes, price
+alignment and neighboring names agree. Original observations remain intact.
+A barcode and price can share a separate row from the name when only one
+direction fits the run. Printed quantity and rate lines require nearby
+unclaimed sources, a separate amount column and a consistent extension.
+Multibuy pricing supplies no inferred unit price. A signed numeric coupon
+can reference the immediately preceding matching SKU in the same price
+column, including repeated purchases.
+
+Run `scripts/evaluate-backup.py --item-comparison` with the simulator and
+local evaluation archive. Both parsers consume the same native Vision read
+per photo. The first parser alternates by photo. Times cover image decoding,
+preparation, OCR, grouping and draft creation, excluding archive I/O,
+scoring, retries and UI. Parser times include grouping and draft creation.
+
+| 24 exposed development photos | Legacy | Linked |
+| --- | ---: | ---: |
+| Exact normalized name and amount with currency | 88/154 | 102/154 |
+| Checked / other pair hits | 52/96 + 36/58 | 61/96 + 41/58 |
+| Predicted items | 130 | 159 |
+| Pair precision / recall / F1 | 67.7% / 57.1% / 62.0% | 64.2% / 66.2% / 65.2% |
+| Amount hits ignoring name | 108 | 135 |
+| Quantity on matched pair | 3/37 | 10/37 |
+| Unit / unit price on matched pair | 3/14 + 3/21 | 7/14 + 7/21 |
+| Signed discounts / annotated ownership hits | 3/9 + 0/5 | 6/9 + 3/5 |
+| Correct / wrong / missing totals | 14 / 2 / 8 | 17 / 2 / 5 |
+| Median / p95 ms per photo | 946 / 1156 | 972 / 1153 |
+| Parser median / p95 ms | 101 / 158 | 108 / 162 |
+
+Six photos gained exact pairs. Fourteen additional reference items matched,
+none were lost, and neither route reused a line source. Unmatched predictions
+rose from 42 to 57. Exact scoring counts any transcription difference as
+a miss. Equal name and amount duplicates are consumed in order, so individual
+ownership can remain ambiguous. Quantity relation F1 rose from 14.3% to
+38.5% (5 to 15 proposals). Four discounts have no ownership label, so scope
+precision is unresolved. Manual review remains required. These simulator
+measurements provide no held-out accuracy or device timing guarantee.
+
+The paired run passed 99 tests with two skipped. A separate source replay
+verified 24/24 first passes without repeating OCR.

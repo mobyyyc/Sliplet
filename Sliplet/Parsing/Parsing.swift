@@ -115,7 +115,7 @@ enum ExactInput {
 }
 
 enum ReceiptParser {
-    static let version = "p35-14-item-assembly-0.11.0"
+    static let version = "p35-32-purchase-links-0.12.0"
     struct Row { var text: String; var ids: [UUID]; var center: Double; var height: Double; var parts: [ReceiptOCRLine] }
     static func matches(_ pattern: String, _ text: String) -> [NSTextCheckingResult] {
         (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
@@ -124,7 +124,8 @@ enum ReceiptParser {
         guard let match = matches(pattern, text).first, let range = Range(match.range, in: text) else { return nil }
         return String(text[range])
     }
-    static func rows(_ lines: [ReceiptOCRLine]) -> [Row] {
+    static func rows(_ input: [ReceiptOCRLine], purchaseLayout: Bool = true) -> [Row] {
+        let lines = purchaseLayout ? purchaseCoordinates(input) : input
         // Without complete geometry, input order is the only trustworthy ordering.
         if lines.contains(where: { $0.boundingBox == nil }) {
             return lines.enumerated().map { index, line in
@@ -773,7 +774,7 @@ enum ReceiptParser {
         parseRows(observations, grouped: rows(observations))
     }
 
-    static func parseRows(_ observations: [ReceiptOCRLine], grouped: [Row], recoverTiltedTotal: Bool = true) -> ParsedReceipt {
+    static func parseRows(_ observations: [ReceiptOCRLine], grouped: [Row], recoverTiltedTotal: Bool = true, linkPurchases: Bool = true) -> ParsedReceipt {
         var result = ParsedReceipt()
         // The early header can select a retailer when its matches agree.
         let merchantEvidence = merchantHeader(in: grouped).compactMap { row in
@@ -797,7 +798,8 @@ enum ReceiptParser {
         if observations.contains(where: { $0.boundingBox == nil }) {
             issue("geometry_incomplete", observations.filter { $0.boundingBox == nil }.map(\.id))
         }
-        let interpreted = interpretationRows(grouped, knownRetailer: merchantMatch != nil,
+        let itemRows = linkPurchases ? barcodeRows(grouped) : grouped
+        let interpreted = interpretationRows(itemRows, knownRetailer: merchantMatch != nil,
                                              recoverTiltedTotal: recoverTiltedTotal)
         let flags = priceFlags(interpreted)
         // A short leading number is not sufficient. Require another distinct
@@ -808,7 +810,7 @@ enum ReceiptParser {
                   monetaryTokens(row.text).count == 1 else { return nil }
             return (code, x)
         }
-        for row in interpreted {
+        for (rowIndex, row) in interpreted.enumerated() {
             let text = discountText(row.text.trimmingCharacters(in: .whitespacesAndNewlines)), upper = fieldText(text)
             // Pending quantity belongs only to the next purchase; every intervening boundary clears it.
             let previousQuantity = pendingQuantity; pendingQuantity = nil
@@ -904,9 +906,12 @@ enum ReceiptParser {
             // A standalone rate never supplies a purchase or a calculated extension.
             if first("^" + quantityPattern, upper) != nil { pendingQuantity = row; continue }
             // Costco prints coupon code / item code on signed discount rows.
+            let owner = linkPurchases && !finished && rowIndex > 0 && amount < 0 && tokens.count == 1
+                ? adjacentCoupon(row, previous: interpreted[rowIndex - 1], purchase: result.lines.last,
+                                 amount: amount, prefix: prefix) : nil
             let costcoCoupon = result.merchant == "COSTCO" && amount < 0 && tokens.count == 1
                 && ReceiptDiscountReferences.costcoItemCode(in: prefix) != nil
-            guard !prefix.isEmpty, costcoCoupon || first(#"\p{L}"#, prefix) != nil else {
+            guard !prefix.isEmpty, owner != nil || costcoCoupon || first(#"\p{L}"#, prefix) != nil else {
                 issue("unpaired_amount", row.ids); continue
             }
             let inlineQuantity = first(quantityPattern, prefix)
@@ -961,7 +966,8 @@ enum ReceiptParser {
             if kind == "discount", first(#"^(?:ORDER|BASKET|SUBTOTAL)\s+(?:DISCOUNT|COUPON)$"#, fieldText(prefix)) != nil {
                 line.discountScope = .subtotal
             }
-            if costcoCoupon { numericCostcoCoupons.insert(line.id) }
+            if let owner { line.discountScope = .item(owner) }
+            else if costcoCoupon { numericCostcoCoupons.insert(line.id) }
             result.lines.append(line)
         }
         if let pendingQuantity { issue("quantity_association_uncertain", pendingQuantity.ids) }
@@ -984,6 +990,7 @@ enum ReceiptParser {
         }
         recoverExplicitCountExtensions(&result, rows: grouped)
         recoverWeightedExtensions(&result, rows: grouped)
+        if linkPurchases { recoverPurchaseLinks(&result, rows: grouped) }
         if result.lines.contains(where: { $0.kind == "discount" }) {
             let references = ReceiptDiscountReferences(merchant: result.merchant, items: result.fields().items)
             var unresolved: Set<UUID> = []

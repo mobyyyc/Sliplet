@@ -490,6 +490,81 @@ private struct PhotoOnlyReceipt {
         report.audit["originalBoxes", default: 0] += snapshot.originalBoxes.count
     }
 
+    private func compareItems(_ lines: [ReceiptOCRLine], label: ReceiptStore.EvaluationLabel,
+                              visionMS: Double, report: inout Report) throws {
+        let beforeFirst = report.times["legacy", default: []].count.isMultiple(of: 2)
+        var drafts = [String: ReceiptFields]()
+        for route in beforeFirst ? ["legacy", "linked"] : ["linked", "legacy"] {
+            let start = ProcessInfo.processInfo.systemUptime
+            let linked = route == "linked"
+            let grouped = ReceiptParser.rows(lines, purchaseLayout: linked)
+            let parsed = ReceiptParser.parseRows(lines, grouped: grouped, linkPurchases: linked)
+            let fields = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).fields
+            let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            report.times[route, default: []].append(visionMS + elapsed)
+            report.times[route + "Parse", default: []].append(elapsed)
+            drafts[route] = fields
+            let sources = parsed.lines.flatMap(\.sourceLineIDs)
+            guard Set(sources).isSubset(of: Set(lines.map(\.id))) else { throw ReceiptValidationError.invalidEvidence }
+            report.audit[route + "Reused", default: 0] += sources.count - Set(sources).count
+        }
+        let group = label.checked ? "_checked" : "_other"
+        var base: Score?
+        var hits = Set<UUID>()
+        for route in ["legacy", "linked"] {
+            let fields = try XCTUnwrap(drafts[route])
+            let key = route + group
+            var entry = report.routes[key, default: Comparison()]
+            let score = entry.add(lines, label.fields, versus: base, merged: fields)
+            if base == nil { base = score }
+            var remaining = fields.items
+            var match = [UUID: UUID]()
+            func count(_ key: String, _ value: Int = 1) { entry.score.events[key, default: 0] += value }
+            for item in label.fields.items {
+                if item.quantity != nil { count("quantity") }
+                if item.unitPrice != nil { count("rate") }
+                if item.unit != nil { count("unit") }
+                guard item.amount != nil, item.description?.isEmpty == false,
+                      let i = remaining.firstIndex(where: { LineControls.hit([$0], item) }) else { continue }
+                let predicted = remaining.remove(at: i)
+                match[item.id] = predicted.id
+                if let q = item.quantity, let actual = predicted.quantity,
+                   Decimal(q.coefficient) * pow(Decimal(10), Int(actual.scale)) == Decimal(actual.coefficient) * pow(Decimal(10), Int(q.scale)) {
+                    count("quantityHit")
+                }
+                if let p = item.unitPrice, p == predicted.unitPrice { count("rateHit") }
+                if let u = item.unit, u.uppercased() == predicted.unit?.uppercased() { count("unitHit") }
+            }
+            guard match.count == score.correctItems else { throw ReceiptValidationError.invalidEvidence }
+            count("quantitiesProposed", fields.items.filter { $0.quantity != nil }.count)
+            count("ratesProposed", fields.items.filter { $0.unitPrice != nil }.count)
+            let ids = Set(match.keys)
+            if route == "linked" {
+                count("gained", ids.subtracting(hits).count)
+                count("lost", hits.subtracting(ids).count)
+                if fields.total != label.fields.total && fields.total != nil && fields.total != drafts["legacy"]?.total { count("newWrong") }
+            }
+            hits = ids
+            var discounts = fields.adjustments.filter { $0.kind == .discount }
+            count("predictedDiscounts", discounts.count)
+            count("predictedScope", discounts.filter { $0.discountScope != nil }.count)
+            for d in label.fields.adjustments where d.kind == .discount {
+                count("discount")
+                if d.discountScope != nil { count("scope") }
+                let scope: ReceiptDiscountScope?
+                if case .item(let owner) = d.discountScope { scope = match[owner].map(ReceiptDiscountScope.item) }
+                else { scope = d.discountScope }
+                guard let amount = d.amount,
+                      let i = discounts.firstIndex(where: { $0.amount == amount && $0.discountScope == scope })
+                        ?? discounts.firstIndex(where: { $0.amount == amount }) else { continue }
+                count("discountHit")
+                if let scope, discounts[i].discountScope == scope { count("scopeHit") }
+                discounts.remove(at: i)
+            }
+            report.routes[key] = entry
+        }
+    }
+
     private func sourceReplay(_ bytes: Data, label: ReceiptStore.EvaluationLabel, folder: URL,
                               report: inout Report) throws {
         let url = folder.appendingPathComponent(label.sha256.map { String(format: "%02x", $0) }.joined())
@@ -503,6 +578,12 @@ private struct PhotoOnlyReceipt {
             let image = try ReceiptImage.decodeOriginal(bytes)
             let prepared = try ReceiptPhotoPreprocessor.prepare(image)
             let read = try ReceiptRecognitionJob().run(image, pixels: prepared?.pixels)
+            if FileManager.default.fileExists(atPath: folder.appendingPathComponent("items").path) {
+                report.audit["visionCalls", default: 0] += 1
+                let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+                try compareItems(read.lines, label: label, visionMS: elapsed, report: &report)
+                return
+            }
             let pass = ReceiptReadingPass(lines: read.lines, revision: read.revision, usesLanguageCorrection: false)
             snapshot = try ReceiptSourceSnapshot(pass, undoDeskew: prepared?.originalBox)
             let source = FrozenReceiptSource(imageDigest: label.sha256, pass: pass,
@@ -1047,6 +1128,10 @@ private struct PhotoOnlyReceipt {
         }
         for (name, times) in report.times {
             let values = times.sorted(), n = times.count
+            if name.hasSuffix("Parse"), !values.isEmpty {
+                report.audit[name + "MedianMS"] = Int((values[(n-1)/2] + values[n/2]) / 2)
+                report.audit[name + "P95MS"] = Int(values[Int(ceil(Double(n)*0.95))-1])
+            }
             for group in ["_checked", "_other"] {
                 report.routes[name+group]?.medianMS = Int((values[(n-1)/2] + values[n/2]) / 2)
                 report.routes[name+group]?.meanMS = Int(values.reduce(0,+) / Double(n))
@@ -1286,7 +1371,8 @@ private struct PhotoOnlyReceipt {
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke {
             if textModel { XCTAssertEqual(report.routes["text_checked"]?.score.failures, 0) }
-            let key = sourceFolder != nil ? "source_checked" : resolutionProbe ? "native_checked" : trace ? "trace_checked" : direct ? "direct_checked" : totals ? "after_checked" : "vision_checked"
+            let items = FileManager.default.fileExists(atPath: folder.appendingPathComponent("items").path)
+            let key = items ? "linked_checked" : sourceFolder != nil ? "source_checked" : resolutionProbe ? "native_checked" : trace ? "trace_checked" : direct ? "direct_checked" : totals ? "after_checked" : "vision_checked"
             if direct { XCTAssertEqual(report.routes[key]?.score.failures, 0) }
             XCTAssertEqual(sourceFolder != nil || resolutionProbe || trace || textModel || direct || regions || totals || apple || documents || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
         }

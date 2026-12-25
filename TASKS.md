@@ -29,7 +29,8 @@ and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-2
 [P35-29 line controls](docs/PHASE35_RECOGNITION.md#p35-29--line-controls) complete.
 [P35-30 resolution comparison](docs/PHASE35_RECOGNITION.md#p35-30--resolution-comparison) complete.
 [P35-31 source replay](docs/PHASE35_RECOGNITION.md#p35-31--source-replay) complete.
-Next is P35-32, match item names and prices using neighboring rows and local columns.
+[P35-32 purchase links](docs/PHASE35_RECOGNITION.md#p35-32--purchase-links) complete.
+Next is P35-33, separate totals, payments, taxes, subtotals and discounts and assess currency independently.
 
 ## Phase 32 · From capture to retrieval
 

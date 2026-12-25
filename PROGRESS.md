@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-32 · Complete
+
+[Purchase links](docs/PHASE35_RECOGNITION.md#p35-32--purchase-links) improved exact pairs from 88 to 102 of 154 on 24 exposed photos. F1 rose from 62.0% to 65.2% while precision fell from 67.7% to 64.2%. Quantity hits rose from 3 to 10 of 37 and discount ownership from 0 to 3 of 5. Simulator median rose from 946 to 972 ms. Source replay verified 24/24.
+
 ## P35-31 · Complete
 
 [Source replay](docs/PHASE35_RECOGNITION.md#p35-31--source-replay) verified 24/24 native first passes in a separate simulator run without OCR. All 3,402 tokens linked. Both runs matched 88/154 item pairs and 14/24 totals. Geometry now uses a shared pixel-independent projection. Recognition policy is unchanged.
