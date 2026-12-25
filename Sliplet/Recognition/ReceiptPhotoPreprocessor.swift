@@ -107,14 +107,27 @@ struct ReceiptPhotoPreprocessor {
         return Plan(angle: angle, shadows: shadows, soft: soft)
     }
 
+    var projection: Projection { Projection(source: source, canvas: canvas, angle: angle) }
+
     func originalBox(_ box: ReceiptOCRBox) throws -> ReceiptOCRBox {
-        guard angle != 0 else { return box }
-        let rect = CGRect(x: canvas.minX + box.x * canvas.width, y: canvas.minY + box.y * canvas.height,
-                          width: box.width * canvas.width, height: box.height * canvas.height)
-            .applying(CGAffineTransform(rotationAngle: -angle)).intersection(source)
-        let x = (rect.minX - source.minX) / source.width
-        let y = (rect.minY - source.minY) / source.height
-        return try ReceiptOCRBox(x: x, y: y, width: min(1 - x, rect.width / source.width),
-                                 height: min(1 - y, rect.height / source.height))
+        try projection.originalBox(box)
+    }
+
+    /// Geometry only, so original coordinates can be recovered without retaining pixels.
+    struct Projection: Codable, Sendable {
+        let source: CGRect
+        let canvas: CGRect
+        let angle: CGFloat
+
+        func originalBox(_ box: ReceiptOCRBox) throws -> ReceiptOCRBox {
+            guard angle != 0 else { return box }
+            let rect = CGRect(x: canvas.minX + box.x * canvas.width, y: canvas.minY + box.y * canvas.height,
+                              width: box.width * canvas.width, height: box.height * canvas.height)
+                .applying(CGAffineTransform(rotationAngle: -angle)).intersection(source)
+            let x = (rect.minX - source.minX) / source.width
+            let y = (rect.minY - source.minY) / source.height
+            return try ReceiptOCRBox(x: x, y: y, width: min(1 - x, rect.width / source.width),
+                                     height: min(1 - y, rect.height / source.height))
+        }
     }
 }

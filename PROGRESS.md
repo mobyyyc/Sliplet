@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-31 · Complete
+
+[Source replay](docs/PHASE35_RECOGNITION.md#p35-31--source-replay) verified 24/24 native first passes in a separate simulator run without OCR. All 3,402 tokens linked. Both runs matched 88/154 item pairs and 14/24 totals. Geometry now uses a shared pixel-independent projection. Recognition policy is unchanged.
+
 ## P35-31d · Price candidates
 
 The simulator audit identifies price spans inside tokens and counts rows with multiple amounts. A tested ownership helper leaves competing proposals unresolved. Eight focused tests passed. No production changes or private replay.

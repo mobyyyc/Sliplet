@@ -476,6 +476,58 @@ private struct PhotoOnlyReceipt {
         report.routes[key] = entry
     }
 
+    private func auditSource(_ snapshot: ReceiptSourceSnapshot, rows: [ReceiptSourceSnapshot.Row],
+                             report: inout Report) throws {
+        let prices = try rows.map { try $0.prices() }
+        let ids = prices.flatMap { $0.map(\.id) }
+        guard Set(ids).count == ids.count else { throw ReceiptValidationError.invalidEvidence }
+        report.audit["priceSpans", default: 0] += ids.count
+        report.audit["multiPriceRows", default: 0] += prices.filter { $0.count > 1 }.count
+        report.audit["sourceRows", default: 0] += rows.count
+        report.audit["linkedTokens", default: 0] += rows.reduce(0) { $0 + $1.spans.count }
+        report.audit["sourceLines", default: 0] += snapshot.pass.lines.count
+        report.audit["sourceTokens", default: 0] += snapshot.tokens.count
+        report.audit["originalBoxes", default: 0] += snapshot.originalBoxes.count
+    }
+
+    private func sourceReplay(_ bytes: Data, label: ReceiptStore.EvaluationLabel, folder: URL,
+                              report: inout Report) throws {
+        let url = folder.appendingPathComponent(label.sha256.map { String(format: "%02x", $0) }.joined())
+        let replay = FileManager.default.fileExists(atPath: folder.appendingPathComponent("replay").path)
+        let start = ProcessInfo.processInfo.systemUptime
+        let snapshot: ReceiptSourceSnapshot
+        if replay {
+            let frozen = try JSONDecoder().decode(FrozenReceiptSource.self, from: Data(contentsOf: url))
+            snapshot = try frozen.restore(for: label.sha256)
+        } else {
+            let image = try ReceiptImage.decodeOriginal(bytes)
+            let prepared = try ReceiptPhotoPreprocessor.prepare(image)
+            let read = try ReceiptRecognitionJob().run(image, pixels: prepared?.pixels)
+            let pass = ReceiptReadingPass(lines: read.lines, revision: read.revision, usesLanguageCorrection: false)
+            snapshot = try ReceiptSourceSnapshot(pass, undoDeskew: prepared?.originalBox)
+            let source = FrozenReceiptSource(imageDigest: label.sha256, pass: pass,
+                                             projection: prepared?.projection, adjustment: .init())
+            try JSONEncoder().encode(source).write(to: url, options: .withoutOverwriting)
+            report.audit["visionCalls", default: 0] += 1
+        }
+        let rows = try snapshot.linkedRows()
+        let parsed = replay ? ReceiptParser.parseRows(snapshot.pass.lines, grouped: rows.map(\.source))
+                            : ReceiptParser.parse(snapshot.pass.lines)
+        let fields = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).fields
+        report.times["source", default: []].append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        let signature = try snapshot.fingerprint(rows: rows, parsed: parsed)
+        let check = url.appendingPathExtension("check")
+        if replay {
+            guard try Data(contentsOf: check) == signature else { throw ReceiptValidationError.invalidEvidence }
+            report.audit["verified", default: 0] += 1
+        } else {
+            try signature.write(to: check, options: .withoutOverwriting)
+        }
+        try auditSource(snapshot, rows: rows, report: &report)
+        let key = label.checked ? "source_checked" : "source_other"
+        _ = report.routes[key, default: Comparison()].add(snapshot.pass.lines, label.fields, versus: nil, merged: fields)
+    }
+
     private func resolution(_ image: ReceiptImage, label: ReceiptStore.EvaluationLabel,
                             references: [LineControls.Reference], report: inout Report) throws {
         let prepared = try ReceiptPhotoPreprocessor.prepare(image)
@@ -499,16 +551,7 @@ private struct PhotoOnlyReceipt {
                     let pass = ReceiptReadingPass(lines: result.lines, revision: result.revision, usesLanguageCorrection: false)
                     let snapshot = try ReceiptSourceSnapshot(pass, undoDeskew: prepared?.originalBox)
                     let rows = try snapshot.linkedRows()
-                    let prices = try rows.map { try $0.prices() }
-                    let ids = prices.flatMap { $0.map(\.id) }
-                    guard Set(ids).count == ids.count else { throw ReceiptValidationError.invalidEvidence }
-                    report.audit["priceSpans", default: 0] += ids.count
-                    report.audit["multiPriceRows", default: 0] += prices.filter { $0.count > 1 }.count
-                    report.audit["sourceRows", default: 0] += rows.count
-                    report.audit["linkedTokens", default: 0] += rows.reduce(0) { $0 + $1.spans.count }
-                    report.audit["sourceLines", default: 0] += snapshot.pass.lines.count
-                    report.audit["sourceTokens", default: 0] += snapshot.tokens.count
-                    report.audit["originalBoxes", default: 0] += snapshot.originalBoxes.count
+                    try auditSource(snapshot, rows: rows, report: &report)
                 }
             } else {
                 read = try VisionScaleReplay.tiled(image, page: page, count: mode == "two" ? 2 : 4)
@@ -859,7 +902,7 @@ private struct PhotoOnlyReceipt {
         report.routes[key] = entry
     }
 
-    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, trace: Bool, resolutionProbe: Bool, controls: [LineControls.Reference]?, textModel: Bool, direct: Bool, documents: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
+    private func evaluate(_ url: URL, password: String, smoke: Bool, apple: Bool, trace: Bool, sourceFolder: URL?, resolutionProbe: Bool, controls: [LineControls.Reference]?, textModel: Bool, direct: Bool, documents: Bool, scales: Bool, totals: Bool, geometry: Bool, regions: Bool, audit: Bool) async throws -> Report {
         let reader = try LocalEvaluationFile(url: url, password: password)
         let permit = ReceiptOperationPermit()
         let manifest = try JSONDecoder().decode(ReceiptStore.EvaluationManifest.self,
@@ -881,6 +924,11 @@ private struct PhotoOnlyReceipt {
             }
             guard label.review.isFinished else { report.drafts += 1; continue }
             guard seen.insert(label.sha256).inserted else { report.duplicates += 1; continue }
+            if let sourceFolder {
+                guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; continue }
+                try autoreleasepool { try sourceReplay(bytes, label: label, folder: sourceFolder, report: &report) }
+                continue
+            }
             if resolutionProbe {
                 guard !ReceiptPDFSource.hasHeader(bytes) else { report.pdfs += 1; continue }
                 try autoreleasepool { try resolution(ReceiptImage.decodeOriginal(bytes), label: label,
@@ -1223,22 +1271,24 @@ private struct PhotoOnlyReceipt {
         let totals = FileManager.default.fileExists(atPath: root.appendingPathComponent("totals").path)
         let regions = FileManager.default.fileExists(atPath: root.appendingPathComponent("regions").path)
         let audit = FileManager.default.fileExists(atPath: root.appendingPathComponent("audit").path)
+        let folder = root.appendingPathComponent("source")
+        let sourceFolder = FileManager.default.fileExists(atPath: folder.path) ? folder : nil
         let resolutionProbe = FileManager.default.fileExists(atPath: root.appendingPathComponent("resolution").path)
         let referenceURL = root.appendingPathComponent("verified.json")
         let controls: [LineControls.Reference]? = resolutionProbe || FileManager.default.fileExists(atPath: root.appendingPathComponent("line-controls").path)
             ? (FileManager.default.fileExists(atPath: referenceURL.path)
                 ? try JSONDecoder().decode([LineControls.Reference].self, from: Data(contentsOf: referenceURL)) : []) : nil
         let report = try await evaluate(archive, password: password, smoke: smoke, apple: apple,
-                                        trace: trace, resolutionProbe: resolutionProbe, controls: controls,
+                                        trace: trace, sourceFolder: sourceFolder, resolutionProbe: resolutionProbe, controls: controls,
                                         textModel: textModel, direct: direct, documents: documents, scales: scales, totals: totals,
                                         geometry: FileManager.default.fileExists(atPath: root.appendingPathComponent("geometry").path),
                                         regions: regions, audit: audit)
         try JSONEncoder().encode(report).write(to: root.appendingPathComponent("report.json"), options: .atomic)
         if smoke {
             if textModel { XCTAssertEqual(report.routes["text_checked"]?.score.failures, 0) }
-            let key = resolutionProbe ? "native_checked" : trace ? "trace_checked" : direct ? "direct_checked" : totals ? "after_checked" : "vision_checked"
+            let key = sourceFolder != nil ? "source_checked" : resolutionProbe ? "native_checked" : trace ? "trace_checked" : direct ? "direct_checked" : totals ? "after_checked" : "vision_checked"
             if direct { XCTAssertEqual(report.routes[key]?.score.failures, 0) }
-            XCTAssertEqual(resolutionProbe || trace || textModel || direct || regions || totals || apple || documents || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
+            XCTAssertEqual(sourceFolder != nil || resolutionProbe || trace || textModel || direct || regions || totals || apple || documents || scales ? report.routes[key]?.score.attempted : report.reviewed.attempted, 1)
         }
     }
 }

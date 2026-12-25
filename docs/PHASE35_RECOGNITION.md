@@ -1076,3 +1076,34 @@ Given proposals keyed by item anchor, the ownership helper returns only
 one-to-one choices. Conflicts stay unresolved even if one claimant has
 alternatives. The caller keeps the original proposals. Generating item
 proposals and ranking candidate relationships remain for P35-32.
+
+## P35-31 · Source replay
+
+Run `scripts/evaluate-backup.py --source-replay --simulator <UDID> <archive>`.
+The first simulator run captures one native Vision pass per eligible photo.
+The second reloads the pass and transforms in a fresh test process, verifies
+the original image digest and regroups without image decoding or OCR.
+Both runs still need the archive for identity and scoring. Frozen data
+and separate check files live only in private temporary staging, removed
+on normal exit. A new invocation starts a new capture.
+
+Each photo must reproduce its raw pass, projected boxes, ordered source
+links, token ranges, price identities, parsed receipt, issues and draft
+fields. Normalize generated line IDs by position and remap discount
+references along with them. Compare the resulting fingerprint before
+scoring. The shared projection extracts the existing inverse deskew
+calculation without changing the production reading policy.
+
+The fictional smoke and 24-photo iOS simulator runs passed, including
+the source, frozen replay and preprocessor tests. All 24 photos matched
+individually. All 1,460 observations had original boxes. All 3,402 tokens
+linked across 872 rows. There were 315 price candidates and 24 rows with
+multiple candidates. Both runs returned 130 items, 88/154 exact pairs,
+14/24 correct totals, 2 wrong totals and 8 missing. The candidate ownership
+guard is tested separately. P35-32 will generate and evaluate item proposals.
+
+Median / p95 per photo was 967 / 1281 ms for capture and 117 / 192 ms for
+replay. Timings include snapshot I/O, grouping and draft creation, excluding
+archive reads, verification and scoring. Capture also includes preparation
+and OCR. These are development measurements on exposed photos, with no
+held-out or physical device claims.

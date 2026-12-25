@@ -43,6 +43,10 @@ def run(root, args):
     build = root / "build"
     common = ["-destination", destination, "-only-testing:" + SUITE, "-parallel-testing-enabled", "NO"]
 
+    if args.source_replay:
+        common.extend("-only-testing:SlipletTests/" + suite for suite in
+                      ("ReceiptSourceSnapshotTests", "FrozenReceiptSourceTests", "ReceiptPhotoPreprocessorTests"))
+        (root / "source").mkdir(mode=0o700)
     if args.resolution:
         common.append("-only-testing:SlipletTests/VisionScaleReplayTests")
         (root / "resolution").touch()
@@ -125,6 +129,24 @@ def run(root, args):
         threading.Thread(target=deliver, daemon=True).start()
     xcode("test-without-building", "-xctestrun", str(runner))
     report = json.loads((root / "report.json").read_bytes())
+    if args.source_replay:
+        (root / "source" / "replay").touch()
+        if password is not None:
+            threading.Thread(target=deliver, daemon=True).start()
+        xcode("test-without-building", "-xctestrun", str(runner))
+        replay = json.loads((root / "report.json").read_bytes())
+        count = report["audit"].pop("visionCalls", 0)
+        if (not count or replay["audit"].pop("verified", 0) != count
+                or report["audit"] != replay["audit"]
+                or report["audit"]["linkedTokens"] != report["audit"]["sourceTokens"]
+                or sum(v["score"]["attempted"] for v in report["routes"].values()) != count
+                or report["routes"].keys() != replay["routes"].keys()):
+            raise SystemExit("Incomplete source replay.")
+        for key, route in report["routes"].items():
+            if route["score"] != replay["routes"][key]["score"]:
+                raise SystemExit("Source replay score changed.")
+        report = dict(audit=report["audit"], captured=count, verified=count,
+                      native=report["routes"], replay=replay["routes"])
     if args.make_local_copy:
         if not args.smoke:
             publish(local, target)
@@ -209,6 +231,7 @@ if __name__ == "__main__":
     comparison.add_argument("--total-regions", action="store_true", help="Compare high-resolution total crops")
     comparison.add_argument("--total-geometry", action="store_true", help="Compare tilted total pairing on shared Vision lines")
     comparison.add_argument("--total-comparison", action="store_true", help="Compare total matching on shared Vision lines")
+    comparison.add_argument("--source-replay", action="store_true", help="Freeze native reads and verify a second run without OCR")
     comparison.add_argument("--resolution", action="store_true", help="Pair native Vision pixels with PNG replay and two or four tiles")
     comparison.add_argument("--line-controls", action="store_true", help="Probe isolated parser rows and original line crops")
     comparison.add_argument("--trace-stages", action="store_true", help="Audit Vision evidence through review without model calls")

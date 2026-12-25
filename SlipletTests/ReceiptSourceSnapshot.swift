@@ -6,7 +6,7 @@ import XCTest
 struct ReceiptSourceSnapshot {
     /// Ranges use the source line's UTF-16 offsets, like the parser's regex matches.
     struct Token: Identifiable {
-        struct ID: Hashable {
+        struct ID: Hashable, Codable {
             let lineID: UUID
             let range: NSRange
         }
@@ -15,7 +15,7 @@ struct ReceiptSourceSnapshot {
     }
 
     struct Price: Identifiable {
-        struct ID: Hashable {
+        struct ID: Hashable, Codable {
             let lineID: UUID
             let range: NSRange
         }
@@ -39,7 +39,7 @@ struct ReceiptSourceSnapshot {
     }
 
     struct Row {
-        struct Span: Equatable {
+        struct Span: Equatable, Codable {
             let tokenID: Token.ID
             let range: NSRange
         }

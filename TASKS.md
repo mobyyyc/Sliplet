@@ -28,7 +28,8 @@ P35-26 and the two P35-27 generation comparisons are complete. Combined input
 and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-28--stage-trace) complete.
 [P35-29 line controls](docs/PHASE35_RECOGNITION.md#p35-29--line-controls) complete.
 [P35-30 resolution comparison](docs/PHASE35_RECOGNITION.md#p35-30--resolution-comparison) complete.
-P35-31a through P35-31d complete. Next is P35-31e, validate frozen source replay without new OCR.
+[P35-31 source replay](docs/PHASE35_RECOGNITION.md#p35-31--source-replay) complete.
+Next is P35-32, match item names and prices using neighboring rows and local columns.
 
 ## Phase 32 · From capture to retrieval
 
