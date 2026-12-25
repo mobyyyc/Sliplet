@@ -1066,3 +1066,13 @@ between observations. Each source observation must occur exactly once,
 including blank observations with no tokens. Missing geometry retains
 the parser's input-order fallback. The audit adds only aggregate row
 and linked token counts. Price assignment remains pending.
+
+## P35-31d · Price candidates
+
+Each amount accepted by the existing money parser retains its exact raw
+substring, row range, enclosing token ID and observation-local UTF-16 range.
+The native audit rejects duplicate source spans and reports aggregate counts.
+Given proposals keyed by item anchor, the ownership helper returns only
+one-to-one choices. Conflicts stay unresolved even if one claimant has
+alternatives. The caller keeps the original proposals. Generating item
+proposals and ranking candidate relationships remain for P35-32.

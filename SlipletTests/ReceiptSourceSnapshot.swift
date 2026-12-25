@@ -14,6 +14,30 @@ struct ReceiptSourceSnapshot {
         let text: Substring
     }
 
+    struct Price: Identifiable {
+        struct ID: Hashable {
+            let lineID: UUID
+            let range: NSRange
+        }
+        let id: ID
+        let tokenID: Token.ID
+        let rowRange: NSRange
+        let raw: Substring
+        let minorUnits: Int64
+    }
+
+    /// Leave both sides unresolved on conflict, regardless of proposal order.
+    static func uniquePrices(_ proposals: [Token.ID: Set<Price.ID>]) -> [Token.ID: Price.ID] {
+        var owners = [Price.ID: Int]()
+        for choices in proposals.values {
+            for choice in choices { owners[choice, default: 0] += 1 }
+        }
+        return proposals.compactMapValues { choices in
+            guard choices.count == 1, let choice = choices.first, owners[choice] == 1 else { return nil }
+            return choice
+        }
+    }
+
     struct Row {
         struct Span: Equatable {
             let tokenID: Token.ID
@@ -21,6 +45,24 @@ struct ReceiptSourceSnapshot {
         }
         let source: ReceiptParser.Row
         let spans: [Span]
+
+        func prices() throws -> [Price] {
+            var index = 0
+            var result = [Price]()
+            for match in ReceiptParser.monetaryTokens(source.text) {
+                let range = match.range
+                while index < spans.count && NSMaxRange(spans[index].range) <= range.location { index += 1 }
+                guard index < spans.count, NSIntersectionRange(spans[index].range, range) == range,
+                      let bounds = Range(range, in: source.text) else { throw ReceiptValidationError.invalidEvidence }
+                let span = spans[index]
+                let raw = source.text[bounds]
+                guard let amount = ReceiptParser.printedMoney(String(raw)) else { continue }
+                let start = span.tokenID.range.location + (range.location - span.range.location)
+                let id = Price.ID(lineID: span.tokenID.lineID, range: NSRange(location: start, length: range.length))
+                result.append(Price(id: id, tokenID: span.tokenID, rowRange: range, raw: raw, minorUnits: amount))
+            }
+            return result
+        }
     }
 
     /// Map parser UTF-16 offsets back to the pass without searching for repeated text.
@@ -73,6 +115,31 @@ struct ReceiptSourceSnapshot {
 }
 
 final class ReceiptSourceSnapshotTests: XCTestCase {
+    func testDistinctPriceSpansInsideOneToken() throws {
+        let line = ReceiptOCRLine(id: UUID(), text: "茶🍵  A:3.45/3.45 5.00% 2.00KG", engineConfidence: nil)
+        let snapshot = try ReceiptSourceSnapshot(.init(lines: [line], revision: 3, usesLanguageCorrection: false))
+        let prices = try snapshot.linkedRows().flatMap { try $0.prices() }
+        XCTAssertEqual(prices.map(\.minorUnits), [345, 345])
+        XCTAssertEqual(Set(prices.map(\.tokenID)).count, 1)
+        XCTAssertEqual(Set(prices.map(\.id)).count, 2)
+        for price in prices {
+            XCTAssertEqual(price.id.lineID, line.id)
+            let bounds = try XCTUnwrap(Range(price.id.range, in: line.text))
+            XCTAssertEqual(line.text[bounds], price.raw)
+        }
+    }
+
+    func testAmbiguousPricesHaveNoOwner() throws {
+        let lines = ["TEA 3.45", "TEA 3.45"].map { ReceiptOCRLine(id: UUID(), text: $0, engineConfidence: nil) }
+        let snapshot = try ReceiptSourceSnapshot(.init(lines: lines, revision: 3, usesLanguageCorrection: false))
+        let rows = try snapshot.linkedRows()
+        let ids = try rows.map { try XCTUnwrap($0.prices().first?.id) }
+        let a = snapshot.tokens[0].id, b = snapshot.tokens[2].id
+        XCTAssertTrue(ReceiptSourceSnapshot.uniquePrices([a: [ids[0]], b: [ids[0]]]).isEmpty)
+        XCTAssertTrue(ReceiptSourceSnapshot.uniquePrices([a: Set(ids), b: [ids[1]]]).isEmpty)
+        XCTAssertEqual(ReceiptSourceSnapshot.uniquePrices([a: [ids[0]], b: [ids[1]]]), [a: ids[0], b: ids[1]])
+    }
+
     func testRowsKeepRepeatedPurchasesInVisualOrder() throws {
         func part(_ text: String, _ x: Double, _ y: Double) throws -> ReceiptOCRLine {
             ReceiptOCRLine(id: UUID(), text: text, engineConfidence: nil,
@@ -90,6 +157,9 @@ final class ReceiptSourceSnapshotTests: XCTestCase {
                 String(row.source.text[try XCTUnwrap(Range(span.range, in: row.source.text))])
             }
             XCTAssertEqual(values, ["茶🍵", "TEA", "3.45"])
+            let price = try XCTUnwrap(row.prices().first)
+            XCTAssertEqual(price.id.range, NSRange(location: 0, length: 4))
+            XCTAssertEqual(price.rowRange, row.spans.last?.range)
             XCTAssertEqual(row.spans.last?.range, ReceiptParser.monetaryTokens(row.source.text).first?.range)
         }
     }

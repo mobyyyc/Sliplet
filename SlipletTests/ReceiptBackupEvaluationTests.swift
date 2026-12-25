@@ -499,6 +499,11 @@ private struct PhotoOnlyReceipt {
                     let pass = ReceiptReadingPass(lines: result.lines, revision: result.revision, usesLanguageCorrection: false)
                     let snapshot = try ReceiptSourceSnapshot(pass, undoDeskew: prepared?.originalBox)
                     let rows = try snapshot.linkedRows()
+                    let prices = try rows.map { try $0.prices() }
+                    let ids = prices.flatMap { $0.map(\.id) }
+                    guard Set(ids).count == ids.count else { throw ReceiptValidationError.invalidEvidence }
+                    report.audit["priceSpans", default: 0] += ids.count
+                    report.audit["multiPriceRows", default: 0] += prices.filter { $0.count > 1 }.count
                     report.audit["sourceRows", default: 0] += rows.count
                     report.audit["linkedTokens", default: 0] += rows.reduce(0) { $0 + $1.spans.count }
                     report.audit["sourceLines", default: 0] += snapshot.pass.lines.count

@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-31d · Price candidates
+
+The simulator audit identifies price spans inside tokens and counts rows with multiple amounts. A tested ownership helper leaves competing proposals unresolved. Eight focused tests passed. No production changes or private replay.
+
 ## P35-31c · Grouped rows
 
 Grouped row spans link back to source tokens in parser order. Six focused simulator tests passed, including repeated purchases and missing geometry. No private replay or production changes.
