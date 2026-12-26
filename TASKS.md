@@ -39,7 +39,8 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
 - P36-01 · Complete. Interruptible wallet paging, reversal and velocity-aware settling.
 - P36-02 · Complete. Settings consistency, available provider count and per-photo reader selection.
-- P36-03 · Proposed. Measure and improve search responsiveness.
+- P36-03 · Complete. Move typed searches off the main actor and reduce repeated matching.
+- P36-04 · Proposed. Clarify wallet scope in purchase overview and annual archive.
 
 - Wallet feedback follows the displayed page. Simulator paging regression passed. Physical timing still needs verification.
 

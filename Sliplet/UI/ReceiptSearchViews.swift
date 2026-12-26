@@ -194,6 +194,8 @@ struct ReceiptSearchResultsView: View {
                         }
                     }
                 }
+                .allowsHitTesting(!workspace.updatingSearch)
+                .accessibilityHidden(workspace.updatingSearch)
                 .listStyle(.insetGrouped).listSectionSpacing(16)
                 .autocorrectionDisabled()
                 .scrollDismissesKeyboard(.never)
@@ -246,10 +248,10 @@ struct ReceiptSearchResultsView: View {
                            hint: "Clears the store, tag, date and total filters.",
                            action: workspace.clearPurchaseFiltersForSearch)
         } else {
-            let hasQuery = !workspace.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasQuery = !workspace.displayedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ContentUnavailableView(hasQuery ? "No matches" : "No receipts here",
                 systemImage: hasQuery ? "magnifyingglass" : "doc.text",
-                description: Text(workspace.searchQuery.count > 512 ? "Use a shorter search." :
+                description: Text(workspace.displayedQuery.count > 512 ? "Use a shorter search." :
                     hasQuery ? "Try a different merchant, item or item code." :
                     workspace.hasBrowseFilters ? "Try clearing a filter." : "Try a merchant, item or item code."))
         }
@@ -334,7 +336,7 @@ struct ReceiptSearchResultsView: View {
                         .foregroundStyle(selected ? Color.primary : Color.secondary)
                         .accessibilityHidden(true)
                 }
-                SearchResultLabel(record: row.record, match: selecting ? nil : row.match, query: workspace.searchQuery)
+                SearchResultLabel(record: row.record, match: selecting ? nil : row.match, query: workspace.displayedQuery)
             }
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

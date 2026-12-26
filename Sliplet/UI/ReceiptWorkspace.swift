@@ -88,7 +88,27 @@ final class ReceiptWorkspace {
     var browsingFilter = ReceiptBrowsingFilter() { didSet { if browsingFilter != oldValue { refreshBrowsing(resetAnchor: true) } } }
     private var hasPurchaseFilters: Bool { merchantFilter != .all || monthFilter != .all || browsingFilter.active }
     var hasBrowseFilters: Bool { hasPurchaseFilters || includeArchived || collection != "All receipts" }
-    var searchQuery = "" { didSet { if searchQuery != oldValue { refreshBrowsing(resetAnchor: true, queryChanged: true) } } }
+    private var queryText = ""
+    private(set) var displayedQuery = ""
+    private(set) var updatingSearch = false
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+
+    // Programmatic changes (including dismissal) must update the snapshot synchronously.
+    var searchQuery: String {
+        get { queryText }
+        set {
+            guard newValue != queryText || updatingSearch else { return }
+            queryText = newValue
+            refreshBrowsing(resetAnchor: true, queryChanged: true)
+        }
+    }
+
+    func editSearchQuery(_ text: String) {
+        guard searching, active, !privacyCovered, text != queryText else { return }
+        queryText = text
+        refreshBrowsing(resetAnchor: true, queryChanged: true, typing: true)
+    }
+
     var searchFiltersExpanded = false
     var searchReturnID: String?
     var browseAnchor: ReceiptBrowsingAnchor?
@@ -396,22 +416,40 @@ final class ReceiptWorkspace {
         searchFiltersExpanded = false; searchReturnID = nil; browseAnchor = nil
         collection = "All receipts"; walletSettings = ReceiptWalletSettings()
     }
-    private func refreshBrowsing(resetAnchor: Bool = false, queryChanged: Bool = false) {
+    private func refreshBrowsing(resetAnchor: Bool = false, queryChanged: Bool = false, typing: Bool = false) {
         guard !updatingBrowseFilters else { return }
-        let previous = browsing
+        searchTask?.cancel()
+        searchTask = nil
         let filter = browsingFilter
-        let acceptsPurchase = filter.predicate()
-        browseDateTitle = filter.dateMode == .day ? filter.start.formatted(date: .abbreviated, time: .omitted) : filter.dateMode == .range ? filter.start.formatted(date: .abbreviated, time: .omitted) + " – " + filter.end.formatted(date: .abbreviated, time: .omitted) : nil
-        browseAmountTitle = filter.hasAmount ? filter.currency.code + " " + (filter.minimum.isEmpty ? "≤ " + filter.maximum : filter.maximum.isEmpty ? "≥ " + filter.minimum : filter.minimum + " – " + filter.maximum) : nil
-        let results = searchIndex.results(query: searchQuery, collection: collection,
-            includeArchived: includeArchived, merchant: merchantFilter, month: monthFilter, accepting: acceptsPurchase)
-        hasArchivedSearchMatch = results.isEmpty && !includeArchived && collection != "Archive"
-            && searchIndex.hasArchivedMatch(query: searchQuery, collection: collection, merchant: merchantFilter,
-                                            month: monthFilter, accepting: acceptsPurchase)
-        hasMatchOutsidePurchaseFilters = results.isEmpty && !hasArchivedSearchMatch && hasPurchaseFilters
-            && searchIndex.hasMatchIgnoringPurchaseFilters(query: searchQuery, collection: collection, includeArchived: includeArchived)
-        let today = ReceiptBrowsingPeriod.today()
-        browsing = ReceiptBrowsingSnapshot(results: results, monthTitles: browseMonthTitles, today: today)
+        if !queryChanged {
+            browseDateTitle = filter.dateMode == .day ? filter.start.formatted(date: .abbreviated, time: .omitted) : filter.dateMode == .range ? filter.start.formatted(date: .abbreviated, time: .omitted) + " – " + filter.end.formatted(date: .abbreviated, time: .omitted) : nil
+            browseAmountTitle = filter.hasAmount ? filter.currency.code + " " + (filter.minimum.isEmpty ? "≤ " + filter.maximum : filter.maximum.isEmpty ? "≥ " + filter.minimum : filter.minimum + " – " + filter.maximum) : nil
+        }
+        let request = ReceiptBrowseRequest(index: searchIndex, query: searchQuery, collection: collection,
+                                           includeArchived: includeArchived, merchant: merchantFilter,
+                                           month: monthFilter, filter: filter, monthTitles: browseMonthTitles,
+                                           today: ReceiptBrowsingPeriod.today())
+        if typing {
+            updatingSearch = true
+            // Main-actor cancellation and publication are serialized, even for A → B → A.
+            searchTask = Task { [weak self] in
+                guard let output = await request.typedResults(), !Task.isCancelled, let self else { return }
+                self.searchTask = nil
+                self.applyBrowsing(output, today: request.today, resetAnchor: true, queryChanged: true)
+            }
+        } else {
+            applyBrowsing(request.results(), today: request.today, resetAnchor: resetAnchor, queryChanged: queryChanged)
+        }
+    }
+
+    private func applyBrowsing(_ output: ReceiptBrowseRequest.Output, today: ReceiptDate,
+                               resetAnchor: Bool, queryChanged: Bool) {
+        let previous = browsing
+        updatingSearch = false
+        displayedQuery = searchQuery
+        hasArchivedSearchMatch = output.archived
+        hasMatchOutsidePurchaseFilters = output.outsideFilters
+        browsing = output.snapshot
         // Typing, clearing and dismissing search never change the papers underneath.
         if !queryChanged || walletGroupingDay != today {
             refreshWalletPapers(today: today, resetAnchor: resetAnchor && !queryChanged)

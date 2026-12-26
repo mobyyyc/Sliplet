@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P36-03 · Search responsiveness
+
+Typed edits now match and group an immutable in-memory snapshot off the main actor. A later edit, filter change, data refresh or dismissal cancels pending publication. Rows and highlights share the same completed query. Merchant terms and script matching are reused during scans.
+
+On the iPhone 15 Pro simulator with fictional data, 500 encrypted records and 50 six-query batches gave median 74.74 → 38.33 ms per batch. For 1,000 records and 60 synchronous filtered updates, p95 was 21.50 → 11.89 ms. These measure computation, not key-to-display or physical-device latency. 35 unit tests and five UI tests passed, including rapid replacement, clearing, suspension, Unicode, large text, archive recovery, keyboard dismissal and navigation.
+
 ## P36-02 · Settings and AI availability
 
 Settings summarizes providers available in the photo menu. Each provider keeps its own connection state. New photos start locally and the retired reader preference is removed. Settings inherit Dynamic Type with centered values and stacked large text. Simulator checks passed for 24 connection tests and eight UI cases. Rechecked three layout cases and inspected standard and accessibility screenshots after adjustments. No live API or phone testing.

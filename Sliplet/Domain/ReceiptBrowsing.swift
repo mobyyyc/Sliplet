@@ -67,3 +67,42 @@ struct ReceiptWalletFocus: Equatable {
     let receiptID: UUID
     let y: CGFloat?
 }
+
+
+/// A single immutable view of the in-memory index, filters and calendar for one edit.
+struct ReceiptBrowseRequest: Sendable {
+    let index: ReceiptSearchIndex
+    let query: String
+    let collection: String
+    let includeArchived: Bool
+    let merchant: ReceiptHistoryChoice
+    let month: ReceiptHistoryChoice
+    let filter: ReceiptBrowsingFilter
+    let monthTitles: [String: String]
+    let today: ReceiptDate
+
+    struct Output: Sendable {
+        let snapshot: ReceiptBrowsingSnapshot
+        let archived: Bool
+        let outsideFilters: Bool
+    }
+
+    @concurrent func typedResults() async -> Output? {
+        guard !Task.isCancelled else { return nil }
+        return results(cancelled: { Task.isCancelled })
+    }
+
+    func results(cancelled: @escaping () -> Bool = { false }) -> Output {
+        let predicate = filter.predicate()
+        let accepts: (ReceiptRecord) -> Bool = { !cancelled() && predicate($0) }
+        let hits = index.results(query: query, collection: collection, includeArchived: includeArchived,
+                                 merchant: merchant, month: month, accepting: accepts)
+        let archived = hits.isEmpty && !cancelled() && !includeArchived && collection != "Archive"
+            && index.hasArchivedMatch(query: query, collection: collection, merchant: merchant,
+                                      month: month, accepting: accepts)
+        let outside = hits.isEmpty && !archived && !cancelled() && (merchant != .all || month != .all || filter.active)
+            && index.hasMatchIgnoringPurchaseFilters(query: query, collection: collection, includeArchived: includeArchived)
+        return Output(snapshot: ReceiptBrowsingSnapshot(results: hits, monthTitles: monthTitles, today: today),
+                      archived: archived, outsideFilters: outside)
+    }
+}

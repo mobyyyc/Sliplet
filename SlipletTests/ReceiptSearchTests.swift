@@ -32,6 +32,51 @@ enum SearchFixture {
 }
 
 @MainActor final class ReceiptSearchTests: XCTestCase {
+    func testTypingPublishesOnlyCurrentQueryAndFilters() async throws {
+        let workspace = ReceiptWorkspace()
+        workspace.active = true
+        workspace.searching = true
+        workspace.receipts = (0..<1_000).map { _ in SearchFixture.record() }
+        let baselineVersion = workspace.browseVersion
+        for query in ["m", "mi", "milk", "", "missingword", "milk"] {
+            workspace.editSearchQuery(query)
+        }
+        XCTAssertEqual(workspace.searchQuery, "milk")
+        XCTAssertTrue(workspace.updatingSearch)
+        XCTAssertEqual(workspace.displayedQuery, "")
+        try await wait { !workspace.updatingSearch }
+        XCTAssertEqual(workspace.browseVersion, baselineVersion + 1)
+        XCTAssertEqual(workspace.displayedQuery, "milk")
+        XCTAssertEqual(workspace.browsing.receiptCount, 1_000)
+
+        workspace.editSearchQuery("old 123456")
+        await Task.yield()
+        workspace.applyBrowseFilters(merchant: .value("FICTIONAL OTHER"), month: .all, archived: false)
+        XCTAssertFalse(workspace.updatingSearch)
+        XCTAssertTrue(workspace.browsing.rows.isEmpty)
+        XCTAssertTrue(workspace.hasMatchOutsidePurchaseFilters)
+        workspace.resetBrowseFilters()
+        XCTAssertEqual(workspace.browsing.rows.first?.match?.basis, .originalSKU)
+        workspace.editSearchQuery("missingword")
+        workspace.editSearchQuery("")
+        try await wait { !workspace.updatingSearch }
+        XCTAssertEqual(workspace.browsing.receiptCount, 1_000)
+        XCTAssertNil(workspace.browsing.rows.first?.match)
+
+        workspace.editSearchQuery("milk")
+        workspace.endSearch()
+        XCTAssertFalse(workspace.updatingSearch)
+        XCTAssertEqual(workspace.displayedQuery, "")
+        workspace.searching = true
+        workspace.editSearchQuery("milk")
+        await Task.yield()
+        workspace.suspend()
+        XCTAssertFalse(workspace.updatingSearch)
+        XCTAssertEqual(workspace.searchQuery, "")
+        XCTAssertEqual(workspace.displayedQuery, "")
+        XCTAssertTrue(workspace.browsing.rows.isEmpty)
+    }
+
     private func directory() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("T07-fictional-" + UUID().uuidString) }
     private func wait(_ predicate: () -> Bool) async throws {
         for _ in 0..<500 { if predicate() { return }; try await Task.sleep(for: .milliseconds(20)) }

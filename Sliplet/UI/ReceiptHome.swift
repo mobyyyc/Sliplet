@@ -992,7 +992,7 @@ struct ReceiptHome: View {
     private var searchField: some View {
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass").accessibilityHidden(true)
-            TextField("Merchant, item or code", text: $workspace.searchQuery)
+            TextField("Merchant, item or code", text: Binding(get: { workspace.searchQuery }, set: workspace.editSearchQuery))
                 .focused($searchFocused)
                 .submitLabel(.search)
                 .textInputAutocapitalization(.never)
@@ -1001,7 +1001,7 @@ struct ReceiptHome: View {
                 .accessibilityIdentifier("receiptSearchField")
                 .onSubmit { searchFocused = false }
             if !workspace.searchQuery.isEmpty {
-                Button { workspace.searchQuery = "" } label: {
+                Button { workspace.editSearchQuery("") } label: {
                     Image(systemName: "xmark.circle.fill")
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())

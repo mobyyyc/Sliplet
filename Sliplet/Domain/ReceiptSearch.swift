@@ -18,6 +18,18 @@ struct ReceiptSearchIndex: Sendable {
         let matches: [Match]
         var id: UUID { record.id }
     }
+    private struct Term {
+        let text: String
+        let substring: Bool
+
+        init(_ text: String) {
+            self.text = text
+            // Continuous CJK text can match inside a word. Decide once per query term.
+            substring = text.unicodeScalars.contains {
+                (0x3400...0x9FFF).contains($0.value) || (0x3040...0x30FF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value)
+            }
+        }
+    }
     private struct Field: Sendable {
         let text: String
         let basis: Basis
@@ -27,11 +39,13 @@ struct ReceiptSearchIndex: Sendable {
             self.text = text ?? ""; self.basis = basis
             let raw = ReceiptSearchText.tokens(self.text, expand: false)
             literalTokens = raw + (basis == .merchant ? [raw.joined()] : [])
-            let expanded = ReceiptSearchText.tokens(self.text)
+            let expanded = raw.map { ReceiptSearchText.abbreviations[$0] ?? $0 }
             tokens = expanded + (basis == .merchant ? [raw.joined()] : [])
         }
-        func contains(_ term: String, literal: Bool = false) -> Bool {
-            (literal ? literalTokens : tokens).contains { basis == .merchant ? $0.contains(term) : ReceiptSearchText.matches($0, term) }
+        func contains(_ term: Term, literal: Bool = false) -> Bool {
+            let words = literal ? literalTokens : tokens
+            if basis == .merchant || term.substring { return words.contains { $0.contains(term.text) } }
+            return words.contains { $0.hasPrefix(term.text) }
         }
     }
     private struct Item: Sendable {
@@ -49,20 +63,20 @@ struct ReceiptSearchIndex: Sendable {
         let items: [Item]
     }
     private struct Query {
-        let terms: [String]
-        let literalTerms: [String]
+        let terms: [Term]
+        let literalTerms: [Term]
         let searching: Bool
 
         init?(_ text: String) {
             guard text.count <= 512 else { return nil }
-            terms = ReceiptSearchText.tokens(text)
-            literalTerms = ReceiptSearchText.tokens(text, expand: false)
+            literalTerms = ReceiptSearchText.tokens(text, expand: false).map(Term.init)
+            terms = literalTerms.map { ReceiptSearchText.abbreviations[$0.text].map(Term.init) ?? $0 }
             searching = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if searching && terms.isEmpty { return nil }
         }
 
-        func matches(_ fields: [Field], with more: [Field] = []) -> Bool {
-            terms.allSatisfy { term in fields.contains { $0.contains(term) } || more.contains { $0.contains(term) } }
+        func itemTerms(in document: Document) -> [Term] {
+            terms.filter { term in !document.merchants.contains { $0.contains(term) } }
         }
 
         func matches(note: Field, merchants: [Field]) -> Bool {
@@ -138,20 +152,20 @@ struct ReceiptSearchIndex: Sendable {
             guard Self.accepts(record, collection: collection, includeArchived: includeArchived,
                                merchant: merchant, month: month), accepting(record) else { return nil }
             if !query.searching { return Result(record: record, matches: []) }
-            if query.matches(document.merchants) {
-                let field = document.merchants.first { query.matches([$0]) } ?? document.merchants[0]
+            let remaining = query.itemTerms(in: document)
+            if remaining.isEmpty {
+                let field = document.merchants.first { field in query.terms.allSatisfy { field.contains($0) } } ?? document.merchants[0]
                 return Result(record: record, matches: [.init(id: record.id.uuidString + "-merchant", itemID: nil,
                     title: record.current.fields.merchant ?? "Merchant missing", basis: .merchant, matchedText: field.text, sourceLineIDs: [], originalOnly: false)])
             }
             let hits: [Match] = document.items.compactMap { item in
-                guard query.matches(document.merchants, with: item.fields) else { return nil }
+                guard remaining.allSatisfy({ term in item.fields.contains { $0.contains(term) } }) else { return nil }
                 let literalField = item.fields.first { field in
                     query.literalTerms.contains { term in !document.merchants.contains { $0.contains(term, literal: true) }
                         && field.contains(term, literal: true) }
                 }
                 let field = literalField ?? item.fields.first { field in
-                    query.terms.contains { term in !document.merchants.contains { $0.contains(term) }
-                        && field.contains(term) }
+                    remaining.contains { field.contains($0) }
                 } ?? item.fields[0]
                 return Match(id: record.id.uuidString + item.id.uuidString, itemID: item.currentID, title: item.title,
                              basis: field.basis, matchedText: field.text, sourceLineIDs: item.sourceIDs, originalOnly: item.currentID == nil, unparsed: item.unparsed)
@@ -182,8 +196,10 @@ struct ReceiptSearchIndex: Sendable {
         guard let query = Query(query), query.searching else { return false }
         return documents.contains { document in
             guard accepting(document.record) else { return false }
-            return query.matches(document.merchants)
-                || document.items.contains { query.matches(document.merchants, with: $0.fields) }
+            let remaining = query.itemTerms(in: document)
+            return remaining.isEmpty || document.items.contains { item in
+                remaining.allSatisfy { term in item.fields.contains { $0.contains(term) } }
+            }
                 || document.note.map { query.matches(note: $0, merchants: document.merchants) } == true
         }
     }
@@ -208,11 +224,7 @@ enum ReceiptSearchText {
         let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
         return folded.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.map { expand ? abbreviations[$0] ?? $0 : $0 }
     }
-    static func matches(_ token: String, _ term: String) -> Bool {
-        // Continuous CJK text has no whitespace boundaries; permit script-preserving substrings.
-        let cjk = term.unicodeScalars.contains { (0x3400...0x9FFF).contains($0.value) || (0x3040...0x30FF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) }
-        return cjk ? token.contains(term) : token.hasPrefix(term)
-    }
+
 }
 
 enum ReceiptHistoryChoice: Hashable, Codable, Sendable { case all, missing, value(String)
