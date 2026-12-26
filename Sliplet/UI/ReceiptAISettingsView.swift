@@ -50,6 +50,7 @@ struct ReceiptAISettingsView: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .labeledContentStyle(.automatic)
                     .disabled(connection.checking || enteringKey || reviewingTerms)
                     .accessibilityIdentifier("aiProvider")
                 }
