@@ -1,0 +1,45 @@
+# Phase 41 · Data safety and sync
+
+Planning only. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
+
+## Starting point
+
+ReceiptStore excludes its directory from system backup. StoreKey uses a non-synchronizing device-only Keychain item. App lock gates access. ReceiptBackup and ReceiptBackupView already support password-encrypted export, preview and additive restore across local keys. ReceiptBackupTests cover large archives, tampering, changed previews, rollback and divergent local edits. Reuse these paths. Existing local-wins restore is unsuitable for resolving concurrent edits automatically.
+
+## Settings → Data & Sync
+
+Show two independent rows. Backup shows the last confirmed export date, subsequent changes and a Verify backup action. Distinguish no recorded export, exported, and verified on a specific date. A historical event cannot prove a file still exists. Sync starts Off. When enabled show pending changes, last completed exchange, paused reason or conflicts and one recovery action. Keep the wallet free of routine status banners.
+
+## Delivery order and acceptance
+
+### P41-01 · Recovery audit and restore drill
+
+Create a coverage matrix from store, export and restore code. Classify originals, revisions, drafts, splits, refunds, wallet rules, shopping, return dates, reminders, paused imports, inbox and preferences separately. Explicitly exclude credentials, app lock secrets and developer exports. Use fictional data on two isolated stores with different keys. Compare IDs, original digests, history and relationships after restore. Re-run against an occupied store and an older backup. Report missing classes, duplicates, skipped edits and exact counts. Wrong password, corruption, cancellation or insufficient space must leave existing data intact. No production schema change in this task.
+
+### P41-02 · Backup status and verification
+
+Fix confirmed coverage gaps or show exclusions before export. Persist only a successful Files handoff and the snapshot revision it represents. Never advance on generation, cancellation or failure. Reopen a user-selected archive with its password, validate the complete contents without committing, and distinguish an older file from the latest snapshot. No saved password. Exercise relaunch, intervening edits, large files and background cleanup.
+
+### P41-03 · Recover accidental deletions
+
+Propose 30 days in Recently Deleted for ordinary receipt deletion. Preserve originals and references, exclude deleted items from totals and search, and support restore. Test linked refunds, splits and wallet membership. Keep explicit permanent deletion and whole-library erase separate. Explain the limits of removing data from independent exported files. Confirm retention policy before migration. Rollback or failed migration must preserve the existing store.
+
+### P41-04 · Private sync feasibility and recovery decision
+
+Evaluate a private CloudKit database with [CKSyncEngine](https://developer.apple.com/documentation/cloudkit/cksyncengine). Use a local fake transport first. Keep the database key device-only. Document payload and metadata exposure, independent recovery or device enrollment, key loss, revocation and account switching. Require a reviewed recovery design and a new-device decryption drill before enabling real writes. No credentials, raw database files, notifications, temporary imports or diagnostic exports in sync. Keep manual backup independent. If provisioning or recovery is unresolved, keep sync disabled and report the gap.
+
+### P41-05 · Incremental sync with offline replay
+
+Start with saved receipts, revisions and originals. Record changes transactionally, use stable IDs and deduplicate assets. Stage large originals, check integrity and publish only complete records. Persist engine state per account. Retry interrupted uploads without duplicates. Test two stores editing offline, process termination, low storage, quota, duplicate events and interrupted initial merge. Local edits remain usable. Never imply instant delivery.
+
+### P41-06 · Conflicts, deletion and linked data
+
+Before exposing sync, handle concurrent edits, edit versus deletion, late offline devices and stale restores. Keep both conflicting versions available for review. Never resolve amounts by timestamp alone. Use deletion markers and a safe rejoin strategy to prevent resurrection. Include dependent wallets, shopping, refunds, splits and returns only after relationship checks pass. Keep reminder scheduling local. Disabling sync keeps local data. Changing accounts pauses transfers and requires explicit scope selection.
+
+### P41-07 · Acceptance and rollout
+
+Test fresh install, restore from independent archive after synced deletion, two-way reconciliation, lock, account changes, offline use and large libraries. Compare record counts, asset digests and references, measure time and peak memory, and inspect logs for sensitive data. Require zero silent loss, duplicate imports or cross-account disclosure. Record simulator and live evidence separately. Simulator first. Real account, device and physical protection checks remain deferred until requested. Do not ship sync on simulated results alone.
+
+## Boundaries
+
+No shared family wallets, third-party backend, automatic cloud uploads, OCR changes or replacement of the current backup format in the initial scope. The first useful release is verified manual recovery, independent of sync readiness.

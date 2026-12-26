@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 41 · Data safety and sync planning
+
+[Phase 41](docs/PHASE41_DATA_SAFETY.md) takes priority over Phase 38. Start with a fictional cross-key recovery drill. Keep cloud sync off pending a separate recovery design and validation. No runtime changes.
+
 ## Phase 37 · Camera-first capture
 
 [Camera-first capture](docs/PHASE37_CAMERA.md) is complete for Simulator. Wallet + opens the camera directly. Photos and Files share the shutter surface. Cancellation preserves quick mode, which applies only to new shutter captures. Paused imports retain separate review and replacement actions. Additional inputs queue without replacing work.
