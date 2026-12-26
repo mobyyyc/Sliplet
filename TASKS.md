@@ -32,7 +32,7 @@ and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-2
 [P35-32 purchase links](docs/PHASE35_RECOGNITION.md#p35-32--purchase-links) complete.
 [P35-33 settlement and tax evidence](docs/PHASE35_RECOGNITION.md#p35-33--settlement-and-tax-evidence) complete.
 [P35-34 local candidate selection](docs/PHASE35_RECOGNITION.md#p35-34--local-candidate-selection) complete.
-AI recognition settings polish complete (provider picker, Model card and three brand icons).
+AI recognition settings polish complete (single Provider menu and standard status text, Model card and three brand icons).
 Next is P35-35, freeze the policy and measure new purchases and unseen layouts separately.
 
 ## Phase 32 · From capture to retrieval

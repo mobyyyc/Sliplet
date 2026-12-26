@@ -16,10 +16,11 @@ import XCTest
         XCTAssertTrue(settings.waitForExistence(timeout: 20)); settings.tap()
         let ai = app.buttons["aiRecognitionSettings"]
         XCTAssertTrue(ai.waitForExistence(timeout: 5)); ai.tap()
-        let provider = app.segmentedControls["aiProvider"]
+        let provider = app.buttons["aiProvider"]
         XCTAssertTrue(provider.waitForExistence(timeout: 5))
         for (name, model) in [("OpenAI", "GPT-5 mini"), ("Claude", "Claude Haiku 4.5"), ("Gemini", "Gemini 3.5 Flash-Lite")] {
-            provider.buttons[name].tap()
+            provider.tap()
+            app.buttons[name].firstMatch.tap()
             let preview = XCTAttachment(screenshot: app.screenshot())
             preview.name = name
             preview.lifetime = .keepAlways
@@ -79,9 +80,10 @@ extension ReceiptAISettingsUITests {
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
         app.buttons["aiRecognitionSettings"].tap()
-        let picker = app.segmentedControls["aiProvider"]
+        let picker = app.buttons["aiProvider"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        picker.buttons["Custom"].tap()
+        picker.tap()
+        app.buttons["Custom"].firstMatch.tap()
         app.buttons["connectGemini"].tap()
         let address = app.textFields["customAPIAddress"]
         XCTAssertTrue(address.waitForExistence(timeout: 5))

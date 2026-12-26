@@ -1758,11 +1758,11 @@ struct ReceiptWalletSettingsView: View {
                                 HStack(spacing: 10) {
                                     Text("AI recognition").fixedSize()
                                     Spacer(minLength: 0)
-                                    Text(workspace.aiConnection.settingsSummary).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                                    Text(workspace.aiConnection.settingsSummary).font(.body).foregroundStyle(.secondary).fixedSize()
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("AI recognition")
-                                    Text(workspace.aiConnection.settingsSummary).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(workspace.aiConnection.settingsSummary).font(.body).foregroundStyle(.secondary)
                                 }
                             }
                         }

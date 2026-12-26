@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## AI recognition settings · Provider menu
+
+A single Provider menu replaces the segmented control and default row. Status text uses body type. All three settings UI tests passed on simulator.
+
 ## AI recognition settings · Provider picker and Model row
 
 Removed the extra provider frame, separated Connect from the rounded Model group, and added monochrome Gemini, OpenAI and Claude marks. Verified provider switching, model identity at large text sizes and custom setup with simulator fixtures. No live API requests.

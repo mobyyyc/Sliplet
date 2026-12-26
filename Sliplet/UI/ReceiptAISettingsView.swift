@@ -40,21 +40,6 @@ struct ReceiptAISettingsView: View {
                 ContentUnavailableView("Unlock to continue", systemImage: "lock")
             } else {
                 Section {
-                    Picker("Default for photos", selection: Binding(
-                        get: { connection.defaultProvider }, set: connection.setDefault
-                    )) {
-                        Text("On device").tag(ReceiptCloudProvider?.none)
-                        ForEach(ReceiptCloudProvider.allCases, id: \.self) { source in
-                            Text("\(source.title) · \(connection.connectionSummary(source))")
-                                .tag(Optional(source))
-                                .disabled(connection.readyModels(source).isEmpty)
-                        }
-                    }
-                    .accessibilityIdentifier("defaultPhotoReader")
-                } footer: {
-                    Text("On device keeps photos on this iPhone. Cloud reading always asks before sending. If unavailable, the main action stays local.")
-                }
-                Section {
                     Picker("Provider", selection: Binding(get: { provider }, set: { next in
                         resetForm()
                         managing = false
@@ -64,10 +49,7 @@ struct ReceiptAISettingsView: View {
                             Text(option.title).tag(option)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
+                    .pickerStyle(.menu)
                     .disabled(connection.checking || enteringKey || reviewingTerms)
                     .accessibilityIdentifier("aiProvider")
                 }
@@ -158,7 +140,7 @@ struct ReceiptAISettingsView: View {
         Section {
             Label(connection.status == .verified && !connection.canUseAI ? "Connected · AI off" : connection.settingsSummary, systemImage: statusIcon)
                 .labelStyle(SlipSettingsLabel())
-                .font(.headline).padding(.vertical, 4)
+                .font(.body).padding(.vertical, 4)
                 .accessibilityIdentifier("aiConnectionStatus")
             if !enteringKey, let endpoint = connection.endpoint {
                 Text(endpoint.url.absoluteString).font(.footnote.monospaced()).textSelection(.enabled)
