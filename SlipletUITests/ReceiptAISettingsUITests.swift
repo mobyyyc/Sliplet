@@ -116,6 +116,8 @@ extension ReceiptAISettingsUITests {
         start.tap()
         let readers = app.buttons["photoReaderMenu"]
         XCTAssertTrue(readers.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(app.buttons["readLocal"].frame.midY, app.buttons["previewAI"].frame.midY)
+        XCTAssertFalse(app.buttons["sendReceiptAI"].exists)
         readers.tap()
         app.buttons["Gemini 3.5 Flash-Lite"].firstMatch.tap()
         let cloud = app.buttons["previewAI"]

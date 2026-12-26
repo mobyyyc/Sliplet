@@ -38,7 +38,8 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 ## Phase 36 · Product experience
 
 - P36-01 · Complete. Interruptible wallet paging, reversal and velocity-aware settling.
-- P36-02 · Proposed. Settings consistency and AI connection status.
+- P36-02 · Complete. Settings consistency, available provider count and per-photo reader selection.
+- P36-03 · Proposed. Measure and improve search responsiveness.
 
 - Wallet feedback follows the displayed page. Simulator paging regression passed. Physical timing still needs verification.
 

@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P36-02 · Settings and AI availability
+
+Settings summarizes providers available in the photo menu. Each provider keeps its own connection state. New photos start locally and the retired reader preference is removed. Settings inherit Dynamic Type with centered values and stacked large text. Simulator checks passed for 24 connection tests and eight UI cases. Rechecked three layout cases and inspected standard and accessibility screenshots after adjustments. No live API or phone testing.
+
 ## P36-01 · Interruptible wallet paging
 
 A new horizontal pan can take over the displayed track while it settles. Release easing uses velocity and remaining travel. The visible wallet indicator remains the selection feedback trigger. Two focused tests covered immediate chaining, reversal, cancellation, edge resistance, reduced motion and privacy interruption. Two iPhone 15 Pro simulator UI tests passed for bidirectional paging and restoring scroll position with 1,000 fictional receipts. Hardware feedback and physical frame pacing remain unverified.

@@ -56,7 +56,6 @@ protocol ReceiptAIConnectionTesting: Sendable {
     @ObservationIgnored private let stores: [ReceiptCloudProvider: any ReceiptAIKeyStore]
     private var keys: any ReceiptAIKeyStore { stores[provider]! }
     private(set) var endpoint: ReceiptCustomEndpoint?
-    private(set) var defaultProvider: ReceiptCloudProvider?
     private(set) var photoModel: ReceiptAIModel?
     var activeModel: ReceiptAIModel { photoModel ?? preferences.model }
     func displayTitle(_ model: ReceiptAIModel) -> String {
@@ -99,12 +98,19 @@ protocol ReceiptAIConnectionTesting: Sendable {
         return value
     }
 
-    func connectionSummary(_ source: ReceiptCloudProvider) -> String {
-        if source == provider { return settingsSummary }
-        guard let value = saved(source), value.credentialID != nil else { return "Not connected" }
-        if value.lastFailure != nil { return "Needs attention" }
-        if value.checkedAt == nil { return "Not verified" }
-        return readyModels(source).isEmpty ? "Off" : "Ready"
+    // Summarize the same providers offered by the photo reader menu.
+    // Browsing an unconfigured provider must not hide another usable connection.
+    var providerOverview: String {
+        let sources = ReceiptCloudProvider.allCases
+        let count = sources.count { !readyModels($0).isEmpty }
+        if count > 0 { return "\(count) ready" }
+        if checking { return settingsSummary }
+        if case .failed = status { return settingsSummary }
+        let configured = sources.compactMap(saved).filter { $0.credentialID != nil }
+        if status == .unverified || configured.contains(where: { $0.lastFailure != nil || $0.checkedAt == nil }) {
+            return "Needs attention"
+        }
+        return configured.isEmpty ? "Not connected" : "Off"
     }
 
     func readyModels(_ source: ReceiptCloudProvider) -> [ReceiptAIModel] {
@@ -114,17 +120,11 @@ protocol ReceiptAIConnectionTesting: Sendable {
         return [value.model] + (value.verifiedModels ?? []).filter { $0.provider == source && $0 != value.model }
     }
 
-    func setDefault(_ source: ReceiptCloudProvider?) {
-        if let source, readyModels(source).isEmpty { return }
-        defaultProvider = source
-        defaults.set(source?.rawValue, forKey: "ai.photoDefault")
-    }
-
-    // The provider being managed in Settings and the default for new photos are independent.
+    // Prepare the optional cloud shortcut without choosing it for this photo.
     func beginPhoto() {
         photoModel = nil
-        if defaultProvider == nil && canUseAI { return }
-        let source = defaultProvider ?? ReceiptCloudProvider.allCases.first(where: { !readyModels($0).isEmpty })
+        guard !canUseAI else { return }
+        let source = ReceiptCloudProvider.allCases.first(where: { !readyModels($0).isEmpty })
         if let source, source != provider {
             cancel()
             loadProvider(source)
@@ -186,7 +186,7 @@ protocol ReceiptAIConnectionTesting: Sendable {
          tester: any ReceiptAIConnectionTesting = ReceiptCloudConnectionTest(), defaults: UserDefaults = .standard) {
         self.stores = [.gemini: keys, .openAI: openAI, .anthropic: anthropic, .custom: custom]; self.tester = tester; self.defaults = defaults
         let selected = defaults.string(forKey: "ai.selectedProvider").flatMap(ReceiptCloudProvider.init(rawValue:)) ?? .gemini
-        defaultProvider = defaults.string(forKey: "ai.photoDefault").flatMap(ReceiptCloudProvider.init(rawValue:))
+        defaults.removeObject(forKey: "ai.photoDefault") // Retired per-device reader preference.
         loadProvider(selected)
     }
     func selectProvider(_ next: ReceiptCloudProvider) {

@@ -52,12 +52,16 @@ struct SlipSettingsRow: View {
 }
 
 struct SlipSettingsLabel: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
-            configuration.icon.font(.body.weight(.medium))
-                .frame(width: 30, height: 30)
-                .background(.primary.opacity(0.065), in: .rect(cornerRadius: 9))
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                configuration.icon.font(.body.weight(.medium))
+                    .frame(width: 30, height: 30)
+                    .background(.primary.opacity(0.065), in: .rect(cornerRadius: 9))
+                    .accessibilityHidden(true)
+            }
             configuration.title
         }
     }

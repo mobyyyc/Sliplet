@@ -432,6 +432,7 @@ struct ReceiptHome: View {
         .sheet(isPresented: $walletInformation) { WalletInformationView() }
         .sheet(isPresented: $settings) {
             ReceiptWalletSettingsView(workspace: workspace, hapticFeedbackEnabled: $hapticFeedbackEnabled)
+                .dynamicTypeSize(typeSize)
         }
         .sheet(isPresented: $showingShoppingList) {
             if workspace.active && !workspace.privacyCovered {
@@ -1561,7 +1562,7 @@ struct WalletInformationView: View {
                     Section("Development") { NavigationLink("Synthetic diagnostics") { DiagnosticsView() } }
                 }
                 #endif
-            }.labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+            }.labeledContentStyle(ReceiptAdaptiveLabeledContentStyle(alignment: .center))
                 .navigationTitle("Your local wallet").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

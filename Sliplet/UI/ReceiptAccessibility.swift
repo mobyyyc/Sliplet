@@ -90,6 +90,7 @@ struct ReceiptPairedActions<Secondary: View, Primary: View>: View {
 
 /// Settings values stack at accessibility sizes instead of truncating inside a row.
 struct ReceiptAdaptiveLabeledContentStyle: LabeledContentStyle {
+    var alignment: VerticalAlignment = .top
     @Environment(\.dynamicTypeSize) private var typeSize
     func makeBody(configuration: Configuration) -> some View {
         if typeSize.isAccessibilitySize {
@@ -99,7 +100,7 @@ struct ReceiptAdaptiveLabeledContentStyle: LabeledContentStyle {
                     .fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: alignment, spacing: 16) {
                 configuration.label
                 Spacer(minLength: 0)
                 configuration.content.foregroundStyle(.secondary)

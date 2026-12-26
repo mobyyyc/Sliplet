@@ -1753,20 +1753,24 @@ struct ReceiptWalletSettingsView: View {
                     NavigationLink {
                         ReceiptAISettingsView(connection: workspace.aiConnection, privacyCovered: workspace.privacyCovered)
                     } label: {
-                        HStack(spacing: 12) {
-                            SlipGlyph(symbol: "sparkles")
+                        let summary = workspace.aiConnection.providerOverview
+                        Label {
                             ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 10) {
+                                HStack(spacing: 8) {
                                     Text("AI recognition").fixedSize()
                                     Spacer(minLength: 0)
-                                    Text(workspace.aiConnection.settingsSummary).font(.body).foregroundStyle(.secondary).fixedSize()
+                                    Text(summary).foregroundStyle(.secondary).fixedSize()
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("AI recognition")
-                                    Text(workspace.aiConnection.settingsSummary).font(.body).foregroundStyle(.secondary)
+                                    Text(summary).foregroundStyle(.secondary)
                                 }
+                                .fixedSize(horizontal: false, vertical: true)
                             }
+                        } icon: {
+                            Image(systemName: "sparkles")
                         }
+                        .labelStyle(SlipSettingsLabel())
                     }.accessibilityIdentifier("aiRecognitionSettings")
                 }
                 Section("Privacy & data") {

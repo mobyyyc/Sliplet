@@ -60,7 +60,7 @@ struct ReceiptAISettingsView: View {
                 }
             }
         }
-        .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+        .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle(alignment: .center))
         .slipEditorScrolling()
         .navigationTitle("AI recognition")
         .navigationBarTitleDisplayMode(.inline)
@@ -362,7 +362,7 @@ struct ReceiptAISettingsView: View {
     private var statusIcon: String {
         switch connection.status {
         case .disconnected: "link"
-        case .unverified: "checkmark.shield"
+        case .unverified: "questionmark.circle"
         case .checking: "hourglass"
         case .verified: connection.canUseAI ? "checkmark.circle" : "pause.circle"
         case .failed: "exclamationmark.circle"

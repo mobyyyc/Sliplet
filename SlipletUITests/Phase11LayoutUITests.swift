@@ -66,7 +66,9 @@ import XCTest
         app.launchArguments = ["--t05-synthetic-preview", "wallet"] + flags
         app.launch()
         let button = app.buttons["walletSettings"]
-        XCTAssertTrue(button.waitForExistence(timeout: 30)); button.tap()
+        XCTAssertTrue(button.waitForExistence(timeout: 30))
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        button.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         return app
     }

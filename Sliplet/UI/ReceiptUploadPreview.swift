@@ -28,7 +28,6 @@ struct ReceiptUploadPreview: View {
     @State private var preparing = false
     @State private var failure: String?
     @State private var settings = false
-    @State private var preferCloud = false
     @State private var expandedPreview = false
     private var forward: Bool { workspace.importForward }
     @State private var task: Task<Void, Never>?
@@ -69,10 +68,6 @@ struct ReceiptUploadPreview: View {
         }
         .onChange(of: redactions) { _, _ in clearUploadReview() }
         .onChange(of: workspace.aiConnection.preferences.credentialID) { _, _ in acknowledged = false }
-        .onChange(of: workspace.aiConnection.defaultProvider) { _, source in
-            preferCloud = source != nil
-            acknowledged = false
-        }
         .onChange(of: workspace.aiConnection.activeModel) { _, _ in acknowledged = false }
         .onChange(of: workspace.aiConnection.canUseAI) { _, _ in acknowledged = false }
         .onChange(of: workspace.privacyCovered) { _, covered in
@@ -81,13 +76,12 @@ struct ReceiptUploadPreview: View {
         .task {
             guard !initialized else { return }; initialized = true
             workspace.aiConnection.beginPhoto()
-            preferCloud = workspace.aiConnection.defaultProvider != nil
             crop = [workspace.importAdjustment.crop]
             loadPhoto()
         }
         .onDisappear { acknowledged = false; cancelPreparation() }
         .sheet(isPresented: $settings, onDismiss: {
-            if step == .photo && workspace.aiConnection.defaultProvider != nil {
+            if step == .photo && !workspace.aiConnection.canUseAI {
                 workspace.aiConnection.beginPhoto()
             }
         }) {
@@ -162,7 +156,7 @@ struct ReceiptUploadPreview: View {
                     .disabled(preparing || photo == nil)
             } else {
                 VStack(spacing: 8) {
-                    if workspace.aiConnection.canUseAI && preferCloud {
+                    if workspace.aiConnection.canUseAI && workspace.aiConnection.photoModel != nil {
                         localReadingAction.buttonStyle(ReceiptSecondaryStyle())
                         cloudReadingAction.buttonStyle(ReceiptProminentStyle())
                     } else {
@@ -199,7 +193,6 @@ struct ReceiptUploadPreview: View {
         return Menu {
             Button("On device", systemImage: "iphone") {
                 workspace.aiConnection.beginPhoto()
-                preferCloud = false
             }
             ForEach(ReceiptCloudProvider.allCases, id: \.self) { source in
                 let choices = connection.readyModels(source)
@@ -209,7 +202,6 @@ struct ReceiptUploadPreview: View {
                             Button(model == .custom ? "Saved custom model" : model.title) {
                                 acknowledged = false
                                 connection.chooseForPhoto(model)
-                                preferCloud = connection.canUseAI
                             }
                         }
                     }
@@ -217,7 +209,7 @@ struct ReceiptUploadPreview: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(preferCloud && connection.canUseAI ? connection.modelTitle : "On device")
+                Text(connection.photoModel != nil && connection.canUseAI ? connection.modelTitle : "On device")
                     .lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small)
             }

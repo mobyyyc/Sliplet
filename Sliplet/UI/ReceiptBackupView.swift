@@ -154,7 +154,7 @@ struct ReceiptBackupView: View {
                     }
                 }
             }
-            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
+            .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle(alignment: .center))
             .slipEditorScrolling()
             .navigationTitle(mode.isEvaluation ? "Recognition data" : mode != .restore ? "Export backup" : "Restore backup").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
