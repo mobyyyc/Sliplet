@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## AI recognition settings · Provider picker and Model row
+
+Removed the extra provider frame, separated Connect from the rounded Model group, and added monochrome Gemini, OpenAI and Claude marks. Verified provider switching, model identity at large text sizes and custom setup with simulator fixtures. No live API requests.
+
 ## P35-34 · Complete
 
 [Local candidate selection](docs/PHASE35_RECOGNITION.md#p35-34--local-candidate-selection) added original-image previews for date and summary choices. On 24 exposed photos AFM gained one merchant but lost two dates. Fill-only protected the dates and still introduced a wrong merchant. Totals and subtotals did not improve. Simulator median rose from 963 to 1603 ms. The resolver remains evaluation-only.

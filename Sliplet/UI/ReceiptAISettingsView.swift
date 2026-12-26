@@ -65,6 +65,9 @@ struct ReceiptAISettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
                     .disabled(connection.checking || enteringKey || reviewingTerms)
                     .accessibilityIdentifier("aiProvider")
                 }
@@ -146,7 +149,12 @@ struct ReceiptAISettingsView: View {
         }
     }
 
-    private var connectionSection: some View {
+    private var showsConnect: Bool {
+        !connection.hasKey && !enteringKey && !reviewingTerms && !connection.checking
+            && connection.status != .failed(.secureStorage)
+    }
+
+    @ViewBuilder private var connectionSection: some View {
         Section {
             Label(connection.status == .verified && !connection.canUseAI ? "Connected · AI off" : connection.settingsSummary, systemImage: statusIcon)
                 .labelStyle(SlipSettingsLabel())
@@ -169,12 +177,44 @@ struct ReceiptAISettingsView: View {
                 keyEntry
             } else if reviewingTerms {
                 terms
-            } else {
+            } else if !showsConnect {
                 nextAction
             }
         } header: {
-            Text(provider.attribution)
+            HStack(spacing: 6) {
+                if let icon = brandIcon {
+                    Image(icon).renderingMode(.template).resizable().scaledToFit()
+                        .frame(width: 17, height: 17).accessibilityHidden(true)
+                }
+                Text(provider.attribution)
+            }
         } footer: {
+            if !showsConnect { connectionFooter }
+        }
+        if showsConnect {
+            Section {
+                nextAction
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+            } footer: {
+                connectionFooter
+            }
+            .listSectionSpacing(12)
+        }
+    }
+
+    private var brandIcon: String? {
+        switch provider {
+        case .gemini: "GeminiBrand"
+        case .openAI: "OpenAIBrand"
+        case .anthropic: "ClaudeBrand"
+        case .custom: nil
+        }
+    }
+
+    @ViewBuilder private var connectionFooter: some View {
+        Group {
             if let message = feedback {
                 Text(message).accessibilityIdentifier("aiConnectionFeedback")
             } else if connection.status == .verified, let date = connection.preferences.checkedAt, !enteringKey {
@@ -196,8 +236,6 @@ struct ReceiptAISettingsView: View {
                 Label("Connect \(provider.title)", systemImage: "key").frame(maxWidth: .infinity)
             }
                 .buttonStyle(ReceiptProminentStyle())
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0))
                 .accessibilityIdentifier("connectGemini")
         } else if connection.status == .failed(.invalidKey) {
             Button(provider == .custom ? "Edit connection" : "Replace key") { beginEntry() }

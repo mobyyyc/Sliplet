@@ -20,6 +20,10 @@ import XCTest
         XCTAssertTrue(provider.waitForExistence(timeout: 5))
         for (name, model) in [("OpenAI", "GPT-5 mini"), ("Claude", "Claude Haiku 4.5"), ("Gemini", "Gemini 3.5 Flash-Lite")] {
             provider.buttons[name].tap()
+            let preview = XCTAttachment(screenshot: app.screenshot())
+            preview.name = name
+            preview.lifetime = .keepAlways
+            add(preview)
             XCTAssertEqual(app.descendants(matching: .any)["aiCurrentModel"].firstMatch.value as? String, model)
         }
         let connect = app.buttons["connectGemini"]
