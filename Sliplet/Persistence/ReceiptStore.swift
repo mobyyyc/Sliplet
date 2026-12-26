@@ -957,7 +957,7 @@ actor ReceiptStore {
     }
     #endif
 
-    func exportBackup(to url: URL, password: String, permit: ReceiptOperationPermit) throws {
+    func exportBackup(to url: URL, password: String, permit: ReceiptOperationPermit, progress: ReceiptBackupProgress? = nil) throws {
         try permit.check()
         guard !FileManager.default.fileExists(atPath: url.path) else { throw ReceiptBackupError.unavailable }
         do {
@@ -978,7 +978,8 @@ actor ReceiptStore {
                     returnCount: returns.isEmpty ? nil : returns.count)
                 try writer.write(JSONEncoder().encode(manifest), maximum: 16_384, permit: permit)
                 // Query identities only. Never load every encrypted image into memory at once.
-                for row in try database.run("SELECT id FROM receipts ORDER BY id") {
+                progress?.update(.encrypting, 0, of: Int(count))
+                for (index, row) in try database.run("SELECT id FROM receipts ORDER BY id").enumerated() {
                     try autoreleasepool {
                         try permit.check()
                         guard case .text(let text) = row[0], let id = UUID(uuidString: text), let record = try load(id) else {
@@ -989,7 +990,9 @@ actor ReceiptStore {
                         try writer.write(JSONEncoder().encode(record), maximum: Self.maximumRecordBytes, permit: permit)
                         try writer.write(bytes, maximum: Self.maximumAssetBytes, permit: permit)
                     }
+                    progress?.update(.encrypting, index + 1, of: Int(count))
                 }
+                progress?.update(.finishing)
                 if !list.items.isEmpty {
                     try writer.write(JSONEncoder().encode(list), maximum: Self.maximumRecordBytes, permit: permit)
                 }
@@ -1044,7 +1047,7 @@ actor ReceiptStore {
     }
 
     /// Import into a task-owned empty encrypted store. The caller closes it before preview/merge.
-    func stageBackup(from url: URL, password: String, permit: ReceiptOperationPermit) throws -> ReceiptBackupManifest {
+    func stageBackup(from url: URL, password: String, permit: ReceiptOperationPermit, progress: ReceiptBackupProgress? = nil) throws -> ReceiptBackupManifest {
         try permit.check()
         guard try database.integer("SELECT count(*) FROM receipts") == 0 else { throw ReceiptBackupError.invalidArchive }
         let reader = try ReceiptBackupArchive.Reader(url: url, password: password)
@@ -1067,7 +1070,8 @@ actor ReceiptStore {
               manifest.createdAt.timeIntervalSince1970.isFinite else { throw ReceiptBackupError.limit }
         try database.transaction(permit: permit) {
             var ids = Set<UUID>(), assets = Set<UUID>()
-            for _ in 0..<manifest.receiptCount {
+            progress?.update(.checking, 0, of: manifest.receiptCount)
+            for index in 0..<manifest.receiptCount {
                 try autoreleasepool {
                     try permit.check()
                     let record: ReceiptRecord
@@ -1080,6 +1084,7 @@ actor ReceiptStore {
                     try Self.validateBackupEntry(record, bytes: bytes)
                     try insertBackupEntry(record, bytes: bytes)
                 }
+                progress?.update(.checking, index + 1, of: manifest.receiptCount)
             }
             if let shoppingCount {
                 let bytes = try reader.read(maximum: Self.maximumRecordBytes, permit: permit)
@@ -1217,12 +1222,14 @@ actor ReceiptStore {
     }
     /// Restore re-encrypts additions with this device's key and commits them together.
     func mergeBackup(_ prepared: ReceiptPreparedBackup, expected: ReceiptBackupPreview,
-                     permit: ReceiptOperationPermit) throws -> ReceiptBackupPreview {
+                     permit: ReceiptOperationPermit, progress: ReceiptBackupProgress? = nil) throws -> ReceiptBackupPreview {
         try permit.check()
         return try withPrepared(prepared) { staged, stagingCipher in
             try database.transaction(permit: permit) {
                 let (preview, mergedList, mergedWallets) = try backupMergePlan(prepared, staged: staged, stagingCipher: stagingCipher, permit: permit)
                 guard preview == expected else { throw ReceiptBackupError.changedPreview }
+                var restored = 0
+                progress?.update(.restoring, restored, of: preview.added)
                 for row in try staged.run("SELECT id FROM receipts ORDER BY id") {
                     try autoreleasepool {
                         try permit.check()
@@ -1234,11 +1241,14 @@ actor ReceiptStore {
                         let bytes = try Self.asset(record, db: staged, cipher: stagingCipher)
                         try Self.validateBackupEntry(record, bytes: bytes)
                         try insertBackupEntry(record, bytes: bytes)
+                        restored += 1
+                        progress?.update(.restoring, restored, of: preview.added)
                         if let reminder = preview.returns[id] {
                             try writeReturnReminder(reminder, for: id)
                         }
                     }
                 }
+                progress?.update(.saving)
                 do {
                     if let mergedList { try writeShoppingList(mergedList) }
                     if let mergedWallets { try writeWalletCollections(mergedWallets) }

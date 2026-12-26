@@ -71,7 +71,20 @@ struct ReceiptBackupView: View {
                 if workspace.privacyCovered {
                     Section { Label("Return after unlocking to continue.", systemImage: "lock") }
                 } else {
-                    if let preview = workspace.backupPreview {
+                    if !workspace.backupBusy, let message = localMessage ?? workspace.backupMessage {
+                        Section { Text(message).accessibilityIdentifier("backupMessage") }
+                    }
+                    if workspace.backupBusy {
+                        Section {
+                            if let progress = workspace.backupProgress {
+                                BackupProgressRow(progress: progress)
+                            } else {
+                                ProgressView("Preparing backup…")
+                            }
+                        } footer: {
+                            Text("Keep Sliplet open. Backups with large originals can take a few minutes.")
+                        }
+                    } else if let preview = workspace.backupPreview {
                         Section("Restore preview") {
                             if preview.total > 0 || (preview.shopping == nil && preview.wallets == nil) {
                                 LabeledContent("Receipts in backup", value: "\(preview.total)")
@@ -148,10 +161,6 @@ struct ReceiptBackupView: View {
                             }
                         }
                     }
-                    if workspace.backupBusy { Section { ProgressView(mode != .restore ? "Encrypting backup…" : "Checking or restoring backup…") } }
-                    if let message = localMessage ?? workspace.backupMessage {
-                        Section { Text(message).accessibilityIdentifier("backupMessage") }
-                    }
                 }
             }
             .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle(alignment: .center))
@@ -210,6 +219,31 @@ struct ReceiptBackupView: View {
 
     private func clearPasswords() { password = ""; confirmation = ""; selectionPassword = "" }
 }
+private struct BackupProgressRow: View {
+    let progress: ReceiptBackupProgress
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            let step = progress.snapshot
+            if step.total > 0 {
+                ProgressView(value: Double(step.completed), total: Double(step.total)) {
+                    Text(step.phase.rawValue)
+                } currentValueLabel: {
+                    if step.phase == .copying {
+                        Text("\(step.completed.formatted(.byteCount(style: .file))) of \(step.total.formatted(.byteCount(style: .file)))")
+                    } else {
+                        Text("\(step.completed) of \(step.total)")
+                    }
+                }
+                .monospacedDigit()
+            } else {
+                ProgressView(step.phase.rawValue)
+            }
+        }
+        .accessibilityIdentifier("backupProgress")
+    }
+}
+
 /// Uses the system Files exporter without loading the complete staged file into memory.
 struct ReceiptFilesExporter: UIViewControllerRepresentable {
     let url: URL

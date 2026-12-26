@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P36-05 · Encrypted backup and restore
+
+The busy form shows per-operation stages with byte counts during copying and receipt counts during encryption, validation and restore. File selection refreshes metadata on retry and checks the header before copying the rest in bounded chunks. Errors give recovery guidance. Archive format, encryption, preview confirmation and limits are unchanged.
+
+28 backup tests and two UI workflows passed in the iPhone 15 Pro simulator. A fictional archive above 256 MiB restored all 16 originals with matching digests. Tests also covered same-path file replacement, cancellation, rollback, simulated storage errors, Files cancellation and merge through relaunch. No physical device or actual full disk was tested.
+
 ## P36-04 · Wallet scope in purchase and annual overviews
 
 Both views identify the wallet and indicate active filters. The overview index follows the displayed papers, including membership and filter changes. Annual month navigation only focuses a visible receipt. Review, duplicate and currency rules are unchanged.

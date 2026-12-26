@@ -568,6 +568,38 @@ import CryptoKit
     }
     #endif
 
+    func testShortAndUnrelatedFilesFailBeforeStagingAndValidRetrySucceeds() async throws {
+        let file = try directory().appendingPathComponent("selection")
+        try Data([1, 2]).write(to: file)
+        await fails(file, expected: .invalidArchive)
+        try Data(repeating: 0, count: 2_097_152).write(to: file)
+        let progress = ReceiptBackupProgress(.opening)
+        do {
+            _ = try await ReceiptBackupPreparation.prepare(url: file, password: password,
+                                                          permit: ReceiptOperationPermit(), progress: progress)
+            XCTFail("Unrelated file accepted")
+        } catch {
+            XCTAssertEqual(error as? ReceiptBackupError, .unsupported)
+            XCTAssertEqual(progress.snapshot.phase, .opening)
+        }
+        let source = try store()
+        _ = try await record(source)
+        let valid = try await backup(source)
+        let prepared = try await ReceiptBackupPreparation.prepare(url: valid, password: password,
+                                                                 permit: ReceiptOperationPermit(), progress: progress)
+        XCTAssertEqual(prepared.manifest.receiptCount, 1)
+        XCTAssertEqual(progress.snapshot.phase, .checking)
+        XCTAssertEqual(progress.snapshot.completed, 1)
+        XCTAssertEqual(progress.snapshot.total, 1)
+        try await source.close()
+    }
+
+    func testBackupStorageErrorsGiveRecoveryInstructions() {
+        for error in [CocoaError(.fileWriteOutOfSpace) as Error, POSIXError(.ENOSPC)] {
+            XCTAssertTrue(ReceiptWorkspace.backupErrorMessage(error).contains("Free space"))
+        }
+    }
+
     func testMalformedLengthsUnknownVersionAndLimitsFailBeforeUnboundedRead() async throws {
         let source = try store(); let url = try await backup(source), original = try Data(contentsOf: url)
         var unknown = original; unknown[0] ^= 1
@@ -688,9 +720,16 @@ import CryptoKit
         workspace.activate(protectedDataAvailable: true)
         for _ in 0..<100 { if workspace.availability == .ready { break }; try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(workspace.availability, .ready)
-        workspace.beginBackupExport(password: password); workspace.cancelBackup()
+        workspace.beginBackupExport(password: password)
+        let previous = workspace.backupProgress
+        XCTAssertNotNil(previous)
+        workspace.cancelBackup()
+        XCTAssertNil(workspace.backupProgress)
         XCTAssertNil(workspace.backupExportURL); XCTAssertFalse(workspace.backupBusy); XCTAssertTrue(workspace.active)
-        workspace.beginBackupExport(password: password); workspace.suspend()
+        workspace.beginBackupExport(password: password)
+        XCTAssertFalse(previous === workspace.backupProgress)
+        workspace.suspend()
+        XCTAssertNil(workspace.backupProgress)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertNil(workspace.backupExportURL); XCTAssertNil(workspace.backupPreview); XCTAssertNil(workspace.backupMessage)
         XCTAssertFalse(workspace.backupBusy); XCTAssertFalse(workspace.saving)

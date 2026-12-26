@@ -2,6 +2,34 @@ import Foundation
 import CryptoKit
 import CommonCrypto
 import Security
+import Synchronization
+
+/// One instance per operation. A cancelled worker cannot update a later operation's display.
+final class ReceiptBackupProgress: Sendable {
+    enum Phase: String, Sendable {
+        case opening = "Opening backup…"
+        case copying = "Copying backup…"
+        case checking = "Checking backup…"
+        case comparing = "Comparing with your wallet…"
+        case encrypting = "Encrypting backup…"
+        case finishing = "Finishing backup…"
+        case restoring = "Restoring receipts…"
+        case saving = "Saving changes…"
+        case refreshing = "Refreshing wallet…"
+    }
+    struct Snapshot: Sendable {
+        let phase: Phase
+        let completed: Int
+        let total: Int
+    }
+    private let state: Mutex<Snapshot>
+    init(_ phase: Phase) { state = Mutex(Snapshot(phase: phase, completed: 0, total: 0)) }
+    var snapshot: Snapshot { state.withLock { $0 } }
+    func update(_ phase: Phase, _ completed: Int = 0, of total: Int = 0) {
+        state.withLock { $0 = Snapshot(phase: phase, completed: completed, total: total) }
+    }
+}
+
 
 /// Portable, password-derived protection. Device storage keys are never exported.
 enum ReceiptBackupError: Error, Equatable, LocalizedError {
@@ -9,10 +37,10 @@ enum ReceiptBackupError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .password: "Use a backup password of at least 12 characters, no more than 1,024 UTF-8 bytes."
-        case .unsupported: "This backup version is not supported. Keep the file and try a newer Sliplet version."
-        case .invalidArchive: "This backup is incomplete or invalid. Your wallet has not changed."
-        case .authentication: "The password is incorrect or this backup is damaged. Your wallet has not changed."
-        case .limit: "This backup exceeds a supported size limit. Your wallet has not changed."
+        case .unsupported: "Choose a .slipletbackup file. If it was made in a newer version of Sliplet, update the app and try again."
+        case .invalidArchive: "This backup is incomplete or invalid. Download the full file or choose another copy."
+        case .authentication: "Check the backup password and try again. If it’s correct, choose another copy of the backup."
+        case .limit: "A backup can contain up to 1,000 receipts and 8 GiB. Individual records and originals also have size limits."
         case .assetCollision: "Original-image ownership conflicts with this wallet. Restore stopped without changing it."
         case .changedPreview: "The wallet changed after the preview. Choose the backup again to review an updated preview."
         case .unavailable: "The selected file could not be accessed. Choose an available backup in Files and try again."
@@ -165,7 +193,7 @@ enum ReceiptBackupArchive {
             key = try derive(password, salt: header.suffix(16))
         }
         deinit { try? handle.close() }
-        private static func exact(_ handle: FileHandle, count: Int) throws -> Data {
+        fileprivate static func exact(_ handle: FileHandle, count: Int) throws -> Data {
             var data = Data()
             while data.count < count {
                 guard let part = try handle.read(upToCount: count - data.count), !part.isEmpty else { throw ReceiptBackupError.invalidArchive }
@@ -199,7 +227,8 @@ struct ReceiptBackupTemporaryKey: ReceiptStoreKeyProvider {
 }
 enum ReceiptBackupPreparation {
     /// Only the explicit picker URL is coordinated and copied; the copy is still password encrypted.
-    static func prepare(url: URL, password: String, permit: ReceiptOperationPermit) async throws -> ReceiptPreparedBackup {
+    static func prepare(url: URL, password: String, permit: ReceiptOperationPermit,
+                        progress: ReceiptBackupProgress? = nil) async throws -> ReceiptPreparedBackup {
         try permit.check()
         let directory = try ReceiptBackupArchive.temporaryDirectory()
         var keep = false
@@ -211,19 +240,33 @@ enum ReceiptBackupPreparation {
         NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { selected in
             do {
                 try permit.check()
-                let values = try selected.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                var current = selected
+                current.removeAllCachedResourceValues()
+                let values = try current.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
                 guard values.isRegularFile == true, let count = values.fileSize else { throw ReceiptBackupError.unavailable }
-                guard count >= ReceiptBackupArchive.headerBytes, count <= ReceiptBackupArchive.maximumBytes else { throw ReceiptBackupError.limit }
+                guard count >= ReceiptBackupArchive.headerBytes else { throw ReceiptBackupError.invalidArchive }
+                guard count <= ReceiptBackupArchive.maximumBytes else { throw ReceiptBackupError.limit }
                 guard FileManager.default.createFile(atPath: input.path, contents: nil,
                     attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o600]) else { throw ReceiptBackupError.unavailable }
                 let source = try FileHandle(forReadingFrom: selected), target = try FileHandle(forWritingTo: input)
                 defer { try? source.close(); try? target.close() }
-                var copied = 0
-                while let chunk = try source.read(upToCount: 1_048_576), !chunk.isEmpty {
-                    try permit.check(); copied += chunk.count
-                    guard copied <= ReceiptBackupArchive.maximumBytes else { throw ReceiptBackupError.limit }
-                    try target.write(contentsOf: chunk)
+                // Reject unrelated Files selections before staging a potentially multi-GB copy.
+                let header = try ReceiptBackupArchive.Reader.exact(source, count: ReceiptBackupArchive.headerBytes)
+                guard header.starts(with: ReceiptBackupArchive.magic) else { throw ReceiptBackupError.unsupported }
+                try target.write(contentsOf: header)
+                var copied = header.count
+                progress?.update(.copying, copied, of: count)
+                while copied < count {
+                    try permit.check()
+                    try autoreleasepool {
+                        guard let chunk = try source.read(upToCount: min(1_048_576, count - copied)),
+                              !chunk.isEmpty else { throw ReceiptBackupError.invalidArchive }
+                        try target.write(contentsOf: chunk)
+                        copied += chunk.count
+                    }
+                    progress?.update(.copying, copied, of: count)
                 }
+                guard try source.read(upToCount: 1)?.isEmpty != false else { throw ReceiptBackupError.invalidArchive }
                 try target.synchronize()
                 try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete, .posixPermissions: 0o600], ofItemAtPath: input.path)
             } catch { copyError = error }
@@ -231,10 +274,11 @@ enum ReceiptBackupPreparation {
         if let copyError { throw copyError }
         if coordinationError != nil { throw ReceiptBackupError.unavailable }
         try permit.check()
+        progress?.update(.checking)
         let key = try ReceiptBackupArchive.randomKey()
         let store = try ReceiptStore(directory: directory, keyProvider: ReceiptBackupTemporaryKey(bytes: key))
         let manifest: ReceiptBackupManifest
-        do { manifest = try await store.stageBackup(from: input, password: password, permit: permit); try await store.close() }
+        do { manifest = try await store.stageBackup(from: input, password: password, permit: permit, progress: progress); try await store.close() }
         catch { try? await store.close(); throw error }
         try FileManager.default.removeItem(at: input)
         try permit.check(); keep = true

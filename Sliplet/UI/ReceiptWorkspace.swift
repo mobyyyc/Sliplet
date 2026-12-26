@@ -267,7 +267,8 @@ final class ReceiptWorkspace {
     var notice: String?
     private(set) var completionFeedback = 0
     var saving = false
-    var backupBusy = false
+    private(set) var backupProgress: ReceiptBackupProgress?
+    var backupBusy = false { didSet { if !backupBusy { backupProgress = nil } } }
     var backupPreview: ReceiptBackupPreview?
     var backupExportURL: URL?
     var backupMessage: String?
@@ -2002,6 +2003,8 @@ final class ReceiptWorkspace {
         cancelBackup()
         let lease = ReceiptOperationPermit(), session = sessionID
         backupPermit = lease; backupBusy = true
+        let progress = ReceiptBackupProgress(.encrypting)
+        backupProgress = progress
         backupTask = Task { [weak self] in
             var outputDirectory: URL?
             do {
@@ -2011,7 +2014,7 @@ final class ReceiptWorkspace {
                 #if DEBUG || SLIPLET_EVALUATION
                 case .evaluation: try await store.exportEvaluation(to: url, password: password, permit: lease)
                 #endif
-                case .export: try await store.exportBackup(to: url, password: password, permit: lease)
+                case .export: try await store.exportBackup(to: url, password: password, permit: lease, progress: progress)
                 case .restore: throw ReceiptBackupError.unsupported
                 }
                 try lease.check()
@@ -2057,12 +2060,15 @@ final class ReceiptWorkspace {
         cancelBackup()
         let lease = ReceiptOperationPermit(), session = sessionID
         backupPermit = lease; backupBusy = true
+        let progress = ReceiptBackupProgress(.opening)
+        backupProgress = progress
         let work = Task.detached(priority: .userInitiated) {
-            try await ReceiptBackupPreparation.prepare(url: url, password: password, permit: lease)
+            try await ReceiptBackupPreparation.prepare(url: url, password: password, permit: lease, progress: progress)
         }
         backupTask = Task { [weak self] in
             do {
                 let prepared = try await withTaskCancellationHandler { try await work.value } onCancel: { lease.revoke(); work.cancel() }
+                progress.update(.comparing)
                 let preview = try await store.previewBackup(prepared, permit: lease)
                 try lease.check()
                 guard let self, self.isCurrent(session), self.backupPermit === lease else { return }
@@ -2079,10 +2085,13 @@ final class ReceiptWorkspace {
               let expected = backupPreview, expected.hasAdditions, let lease = backupPermit else { return }
         let session = sessionID
         backupBusy = true; saving = true; backupMessage = nil
+        let progress = ReceiptBackupProgress(.comparing)
+        backupProgress = progress
         backupTask = Task { [weak self] in
             var result: ReceiptBackupPreview?
             do {
-                result = try await store.mergeBackup(preparedBackup, expected: expected, permit: lease)
+                result = try await store.mergeBackup(preparedBackup, expected: expected, permit: lease, progress: progress)
+                progress.update(.refreshing)
                 let wallets = try await store.walletCollections()
                 let records = try await store.receipts(); try lease.check()
                 guard let self, self.isCurrent(session), self.backupPermit === lease, let result else { return }
@@ -2112,7 +2121,13 @@ final class ReceiptWorkspace {
         }
     }
     static func backupErrorMessage(_ error: Error) -> String {
-        (error as? ReceiptBackupError)?.errorDescription ?? "The backup action could not finish safely. Existing receipts have not been replaced. Try again with an available file after unlocking."
+        if let backup = error as? ReceiptBackupError, let message = backup.errorDescription { return message }
+        let failure = error as NSError
+        if (failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileWriteOutOfSpace.rawValue)
+            || (failure.domain == NSPOSIXErrorDomain && failure.code == Int(ENOSPC)) {
+            return "Not enough storage. Free space on this device for a temporary copy, then try again."
+        }
+        return "Sliplet couldn’t finish the backup operation. Unlock your device, check available storage and try again."
     }
 
     func backToWallet() {
