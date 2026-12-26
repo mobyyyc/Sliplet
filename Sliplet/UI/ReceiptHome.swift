@@ -1500,7 +1500,21 @@ struct ReceiptHome: View {
             }
             .modifier(WalletTrackOffset(paging: walletPaging))
             .frame(width: geometry.size.width, height: geometry.size.height)
+            // During travel neither pocket covers the whole touch area.
+            // Keep this second pan surface stationary, including across a rebase.
+            .overlay(alignment: .bottom) {
+                if walletPaging.settling || walletPaging.tracking {
+                    Color.clear.frame(height: walletPaging.pocketHeight)
+                        .contentShape(.rect)
+                        .gesture(walletPaging.gesture(workspace: workspace,
+                                                       reduceMotion: ReceiptAccessibility.reduceMotion(reduceMotion)))
+                        .padding(.bottom, 20)
+                        .accessibilityHidden(true)
+                }
+            }
+            .onDisappear { walletPaging.reset() }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                walletPaging.reset()
                 walletPaging.width = max(1, $0)
             }
         }

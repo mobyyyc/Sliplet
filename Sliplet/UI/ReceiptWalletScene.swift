@@ -451,6 +451,7 @@ struct ReceiptWalletScene: View {
                         walletPocket(in: geometry) { jumpToNewest += 1 }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("walletScene")) } action: {
                                 walletHeight = $0.height
+                                if adjacent == nil { paging?.pocketHeight = $0.height }
                                 if presented == nil { walletFrame = $0 }
                             }
                             .padding(.horizontal, 20).padding(.bottom, 20)

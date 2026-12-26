@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P36-01 · Interruptible wallet paging
+
+A new horizontal pan can take over the displayed track while it settles. Release easing uses velocity and remaining travel. The visible wallet indicator remains the selection feedback trigger. Two focused tests covered immediate chaining, reversal, cancellation, edge resistance, reduced motion and privacy interruption. Two iPhone 15 Pro simulator UI tests passed for bidirectional paging and restoring scroll position with 1,000 fictional receipts. Hardware feedback and physical frame pacing remain unverified.
+
 ## Wallet paging · Selection feedback
 
 The page dots and selection haptic now track the same displayed wallet. The 1,000-receipt simulator round trip preserved scroll position. Physical timing remains unverified.

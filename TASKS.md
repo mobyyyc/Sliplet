@@ -35,7 +35,10 @@ and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-2
 AI recognition settings polish complete (single Provider menu and standard status text, Model card and three brand icons).
 P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
-## Wallet interaction
+## Phase 36 · Product experience
+
+- P36-01 · Complete. Interruptible wallet paging, reversal and velocity-aware settling.
+- P36-02 · Proposed. Settings consistency and AI connection status.
 
 - Wallet feedback follows the displayed page. Simulator paging regression passed. Physical timing still needs verification.
 

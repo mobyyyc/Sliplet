@@ -604,74 +604,126 @@ final class ReceiptWalletPaging {
         return workspace.walletSummaries[index + direction]
     }
 
+    @ObservationIgnored private var originX: CGFloat = 0
+    @ObservationIgnored private var flight: Flight?
+    var pocketHeight: CGFloat = 110
+
+    // Own only the short release animation. A new pan can take the last rendered
+    // offset directly, without estimating a SwiftUI animation's presentation value.
+    @MainActor private final class Flight {
+        weak var paging: ReceiptWalletPaging?
+        weak var workspace: ReceiptWorkspace?
+        let source: ReceiptWalletScope
+        let destination: ReceiptWalletScope?
+        let from, to, slope: CGFloat
+        let start = CACurrentMediaTime()
+        let duration: TimeInterval
+        var link: CADisplayLink?
+
+        init(_ paging: ReceiptWalletPaging, workspace: ReceiptWorkspace, destination: ReceiptWalletScope?,
+             to: CGFloat, velocity: CGFloat) {
+            self.paging = paging
+            self.workspace = workspace
+            self.source = workspace.walletScope
+            self.destination = destination
+            self.from = paging.dragX
+            self.to = to
+            let distance = to - from
+            duration = min(0.29, max(0.13, 0.14 + 0.15 * abs(distance) / paging.width - abs(velocity) / 24000))
+            // Monotone Hermite easing, with the release velocity capped to prevent overshoot.
+            slope = min(3, max(0, velocity * duration / distance))
+            let link = CADisplayLink(target: self, selector: #selector(tick))
+            self.link = link
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+        }
+
+        @objc func tick(_ sender: CADisplayLink) {
+            guard let paging, let workspace, paging.flight === self else { sender.invalidate(); return }
+            guard workspace.active, !workspace.privacyCovered, !workspace.searching,
+                  workspace.flow == .wallet, workspace.walletScope == source else { paging.reset(); return }
+            let t = min(1, max(0, (sender.targetTimestamp - start) / duration))
+            if t >= 1 {
+                paging.finish(destination, workspace: workspace)
+            } else {
+                paging.dragX = from + (to - from) * (t * t * (3 - 2 * t) + slope * t * (1 - t) * (1 - t))
+            }
+        }
+    }
+
+    func reset() {
+        flight?.link?.invalidate()
+        flight = nil
+        settling = false
+        tracking = false
+        previewScope = nil
+        dragX = 0
+        originX = 0
+    }
+
+    private func finish(_ destination: ReceiptWalletScope?, workspace: ReceiptWorkspace) {
+        if let destination, !workspace.saving { workspace.selectWallet(destination) }
+        reset()
+    }
+
+    private func catchTrack(_ workspace: ReceiptWorkspace) {
+        let offset = dragX
+        let previous = flight
+        reset()
+        originX = offset
+        // Rebase the same two visible pages around the pending wallet. If the
+        // track hasn't crossed the origin yet, keep the outgoing page mounted.
+        if let previous, let destination = previous.destination, previous.source == workspace.walletScope,
+           offset * previous.to >= 0, !workspace.saving {
+            workspace.selectWallet(destination)
+            if workspace.walletScope == destination { originX -= previous.to }
+        }
+        if originX != 0, neighbor(workspace, direction: originX < 0 ? 1 : -1) == nil {
+            originX /= 0.15
+        }
+        tracking = true
+    }
+
     func gesture(workspace: ReceiptWorkspace, reduceMotion: Bool) -> WalletHorizontalPan {
         WalletHorizontalPan { [weak self] phase, translation, velocity in
-            guard let self, workspace.active, !workspace.privacyCovered, !workspace.searching, workspace.flow == .wallet else {
-                self?.previewScope = nil
-                self?.tracking = false
-                self?.dragX = 0
+            guard let self else { return }
+            guard workspace.active, !workspace.privacyCovered, !workspace.searching, workspace.flow == .wallet else {
+                self.reset()
                 return
             }
-            // Never adopt the translation of a second pan halfway through its gesture.
-            if phase == .began { self.tracking = !self.settling }
+            if phase == .began {
+                guard !self.tracking else { return }
+                self.catchTrack(workspace)
+            }
             guard self.tracking else { return }
-            if phase != .began && phase != .changed { self.tracking = false }
             let direction = (translation == 0 ? velocity : translation) < 0 ? 1 : -1
             let next = self.neighbor(workspace, direction: direction)
             switch phase {
             case .began, .changed:
-                // Preview at gesture recognition, without rebasing the live track.
                 let preview = next?.scope ?? workspace.walletScope
                 if self.previewScope != preview { self.previewScope = preview }
-                let x = min(self.width, max(-self.width, translation))
-                self.dragX = reduceMotion ? 0 : (next == nil ? x * 0.15 : x)
-            case .ended:
+                let x = min(self.width, max(-self.width, self.originX + translation))
+                // Apply resistance only beyond an actual edge, never to the
+                // remaining travel of a wallet already moving toward that edge.
+                let beyondEdge = self.neighbor(workspace, direction: x < 0 ? 1 : -1) == nil
+                self.dragX = reduceMotion ? 0 : (beyondEdge ? x * 0.15 : x)
+            case .ended, .cancelled, .failed:
+                self.tracking = false
                 let projected = translation + velocity * 0.14
-                let commit = translation * projected > 0 && (abs(translation) >= self.width * 0.23 ||
-                    (abs(translation) > 21 && abs(projected) >= self.width * 0.40))
-                if let next, commit, !workspace.saving {
-                    self.move(to: next.scope, workspace: workspace, direction: direction, reduceMotion: reduceMotion)
-                } else { self.settle() }
-            case .cancelled, .failed: self.settle()
+                let commit = phase == .ended && !workspace.saving && translation * projected > 0 &&
+                    (abs(translation) >= self.width * 0.23 || (abs(translation) > 21 && abs(projected) >= self.width * 0.40))
+                let destination = commit ? next?.scope : nil
+                let target = destination == nil ? 0 : -CGFloat(direction) * self.width
+                self.previewScope = destination
+                guard !reduceMotion, abs(target - self.dragX) > 0.5 else {
+                    self.finish(destination, workspace: workspace)
+                    return
+                }
+                self.settling = true
+                self.flight = Flight(self, workspace: workspace, destination: destination, to: target,
+                                     velocity: phase == .ended ? velocity : 0)
             default: break
             }
-        }
-    }
-
-    private func move(to scope: ReceiptWalletScope, workspace: ReceiptWorkspace, direction: Int, reduceMotion: Bool) {
-        previewScope = scope
-        guard !reduceMotion else {
-            previewScope = nil
-            workspace.selectWallet(scope)
-            return
-        }
-        let source = workspace.walletScope
-        settling = true
-        // Finish the shared track before rebasing. The destination keeps its scroll view and artwork.
-        withAnimation(.smooth(duration: 0.24), completionCriteria: .removed) {
-            dragX = -CGFloat(direction) * width
-        } completion: {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                if workspace.walletScope == source, workspace.flow == .wallet, !workspace.searching, !workspace.saving {
-                    workspace.selectWallet(scope)
-                }
-                self.previewScope = nil
-                self.dragX = 0
-                self.settling = false
-            }
-        }
-    }
-
-    private func settle() {
-        previewScope = nil
-        guard dragX != 0 else { return }
-        settling = true
-        withAnimation(.smooth(duration: 0.2), completionCriteria: .removed) {
-            dragX = 0
-        } completion: {
-            self.settling = false
         }
     }
 }

@@ -5,6 +5,78 @@ import UniformTypeIdentifiers
 @testable import Sliplet
 
 final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
+    @MainActor func testWalletPanCanChainAndReverseDuringFlight() async throws {
+        let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
+        model.activate(protectedDataAvailable: true); try await wait { model.availability == .ready }
+        defer { model.suspend() }
+        let id = UUID()
+        try await model.changeCustomWallets(.create(id: id, title: "Third", color: .brown, receipts: []))
+        model.selectWallet(.all)
+        let paging = ReceiptWalletPaging()
+        paging.width = 400
+        let pan = paging.gesture(workspace: model, reduceMotion: false).handle
+        pan(.began, -8, -400)
+        XCTAssertEqual(paging.previewScope, .favorites)
+        pan(.changed, -180, -700)
+        pan(.ended, -180, -700)
+        XCTAssertTrue(paging.settling)
+        // No run-loop turn between gestures. The incoming page was at x = 400 - 180.
+        pan(.began, -10, -800)
+        XCTAssertEqual(model.walletScope, .favorites)
+        XCTAssertEqual(paging.dragX, 210, accuracy: 0.1)
+        XCTAssertEqual(paging.previewScope, .collection(id))
+        pan(.changed, -280, -900)
+        pan(.ended, -280, -900)
+        try await wait { !paging.settling }
+        XCTAssertEqual(model.walletScope, .collection(id))
+        XCTAssertEqual(paging.dragX, 0)
+
+        pan(.began, 10, 200)
+        pan(.changed, 260, 400)
+        pan(.ended, 260, 400)
+        pan(.began, -8, -100)
+        XCTAssertEqual(paging.dragX, -148, accuracy: 0.1)
+        XCTAssertEqual(paging.previewScope, .collection(id))
+        pan(.changed, -140, -500)
+        pan(.ended, -140, -500)
+        try await wait { !paging.settling }
+        XCTAssertEqual(model.walletScope, .collection(id))
+        XCTAssertNil(paging.previewScope)
+    }
+
+    @MainActor func testWalletPanEdgeCancellationAndReducedMotion() async throws {
+        let model = ReceiptWorkspace(directory: directory(), keyProvider: Key())
+        model.active = true
+        model.receipts = []
+        let paging = ReceiptWalletPaging()
+        paging.width = 400
+        let pan = paging.gesture(workspace: model, reduceMotion: false).handle
+        pan(.began, 100, 300)
+        XCTAssertEqual(paging.previewScope, .all)
+        XCTAssertEqual(paging.dragX, 15, accuracy: 0.1)
+        pan(.ended, 100, 300)
+        pan(.began, -5, -100)
+        XCTAssertEqual(paging.dragX, 14.25, accuracy: 0.1)
+        pan(.changed, -260, -200)
+        pan(.cancelled, -260, -200)
+        try await wait { !paging.settling }
+        XCTAssertEqual(model.walletScope, .all)
+        XCTAssertEqual(paging.dragX, 0)
+        let reduced = paging.gesture(workspace: model, reduceMotion: true).handle
+        reduced(.began, -30, -1500)
+        XCTAssertEqual(paging.dragX, 0)
+        reduced(.ended, -30, -1500)
+        XCTAssertEqual(model.walletScope, .favorites)
+        XCTAssertFalse(paging.settling)
+        pan(.began, 130, 600)
+        pan(.ended, 130, 600)
+        model.privacyCovered = true
+        try await wait { !paging.settling }
+        XCTAssertEqual(model.walletScope, .favorites)
+        XCTAssertNil(paging.previewScope)
+    }
+
     func testElasticStackIsOrderedReversibleAndAnchoredAtThePocket() {
         for height: CGFloat in [480, 656, 820] {
             let curve = ReceiptStackProjection(viewportHeight: height, readingY: height / 3 - 30, anchor: height - 332)
