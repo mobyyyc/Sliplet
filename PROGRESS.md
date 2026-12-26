@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 37 · Planning only
+
+[Camera-first capture](docs/PHASE37_CAMERA.md) is proposed. Smart Shopping moves to Phase 38. No app behavior changed.
+
 ## P36-06 · Cross-feature regression
 
 On the iPhone 15 Pro simulator, 147 targeted unit tests passed across nine suites. Nine existing UI workflows passed, covering two-way paging, scroll restoration across rule wallets with 1,000 receipts, 500-receipt search and Unicode, search return, accessible settings, per-photo selection, backup cancellation and background password disposal, and annual navigation. The new test filters to February 2024, opens the annual archive, returns to the wallet and verifies one matching receipt in Search. Its first run matched two same-named buttons. Scoping the tap to the menu cell fixed the test and the isolated rerun passed. No production changes were needed.

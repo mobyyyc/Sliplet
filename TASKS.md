@@ -35,6 +35,20 @@ and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-2
 AI recognition settings polish complete (single Provider menu and standard status text, Model card and three brand icons).
 P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
+## Phase 37 · Camera-first capture
+
+[Plan and acceptance criteria](docs/PHASE37_CAMERA.md). Proposed only.
+
+- P37-01 · Open the camera from + and preserve independent review shortcuts.
+- P37-02 · Lay out Photos, shutter and Files on the capture surface.
+- P37-03 · Handle system pickers, cancellation and review handoff.
+- P37-04 · Preserve paused work, quick capture and session safety.
+- P37-05 · Verify all entry and return paths in Simulator and on device.
+
+## Phase 38 · Smart Shopping
+
+Reserved for product history, confirmed item matching and shopping-list improvements. Insights remains unnumbered.
+
 ## Phase 36 · Product experience
 
 - P36-01 · Complete. Interruptible wallet paging, reversal and velocity-aware settling.
