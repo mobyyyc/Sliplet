@@ -450,8 +450,9 @@ struct ReceiptHome: View {
                     guard workspace.active, !workspace.privacyCovered else { return }
                     workspace.focusWalletMonth(key)
                     presentedPurchaseOverview = nil
-                }, navigation: navigation, records: workspace.orderedReceipts,
-                                            revision: workspace.purchaseOverviewRevision) { id in
+                }, navigation: navigation, records: workspace.walletReceipts,
+                   scopeTitle: workspace.overviewScopeTitle,
+                   revision: workspace.purchaseOverviewRevision) { id in
                     overviewReceiptID = id
                     presentedPurchaseOverview = nil
                 }.dynamicTypeSize(typeSize)
@@ -941,7 +942,7 @@ struct ReceiptHome: View {
         let today = ReceiptBrowsingPeriod.today()
         let currentMonth = String(format: "%04d-%02d", today.year, today.month)
         let navigation = ReceiptOverviewNavigation(month: month ?? currentMonth)
-        if month == nil { navigation.path = [.undated] }
+        if month == nil && !workspace.walletReceipts.isEmpty { navigation.path = [.undated] }
         purchaseOverview = navigation
         presentedPurchaseOverview = navigation
     }

@@ -20,6 +20,37 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
     }
 
     @MainActor
+    func testOverviewAndMonthReturnRespectWalletAndFilters() async {
+        let workspace = ReceiptWorkspace()
+        workspace.active = true
+        var october = record(100, image: 1)
+        var november = record(200, image: 2, month: 11)
+        october.organization = .init(starred: true)
+        november.organization = .init(starred: true)
+        workspace.receipts = [october, november, record(300, image: 3), record(400, image: 4, archived: true)]
+        let index = ReceiptOverviewIndex()
+        func reload() async {
+            await index.load(records: workspace.walletReceipts, revision: workspace.purchaseOverviewRevision)
+        }
+        await reload()
+        XCTAssertEqual(index.overview?.years.first?.total, 3)
+        workspace.selectWallet(.favorites)
+        await reload()
+        XCTAssertEqual(index.overview?.years.first?.total, 2)
+        workspace.applyBrowseFilters(merchant: .all, month: .value("2026-10"), archived: false)
+        await reload()
+        XCTAssertEqual(index.overview?.monthKeys, ["2026-10"])
+        XCTAssertEqual(index.overview?.years.first?.total, 1)
+        workspace.walletFocus = nil
+        workspace.focusWalletMonth("2026-11")
+        XCTAssertNil(workspace.walletFocus)
+        workspace.focusWalletMonth("2026-10")
+        XCTAssertEqual(workspace.walletFocus?.receiptID, october.id)
+        XCTAssertEqual(workspace.walletScope, .favorites)
+        XCTAssertEqual(workspace.monthFilter, .value("2026-10"))
+    }
+
+    @MainActor
     func testCenterFeedbackWaitsForThePaperAndIgnoresJitter() {
         var feedback = ArchiveCenterFeedback()
         XCTAssertFalse(feedback.sample(position: 2, manual: false, time: 0))

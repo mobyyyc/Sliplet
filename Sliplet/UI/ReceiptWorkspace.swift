@@ -11,7 +11,6 @@ final class ReceiptWorkspace {
     var availability: Availability = .closed
     var flow: Flow = .wallet
     var receipts: [ReceiptRecord] = [] { didSet {
-        purchaseOverviewRevision += 1
         if let preparedSearchIndex { searchIndex = preparedSearchIndex; self.preparedSearchIndex = nil }
         else { searchIndex.update(receipts) }
         orderedReceipts = receipts.sorted(by: ReceiptHistory.newestFirst)
@@ -64,7 +63,12 @@ final class ReceiptWorkspace {
     private var walletMemberIDs: [UUID: Set<UUID>] = [:]
     private(set) var walletSummaries: [ReceiptWalletSummary] = []
     @ObservationIgnored private var walletPositions: [ReceiptWalletScope: CGFloat] = [:]
-    private(set) var walletReceipts: [ReceiptRecord] = []
+    private(set) var walletReceipts: [ReceiptRecord] = [] {
+        didSet { purchaseOverviewRevision += 1 }
+    }
+    var overviewScopeTitle: String {
+        hasBrowseFilters ? "\(walletSummary.title) · Filtered" : walletSummary.title
+    }
     private(set) var walletLayout = ReceiptWalletLayout()
     private(set) var walletPreviews: [UUID: ReceiptWalletPreview] = [:]
     @ObservationIgnored private var walletPreviewLocale = Locale.current
@@ -571,20 +575,9 @@ final class ReceiptWorkspace {
     func walletOffset(for scope: ReceiptWalletScope) -> CGFloat? { walletPositions[scope] }
 
     func focusWalletMonth(_ key: String) {
-        guard active, !privacyCovered else { return }
-        let matches = orderedReceipts.filter { ReceiptHistory.monthKey($0) == key }
-        guard !matches.isEmpty else { return }
-        // Preserve the current wallet and filters if they already show the whole month.
-        if matches.contains(where: { walletLayout.indexByID[$0.id] == nil }) {
-            selectWallet(.all)
-            if matches.contains(where: { walletLayout.indexByID[$0.id] == nil }) {
-                applyBrowseFilters(merchant: .all, month: .all, archived: includeArchived || matches.contains(where: \.isArchived),
-                                   scope: "All receipts", extra: ReceiptBrowsingFilter())
-            }
-        }
-        if let first = matches.compactMap({ walletLayout.indexByID[$0.id] }).min() {
-            walletFocus = ReceiptWalletFocus(receiptID: walletLayout.receiptIDs[first], y: nil)
-        }
+        guard active, !privacyCovered,
+              let first = walletReceipts.first(where: { ReceiptHistory.monthKey($0) == key }) else { return }
+        walletFocus = ReceiptWalletFocus(receiptID: first.id, y: nil)
     }
 
     func selectWallet(_ scope: ReceiptWalletScope) {

@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P36-04 · Wallet scope in purchase and annual overviews
+
+Both views identify the wallet and indicate active filters. The overview index follows the displayed papers, including membership and filter changes. Annual month navigation only focuses a visible receipt. Review, duplicate and currency rules are unchanged.
+
+29 simulator unit tests and two fictional UI workflows passed. Coverage includes filtered Favorites with same-month purchases outside the wallet, excluded archives, year switching, empty months, wallet return and merchant detail restoration. No physical-device verification.
+
 ## P36-03 · Search responsiveness
 
 Typed edits now match and group an immutable in-memory snapshot off the main actor. A later edit, filter change, data refresh or dismissal cancels pending publication. Rows and highlights share the same completed query. Merchant terms and script matching are reused during scans.

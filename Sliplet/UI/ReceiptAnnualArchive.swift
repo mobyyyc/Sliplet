@@ -139,6 +139,7 @@ struct ArchiveCenterFeedback {
 struct ReceiptAnnualArchive: View {
     typealias Year = ReceiptPurchaseOverview.Year
     let years: [Year]
+    let scopeTitle: String?
     @AppStorage("sliplet.hapticFeedbackEnabled") private var haptics = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var year: Year
@@ -151,9 +152,10 @@ struct ReceiptAnnualArchive: View {
     @State private var amounts: [String] = []
     private var key: String { String(format: "%04d-%02d", year.id, month + 1) }
 
-    init(years: [Year], initialYear: Int?, summary: @escaping (String) -> [String] = { _ in [] },
+    init(years: [Year], initialYear: Int?, scopeTitle: String? = nil, summary: @escaping (String) -> [String] = { _ in [] },
          openWallet: ((String) -> Void)? = nil, close: @escaping () -> Void) {
         self.years = years
+        self.scopeTitle = scopeTitle
         self.summary = summary
         self.openWallet = openWallet
         let selected = years.first { $0.id == initialYear } ?? years[0]
@@ -241,7 +243,16 @@ struct ReceiptAnnualArchive: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Label("Year in Receipts", systemImage: "books.vertical.fill").font(.headline)
+                Label {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Year in Receipts").font(.headline)
+                        if let scopeTitle {
+                            Text(scopeTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "books.vertical.fill").font(.headline)
+                }
                 Spacer()
                 Button(action: close) { Image(systemName: "xmark").frame(width: 32, height: 32) }
                     .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Close").accessibilityIdentifier("closeAnnualArchive")

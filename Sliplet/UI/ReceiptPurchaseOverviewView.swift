@@ -52,9 +52,9 @@ import SwiftUI
 
 extension View {
     func annualArchive(isPresented: Binding<Bool>, overview: ReceiptPurchaseOverview?,
-                       initialYear: Int?, showWalletMonth: @escaping (String) -> Void) -> some View {
+                       initialYear: Int?, scopeTitle: String, showWalletMonth: @escaping (String) -> Void) -> some View {
         modifier(AnnualArchivePresentation(isPresented: isPresented, overview: overview,
-                                           initialYear: initialYear, showWalletMonth: showWalletMonth))
+                                           initialYear: initialYear, scopeTitle: scopeTitle, showWalletMonth: showWalletMonth))
     }
 }
 
@@ -62,6 +62,7 @@ private struct AnnualArchivePresentation: ViewModifier {
     @Binding var isPresented: Bool
     let overview: ReceiptPurchaseOverview?
     let initialYear: Int?
+    let scopeTitle: String
     let showWalletMonth: (String) -> Void
     @State private var walletMonth: String?
 
@@ -73,7 +74,7 @@ private struct AnnualArchivePresentation: ViewModifier {
             }
         }) {
             if let overview, !overview.years.isEmpty {
-                ReceiptAnnualArchive(years: overview.years, initialYear: initialYear,
+                ReceiptAnnualArchive(years: overview.years, initialYear: initialYear, scopeTitle: scopeTitle,
                                      summary: { key in
                     guard let month = overview.months[key] else { return [] }
                     return month.currencies.keys.sorted().compactMap { code in
@@ -98,6 +99,7 @@ struct ReceiptPurchaseOverviewView: View {
     let showWalletMonth: (String) -> Void
     @Bindable var navigation: ReceiptOverviewNavigation
     let records: [ReceiptRecord]
+    let scopeTitle: String
     let revision: Int
     let openReceipt: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -113,6 +115,7 @@ struct ReceiptPurchaseOverviewView: View {
                 }
             }
             .navigationTitle("Purchase overview")
+            .navigationSubtitle(scopeTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -131,7 +134,7 @@ struct ReceiptPurchaseOverviewView: View {
         }
         .annualArchive(isPresented: $showingArchive,
                        overview: navigation.index.loadedRevision == revision ? navigation.index.overview : nil,
-                       initialYear: Int(navigation.month.prefix(4)), showWalletMonth: showWalletMonth)
+                       initialYear: Int(navigation.month.prefix(4)), scopeTitle: scopeTitle, showWalletMonth: showWalletMonth)
         .task(id: revision) { await navigation.index.load(records: records, revision: revision) }
         .onChange(of: navigation.path) { _, path in
             if path.isEmpty {
