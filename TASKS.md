@@ -30,7 +30,8 @@ and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-2
 [P35-30 resolution comparison](docs/PHASE35_RECOGNITION.md#p35-30--resolution-comparison) complete.
 [P35-31 source replay](docs/PHASE35_RECOGNITION.md#p35-31--source-replay) complete.
 [P35-32 purchase links](docs/PHASE35_RECOGNITION.md#p35-32--purchase-links) complete.
-Next is P35-33, separate totals, payments, taxes, subtotals and discounts and assess currency independently.
+[P35-33 settlement and tax evidence](docs/PHASE35_RECOGNITION.md#p35-33--settlement-and-tax-evidence) complete.
+Next is P35-34, link review crops and alternatives. Evaluate local candidate selection only for measurable ambiguities.
 
 ## Phase 32 · From capture to retrieval
 

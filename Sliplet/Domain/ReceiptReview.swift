@@ -26,7 +26,7 @@ struct EditableReceiptLine: Identifiable, Codable, Equatable, Sendable {
 struct ReceiptReviewDraft: Codable, Equatable, Sendable {
     var merchant = ""
     var date = ""
-    enum CurrencyOrigin: String, Codable, Sendable { case defaultCAD, userSelected }
+    enum CurrencyOrigin: String, Codable, Sendable { case defaultCAD, taxContext, userSelected }
     /// Nil preserves legacy/recognized provenance; never writes context into raw extraction.
     var currencyOrigin: CurrencyOrigin? = nil
     var currency = "" {
@@ -34,6 +34,7 @@ struct ReceiptReviewDraft: Codable, Equatable, Sendable {
     }
     var currencyContextMessage: String? {
         switch currencyOrigin {
+        case .taxContext: "Canadian tax labels suggest CAD. Confirm the currency before saving."
         case .defaultCAD: "CAD is your default, not read from the receipt. Change it if needed."
         case .userSelected: "Currency selected by you. Amounts are not exchanged or converted."
         case nil: nil
@@ -67,7 +68,12 @@ struct ReceiptReviewDraft: Codable, Equatable, Sendable {
                 sku: $0.sku, unitPriceText: $0.unitPrice.map { ExactInput.format($0) }, taxMarker: $0.taxMarker, rate: $0.rate, unit: $0.unit?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 discountScope: $0.discountScope)
         }
-        if useDefaultCurrency && !parsed.issues.contains(where: { $0.code == "currency_conflicting" }) { applyDefaultCurrency() }
+        if useDefaultCurrency && currency.isEmpty && !parsed.issues.contains(where: { $0.code == "currency_conflicting" }) {
+            if let suggestion = parsed.suggestedCurrency {
+                currency = suggestion.code
+                currencyOrigin = .taxContext
+            } else { applyDefaultCurrency() }
+        }
     }
     init(fields: ReceiptFields) {
         merchant = fields.merchant ?? ""; date = ExactInput.dateText(fields.purchaseDate); currency = fields.currency?.code ?? ""

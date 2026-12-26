@@ -13,7 +13,8 @@ extension ReceiptParser {
                 && monetaryTokens($0.text).count == 1
         }
         if cards.count == 1, let card = cards.first,
-           let paid = firstPrintedMoney(card.text), paid != total {
+           let paid = firstPrintedMoney(card.text), paid != total,
+           !parsed.issues.contains(where: { $0.code == "card_total_review" }) {
             parsed.issues.append(.init(code: "card_total_review",
                                        sourceLineIDs: grouped[anchor].ids + card.ids, detail: nil))
         }

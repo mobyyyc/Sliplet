@@ -1150,3 +1150,50 @@ measurements provide no held-out accuracy or device timing guarantee.
 
 The paired run passed 99 tests with two skipped. A separate source replay
 verified 24/24 first passes without repeating OCR.
+
+## P35-33 · Settlement and tax evidence
+
+The parser keeps tender, change and standalone transaction amounts separate
+from sales. None can supply a missing total. Summary labels use nearby
+columns in either tilt direction. Tax rows with a printed base and repeated
+rate require agreement and an exact rounded extension. A tax summary cannot
+be added again alongside its components. Arithmetic can raise a review flag
+but cannot fill or replace an amount.
+
+Run `scripts/evaluate-backup.py --fiscal-comparison` with the simulator
+and local archive. Both routes use P35-32 purchase assembly, sharing one
+native Vision pass per photo. The first parser alternates by photo. Timings
+include decoding, preparation, OCR, grouping and draft creation. Archive I/O,
+scoring, UI and optional retries are excluded.
+
+| 24 exposed photos | P35-32 | P35-33 |
+| --- | ---: | ---: |
+| Correct / wrong / absent totals | 17 / 2 / 5 | 17 / 2 / 5 |
+| Correct numeric totals ignoring currency | 17 | 17 |
+| Matched subtotals / labelled | 13/21 | 17/21 |
+| Matched taxes / labelled | 8/20 | 14/20 |
+| Proposed subtotals / taxes | 13 / 8 | 17 / 14 |
+| Explicit / suggested / unknown currencies | 5 / 0 / 19 | 5 / 6 / 13 |
+| Correct item pairs / proposed items | 102 / 159 | 102 / 156 |
+| Matched discounts | 6/9 | 6/9 |
+| Median / p95 per photo, ms | 988 / 1173 | 990 / 1175 |
+| Parser median / p95, ms | 107 / 164 | 108 / 167 |
+
+All five explicit codes and six tax-based suggestions agreed with the
+references. Suggestions are marked in editable drafts only. The remaining
+13 have no resolved evidence, even where draft entry defaults to CAD.
+The draft scores use the existing currency fallback. Taxes match by type
+and exact money one-to-one. The 15th preliminary tax hit did not survive
+the final stricter rules. No prior exact pair, subtotal or total was lost.
+
+Seven card amounts, four change amounts and five generic transaction
+amounts were identified. No independent tender labels exist in this archive.
+Split payment, change and ambiguous amounts have synthetic tests only.
+Two review flags occurred on receipts with correct totals. Neither wrong
+total was flagged. These flags are unsuitable as an automatic error filter.
+
+The simulator comparison had 109 passing tests, two skipped and zero
+failures. This is a development regression set with no held-out or physical
+device estimates.
+
+A separate frozen-source replay verified all 24 first passes without OCR.

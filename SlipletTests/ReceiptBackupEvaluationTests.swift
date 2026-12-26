@@ -491,18 +491,42 @@ private struct PhotoOnlyReceipt {
     }
 
     private func compareItems(_ lines: [ReceiptOCRLine], label: ReceiptStore.EvaluationLabel,
-                              visionMS: Double, report: inout Report) throws {
+                              visionMS: Double, report: inout Report, fiscal: Bool = false) throws {
         let beforeFirst = report.times["legacy", default: []].count.isMultiple(of: 2)
         var drafts = [String: ReceiptFields]()
         for route in beforeFirst ? ["legacy", "linked"] : ["linked", "legacy"] {
             let start = ProcessInfo.processInfo.systemUptime
             let linked = route == "linked"
-            let grouped = ReceiptParser.rows(lines, purchaseLayout: linked)
-            let parsed = ReceiptParser.parseRows(lines, grouped: grouped, linkPurchases: linked)
+            let grouped = ReceiptParser.rows(lines, purchaseLayout: fiscal || linked)
+            let parsed = ReceiptParser.parseRows(lines, grouped: grouped, linkPurchases: fiscal || linked, fiscal: fiscal && linked)
             let fields = ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).fields
             let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
             report.times[route, default: []].append(visionMS + elapsed)
             report.times[route + "Parse", default: []].append(elapsed)
+            if fiscal {
+                func tally(_ name: String, _ n: Int = 1) { report.audit[route + name, default: 0] += n }
+                let expected = label.fields
+                let category = parsed.currency != nil ? "Explicit" : parsed.suggestedCurrency != nil ? "Suggested" : "Unknown"
+                tally(category)
+                if let code = parsed.currency ?? parsed.suggestedCurrency, code == expected.currency { tally(category + "Hit") }
+                if let t = expected.total, t.currency.minorUnitScale == 2, parsed.total == t.minorUnits { tally("Numeric") }
+                if fields.subtotal != nil { tally("SubtotalProposed") }
+                for payment in parsed.settlements ?? [] { tally("Tender." + payment.role.rawValue) }
+                var taxes = fields.adjustments.filter { $0.kind == .tax }
+                tally("TaxesProposed", taxes.count)
+                for t in expected.adjustments where t.kind == .tax {
+                    guard let amount = t.amount else { continue }
+                    tally("Taxes")
+                    if let i = taxes.firstIndex(where: { $0.amount == amount }) {
+                        tally("TaxHit")
+                        taxes.remove(at: i)
+                    }
+                }
+                if parsed.issues.contains(where: { ["summary_math_review","card_total_review"].contains($0.code) }) {
+                    tally("Review")
+                    if fields.total != expected.total { tally("ReviewMismatch") }
+                }
+            }
             drafts[route] = fields
             let sources = parsed.lines.flatMap(\.sourceLineIDs)
             guard Set(sources).isSubset(of: Set(lines.map(\.id))) else { throw ReceiptValidationError.invalidEvidence }
@@ -540,6 +564,8 @@ private struct PhotoOnlyReceipt {
             count("ratesProposed", fields.items.filter { $0.unitPrice != nil }.count)
             let ids = Set(match.keys)
             if route == "linked" {
+                if fiscal, let subtotal = label.fields.subtotal, drafts["legacy"]?.subtotal == subtotal,
+                   fields.subtotal != subtotal { count("subtotalLost") }
                 count("gained", ids.subtracting(hits).count)
                 count("lost", hits.subtracting(ids).count)
                 if fields.total != label.fields.total && fields.total != nil && fields.total != drafts["legacy"]?.total { count("newWrong") }
@@ -578,10 +604,11 @@ private struct PhotoOnlyReceipt {
             let image = try ReceiptImage.decodeOriginal(bytes)
             let prepared = try ReceiptPhotoPreprocessor.prepare(image)
             let read = try ReceiptRecognitionJob().run(image, pixels: prepared?.pixels)
-            if FileManager.default.fileExists(atPath: folder.appendingPathComponent("items").path) {
+            let fiscal = FileManager.default.fileExists(atPath: folder.appendingPathComponent("fiscal").path)
+            if fiscal || FileManager.default.fileExists(atPath: folder.appendingPathComponent("items").path) {
                 report.audit["visionCalls", default: 0] += 1
                 let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
-                try compareItems(read.lines, label: label, visionMS: elapsed, report: &report)
+                try compareItems(read.lines, label: label, visionMS: elapsed, report: &report, fiscal: fiscal)
                 return
             }
             let pass = ReceiptReadingPass(lines: read.lines, revision: read.revision, usesLanguageCorrection: false)

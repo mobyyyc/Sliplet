@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-33 · Complete
+
+[Settlement and tax evidence](docs/PHASE35_RECOGNITION.md#p35-33--settlement-and-tax-evidence) improved subtotals from 13 to 17 of 21 and tax matches from 8 to 14 of 20. Totals stayed at 17/24. Neither wrong total was flagged. Five currency codes were explicit, six suggested and 13 unresolved. Simulator median was 990 ms versus 988 ms. Payments have no independent reference labels.
+
 ## P35-32 · Complete
 
 [Purchase links](docs/PHASE35_RECOGNITION.md#p35-32--purchase-links) improved exact pairs from 88 to 102 of 154 on 24 exposed photos. F1 rose from 62.0% to 65.2% while precision fell from 67.7% to 64.2%. Quantity hits rose from 3 to 10 of 37 and discount ownership from 0 to 3 of 5. Simulator median rose from 946 to 972 ms. Source replay verified 24/24.

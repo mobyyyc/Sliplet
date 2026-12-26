@@ -9,6 +9,65 @@ final class ReceiptSummaryParserTests: XCTestCase {
         .init(id: UUID(), text: text, engineConfidence: nil,
               boundingBox: try ReceiptOCRBox(x: x, y: y, width: width, height: 0.02))
     }
+
+    func testSettlementIsIndependentFromPurchasesAndChange() throws {
+        let input = source("TEA 4.00\nTOTAL 4.00\nVISA CREDIT 1.00\nCASH 5.00\nCHANGE DUE 2.00")
+        let result = ReceiptParser.parse(input)
+        XCTAssertEqual(result.total, 400)
+        XCTAssertEqual(result.lines.map(\.description), ["TEA"])
+        XCTAssertEqual(result.settlements?.map(\.amount), [100,500,200])
+        XCTAssertEqual(result.settlements?.map(\.role), [.card,.cash,.change])
+        XCTAssertEqual(result.settlements?.flatMap(\.sourceLineIDs), Array(input.suffix(3)).map(\.id))
+        XCTAssertFalse(result.issues.contains { $0.code == "card_total_review" })
+        XCTAssertNil(ReceiptParser.parse(source("INTERAC 3.00\nAMOUNT 3.00")).total)
+        XCTAssertEqual(ReceiptParser.parse(source("AMOUNT DUE 3.00")).total, 300)
+        XCTAssertNil(ReceiptParser.parse(source("VISA 1.00 2.00")).settlements)
+        XCTAssertEqual(ReceiptParser.parse(source("CARD HOLDER 5.00")).lines.first?.amount, 500)
+    }
+
+    func testTaxBaseAndRateNeverBecomeExtraMoney() throws {
+        let input = try [box("H=HST 13%",x:0.05,y:0.8), box("10.00 @ 13.00%",x:0.38,y:0.8),
+                         box("1.30",x:0.75,y:0.8,width:0.1)]
+        let parsed = ReceiptParser.parse(input)
+        XCTAssertEqual(parsed.lines.map(\.amount), [130])
+        XCTAssertEqual(parsed.lines.first?.kind, "tax")
+        XCTAssertEqual(parsed.lines.first?.sourceLineIDs, input.map(\.id))
+        XCTAssertNil(parsed.currency)
+        XCTAssertEqual(parsed.suggestedCurrency, .cad)
+        XCTAssertEqual(ReceiptReviewDraft(parsed: parsed, useDefaultCurrency: true).currencyOrigin, .taxContext)
+        XCTAssertNil(ReceiptParser.parse(source("HST 1.30\nTOTAL USD 11.30")).suggestedCurrency)
+        XCTAssertNil(ReceiptParser.parse(source("TOTAL $11.30")).suggestedCurrency)
+        let mismatch = ReceiptParser.parse(source("PRICE SUBTOTAL 10.00\nGST/HST 13% 1.30\nTOTAL 11.40"))
+        XCTAssertEqual(mismatch.subtotal,1000)
+        XCTAssertEqual(mismatch.total,1140)
+        XCTAssertTrue(mismatch.issues.contains { $0.code == "summary_math_review" })
+    }
+
+    func testTiltedSummaryAnchorsOnEitherSide() throws {
+        for delta in [-0.011,0.011] {
+            var input = [ReceiptOCRLine]()
+            for (i, pair) in [("SUBTOTAL","10.00"),("TAX","1.30"),("TOTAL","11.30")].enumerated() {
+                let y = 0.8 - Double(i)*0.023
+                input.append(try box(pair.0,x:0.1,y:y))
+                input.append(try box(pair.1,x:0.7,y:y+delta))
+            }
+            let result = ReceiptParser.parse(input)
+            XCTAssertEqual(result.subtotal,1000)
+            XCTAssertEqual(result.total,1130)
+            XCTAssertEqual(result.lines.map(\.amount),[130])
+            XCTAssertEqual(result.lines.first?.sourceLineIDs, [input[2].id,input[3].id])
+        }
+    }
+
+    func testAggregateTaxDoesNotDoubleCountComponents() {
+        let parsed = ReceiptParser.parse(source("SOAP 10.00\nGST 0.50\nPST 0.70\nTOTAL TAX 1.20\nORDER TOTAL 11.20"))
+        XCTAssertEqual(parsed.lines.map(\.amount),[1000,50,70])
+        XCTAssertEqual(parsed.total,1120)
+        XCTAssertNil(ReceiptParser.parse(source("ORDER TOTAL SAVINGS 11.20")).total)
+        XCTAssertEqual(ReceiptParser.parse(source("SALES TAX TOTAL 1.20")).lines.first?.kind,"tax")
+        XCTAssertTrue(ReceiptParser.parse(source("HST 10.00 @ 13% 1.50")).lines.isEmpty)
+    }
+
     func testTotalNamedProductsDoNotStopPurchases() {
         let p = ReceiptParser.parse(source("FICTIONAL SHOP CAD\nTOTAL CEREAL 3.00\nTOTAL PROTEIN BAR 2.00\nBREAD 1.00\nTOTAL 6.00"))
         XCTAssertEqual(p.lines.map(\.description), ["TOTAL CEREAL", "TOTAL PROTEIN BAR", "BREAD"])

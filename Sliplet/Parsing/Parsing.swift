@@ -33,6 +33,8 @@ struct ParsedReceipt: Codable, Sendable {
     var currency: ReceiptCurrency?
     var subtotal: Int64?
     var total: Int64?
+    var settlements: [Settlement]?
+    var suggestedCurrency: ReceiptCurrency?
     var lines: [Line] = []
     var issues: [ReceiptExtractionIssue] = []
 
@@ -115,7 +117,7 @@ enum ExactInput {
 }
 
 enum ReceiptParser {
-    static let version = "p35-32-purchase-links-0.12.0"
+    static let version = "p35-33-fiscal-roles-0.13.0"
     struct Row { var text: String; var ids: [UUID]; var center: Double; var height: Double; var parts: [ReceiptOCRLine] }
     static func matches(_ pattern: String, _ text: String) -> [NSTextCheckingResult] {
         (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
@@ -774,7 +776,7 @@ enum ReceiptParser {
         parseRows(observations, grouped: rows(observations))
     }
 
-    static func parseRows(_ observations: [ReceiptOCRLine], grouped: [Row], recoverTiltedTotal: Bool = true, linkPurchases: Bool = true) -> ParsedReceipt {
+    static func parseRows(_ observations: [ReceiptOCRLine], grouped: [Row], recoverTiltedTotal: Bool = true, linkPurchases: Bool = true, fiscal: Bool = true) -> ParsedReceipt {
         var result = ParsedReceipt()
         // The early header can select a retailer when its matches agree.
         let merchantEvidence = merchantHeader(in: grouped).compactMap { row in
@@ -793,13 +795,14 @@ enum ReceiptParser {
         var totalAmbiguous = false, subtotalAmbiguous = false
         var dates: [(ReceiptDate, [UUID])] = []
         var currencies: [(ReceiptCurrency, [UUID])] = []
+        var aggregateTaxes = Set<UUID>()
         var numericCostcoCoupons: Set<UUID> = []
         func issue(_ code: String, _ ids: [UUID]) { result.issues.append(.init(code: code, sourceLineIDs: ids, detail: nil)) }
         if observations.contains(where: { $0.boundingBox == nil }) {
             issue("geometry_incomplete", observations.filter { $0.boundingBox == nil }.map(\.id))
         }
         let itemRows = linkPurchases ? barcodeRows(grouped) : grouped
-        let interpreted = interpretationRows(itemRows, knownRetailer: merchantMatch != nil,
+        let interpreted = interpretationRows(fiscal ? fiscalRows(itemRows) : itemRows, knownRetailer: merchantMatch != nil,
                                              recoverTiltedTotal: recoverTiltedTotal)
         let flags = priceFlags(interpreted)
         // A short leading number is not sufficient. Require another distinct
@@ -818,7 +821,8 @@ enum ReceiptParser {
             defer { if let previousQuantity, !quantityLinked { issue("quantity_association_uncertain", previousQuantity.ids) } }
             // Codes in an unpriced header/footer or explicit summary/currency row are
             // evidence. A priced product named CAD/USD must not select the currency.
-            let currencyContext = matches(moneyPattern, text).isEmpty
+            let payment = fiscal && upper.contains(where: \.isNumber) ? settlement(row, upper: upper) : nil
+            let currencyContext = payment != nil || matches(moneyPattern, text).isEmpty
                 || summaryLabel(text) != nil || first(#"^CURRENCY\b"#, upper) != nil
                 || first(#"^(?:CAD|USD|HKD|EUR|GBP|CNY|JPY)\s*\$?\s*[^\p{L}]*$"#, upper) != nil
             // A currency/amount observation can share a grouped row with a payment
@@ -841,6 +845,13 @@ enum ReceiptParser {
                     if first(symbol, upper) != nil, let currency = ExactInput.currency(code) { currencies.append((currency, row.ids)) }
                 }
             }
+            if let payment {
+                if result.settlements == nil { result.settlements = [] }
+                result.settlements?.append(payment)
+                if payment.role == .amount { amountEvidence += row.ids }
+                else { finished = true }
+                continue
+            }
             let candidates = dateCandidates(text, noFrills: merchantMatch?.identity == .noFrills)
             for (date, orderCheck) in candidates {
                 dates.append((date, row.ids)); if orderCheck { issue("date_order_check", row.ids) }
@@ -854,7 +865,11 @@ enum ReceiptParser {
             }
             let summaryField = summaryLabel(text)
             let summary = summaryField != nil
-            let tax = first(#"^(?:[A-Z]\s*=\s*)?(?:HST|GST|PST|QST|TPS|TVQ|SALES TAX|TAX(?:ES)?)(?=\s|:|$)"#, upper) != nil
+            let tax = (fiscal && upper.hasPrefix("GST/HST ")) || first(#"^(?:[A-Z]\s*=\s*)?(?:HST|GST|PST|QST|TPS|TVQ|SALES TAX|TAX(?:ES)?)(?=\s|:|$)"#, upper) != nil
+            if fiscal && tax && upper.contains("@") {
+                issue("tax_rate_review", row.ids)
+                continue
+            }
             let adjustment = first(discountLabel, upper) != nil || first(#"^(?:DEPOSIT|ADJUSTMENT)\b"#, upper) != nil
             // A complete final-total label establishes the footer boundary even
             // when its amount needs review. Subtotals can precede another department.
@@ -962,7 +977,13 @@ enum ReceiptParser {
                 }
                 line.taxMarker = marker.isEmpty ? nil : marker.uppercased()
             }
-            if kind == "tax" { line.rate = printedTaxRate(prefix) }
+            if kind == "tax" {
+                line.rate = printedTaxRate(prefix)
+                if fiscal, let original = row.parts.first,
+                   first(#"^(?:TOTAL TAX|SALES TAX TOTAL)\b"#, fieldText(original.text)) != nil {
+                    aggregateTaxes.insert(line.id)
+                }
+            }
             if kind == "discount", first(#"^(?:ORDER|BASKET|SUBTOTAL)\s+(?:DISCOUNT|COUPON)$"#, fieldText(prefix)) != nil {
                 line.discountScope = .subtotal
             }
@@ -982,6 +1003,38 @@ enum ReceiptParser {
         }
         result.subtotal = subtotalAmbiguous ? nil : resolved(subtotals, code: "subtotal_conflicting")
         result.total = totalAmbiguous ? nil : resolved(totals, code: "total_conflicting")
+        if fiscal {
+            if !aggregateTaxes.isEmpty, result.lines.contains(where: { $0.kind == "tax" && !aggregateTaxes.contains($0.id) }) {
+                let evidence = result.lines.filter { aggregateTaxes.contains($0.id) }.flatMap(\.sourceLineIDs)
+                issue("tax_summary_review", evidence)
+                result.lines.removeAll { aggregateTaxes.contains($0.id) }
+            }
+            let taxes = result.lines.filter { $0.kind == "tax" }
+            if currencies.isEmpty {
+                let canadian = taxes.filter { first(#"\b(?:HST|PST|QST|TVQ)\b"#, $0.description) != nil }
+                if !canadian.isEmpty {
+                    result.suggestedCurrency = .cad
+                    issue("currency_tax_context", canadian.flatMap(\.sourceLineIDs))
+                }
+            }
+            if let total = result.total {
+                let tenders = result.settlements?.filter { $0.role != .amount } ?? []
+                if tenders.count == 1, let card = tenders.first, card.role == .card, card.amount != total {
+                    issue("card_total_review", totals.flatMap { $0.1 } + card.sourceLineIDs)
+                }
+                if let subtotal = result.subtotal, !taxes.isEmpty,
+                   subtotals.count == 1, let anchor = subtotals.first?.1.first,
+                   let index = interpreted.firstIndex(where: { $0.ids.contains(anchor) }),
+                   !result.lines.contains(where: { line in
+                       line.kind != "tax" && interpreted.dropFirst(index + 1).contains { row in
+                           row.ids.contains(where: line.sourceLineIDs.contains)
+                       }
+                   }),
+                   taxes.reduce(Decimal(subtotal), { $0 + Decimal($1.amount) }) != Decimal(total) {
+                    issue("summary_math_review", subtotals.flatMap { $0.1 } + taxes.flatMap(\.sourceLineIDs) + totals.flatMap { $0.1 })
+                }
+            }
+        }
         if result.total == nil, !amountEvidence.isEmpty {
             issue("sale_amount_review", amountEvidence)
         }
