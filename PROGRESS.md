@@ -4,7 +4,7 @@
 
 ## Phase 41 · Data safety and sync planning
 
-[Phase 41](docs/PHASE41_DATA_SAFETY.md) takes priority over Phase 38. Start with a fictional cross-key recovery drill. Keep cloud sync off pending a separate recovery design and validation. No runtime changes.
+[Phase 41](docs/PHASE41_DATA_SAFETY.md) takes priority over Phase 38. Start with a fictional cross-key recovery drill. Storage measurement and safe cleanup follow Recently Deleted, before cloud work. Keep cloud sync off pending a separate recovery design and validation. No runtime changes.
 
 ## Phase 37 · Camera-first capture
 

@@ -52,6 +52,7 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 - P41-01 · Recovery coverage audit and cross-key restore drill.
 - P41-02 · Backup status and archive verification.
 - P41-03 · Recover accidental deletions.
+- P41-03A · Local storage breakdown, largest receipts and safe cleanup.
 - P41-04 · Private sync feasibility and key recovery decision.
 - P41-05 · Incremental sync and offline replay.
 - P41-06 · Conflict resolution, deletions and linked records.

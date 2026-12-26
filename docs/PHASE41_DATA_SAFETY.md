@@ -8,7 +8,7 @@ ReceiptStore excludes its directory from system backup. StoreKey uses a non-sync
 
 ## Settings → Data & Sync
 
-Show two independent rows. Backup shows the last confirmed export date, subsequent changes and a Verify backup action. Distinguish no recorded export, exported, and verified on a specific date. A historical event cannot prove a file still exists. Sync starts Off. When enabled show pending changes, last completed exchange, paused reason or conflicts and one recovery action. Keep the wallet free of routine status banners.
+Show Storage with local usage, Recently Deleted with its count, Backup and Sync. Backup shows the last confirmed export date, subsequent changes and a Verify backup action. Distinguish no recorded export, exported, and verified on a specific date. A historical event cannot prove a file still exists. Sync starts Off. When enabled show pending changes, last completed exchange, paused reason or conflicts and one recovery action. Keep the wallet free of routine status banners.
 
 ## Delivery order and acceptance
 
@@ -23,6 +23,14 @@ Fix confirmed coverage gaps or show exclusions before export. Persist only a suc
 ### P41-03 · Recover accidental deletions
 
 Propose 30 days in Recently Deleted for ordinary receipt deletion. Preserve originals and references, exclude deleted items from totals and search, and support restore. Test linked refunds, splits and wallet membership. Keep explicit permanent deletion and whole-library erase separate. Explain the limits of removing data from independent exported files. Confirm retention policy before migration. Rollback or failed migration must preserve the existing store.
+
+### P41-03A · Storage usage and management
+
+Open Storage from Data & Sync. Use a segmented bar with accessible labels, local data size, device free space, estimated reclaimable space and last refresh. Show receipt originals, records and history, pending imports, Recently Deleted, disposable temporary files and other overhead. Show only measured categories. Distinguish allocated file size from estimated payload shares inside SQLite. Count shared assets once. Exclude external backup copies and cloud usage from local totals. Measure asynchronously without decoding originals or blocking capture.
+
+Offer Largest Receipts sorted by original size with a link to each receipt. Allow reviewed selections to move to Recently Deleted and show the retention period. Reuse the confirmed permanent deletion flow there. Never silently compress originals, discard history or delete pending work. Clear Temporary Files targets only known regenerable caches and abandoned app-owned staging files. Recheck ownership and activity immediately before cleanup. Protect active capture, export, restore and sync operations. Omit the action when no files qualify.
+
+Test fictional empty, large and shared-asset libraries, low space, interrupted cleanup and simultaneous exports. Verify surviving originals and links, show partial failures and remeasure actual disk usage. Moving to trash may reclaim nothing and SQLite can retain free pages. Never report estimated bytes as released.
 
 ### P41-04 · Private sync feasibility and recovery decision
 
