@@ -34,6 +34,7 @@ private struct WalletSwitcherLabel: View {
     let wallets: [ReceiptWalletSummary]
     let index: Int
     let reduced: Bool
+    let feedbackEnabled: Bool
     @State private var lingering = false
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -53,6 +54,10 @@ private struct WalletSwitcherLabel: View {
             .padding(.horizontal, 11)
             .opacity(dots ? 0 : 1)
             WalletPageDots(count: wallets.count, index: page)
+                // Follow the visible selection. Committing the same preview must not tick again.
+                .sensoryFeedback(trigger: wallets[page].scope) { _, _ in
+                    feedbackEnabled ? .selection : nil
+                }
                 .scaleEffect(0.82)
                 .frame(height: 28)
                 .allowsHitTesting(false)
@@ -1067,7 +1072,8 @@ struct ReceiptHome: View {
             if let index = wallets.firstIndex(where: { $0.scope == workspace.walletScope }) {
                 Button { walletPresentation = .overview } label: {
                     WalletSwitcherLabel(paging: walletPaging, wallets: wallets, index: index,
-                                        reduced: ReceiptAccessibility.reduceMotion(reduceMotion))
+                                        reduced: ReceiptAccessibility.reduceMotion(reduceMotion),
+                                        feedbackEnabled: hapticFeedbackEnabled && scenePhase == .active && !workspace.privacyCovered)
                 }
                 .buttonStyle(.plain)
                 .gesture(walletPaging.gesture(workspace: workspace,
@@ -1497,9 +1503,6 @@ struct ReceiptHome: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                 walletPaging.width = max(1, $0)
             }
-        }
-        .sensoryFeedback(trigger: workspace.walletScope) { _, _ in
-            hapticFeedbackEnabled && scenePhase == .active && !workspace.privacyCovered ? .selection : nil
         }
     }
 

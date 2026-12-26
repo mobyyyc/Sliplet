@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Wallet paging · Selection feedback
+
+The page dots and selection haptic now track the same displayed wallet. The 1,000-receipt simulator round trip preserved scroll position. Physical timing remains unverified.
+
 ## AI recognition settings · Provider menu
 
 A single Provider menu replaces the segmented control and default row. Status text uses body type. All three settings UI tests passed on simulator.

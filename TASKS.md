@@ -33,7 +33,11 @@ and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-2
 [P35-33 settlement and tax evidence](docs/PHASE35_RECOGNITION.md#p35-33--settlement-and-tax-evidence) complete.
 [P35-34 local candidate selection](docs/PHASE35_RECOGNITION.md#p35-34--local-candidate-selection) complete.
 AI recognition settings polish complete (single Provider menu and standard status text, Model card and three brand icons).
-Next is P35-35, freeze the policy and measure new purchases and unseen layouts separately.
+P35-35 deferred until new purchases are available. Further OCR tuning is paused.
+
+## Wallet interaction
+
+- Wallet feedback follows the displayed page. Simulator paging regression passed. Physical timing still needs verification.
 
 ## Phase 32 · From capture to retrieval
 
