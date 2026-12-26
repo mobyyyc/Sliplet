@@ -18,6 +18,8 @@ struct ReceiptFocusedCorrectionView: View {
     @State private var input: ReceiptReviewDraft
     @State private var lineID: UUID?
     @State private var sourceIndex = 0
+    @State private var previewID: Int?
+    private let reviewOptions: [ReceiptReviewOption]
     @State private var showReadText = false
     @State private var editingSavedLine = false
     @State private var shoppingPurchase: PurchaseEndpoint?
@@ -48,6 +50,17 @@ struct ReceiptFocusedCorrectionView: View {
         resolvingMerchant = check.target == .receipt && baseline.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         suggestedHeadingID = resolvingMerchant ? workspace.extraction?.suggestedMerchantHeading?.id : nil
         merchantHeadings = resolvingMerchant ? ReceiptParser.merchantHeadingCandidates(from: workspace.extraction?.rawOCR ?? []) : []
+        let fields: Set<ReceiptReviewOption.Field>
+        switch check.target {
+        case .date: fields = [.date]
+        case .total, .subtotal: fields = [.subtotal,.total]
+        default: fields = []
+        }
+        let raw = workspace.extraction?.rawOCR ?? []
+        let occupied = Set(baseline.lines.flatMap(\.sourceLineIDs))
+        let positioned = Set(raw.compactMap { $0.boundingBox == nil ? nil : $0.id })
+        reviewOptions = ReceiptReviewOption.build(raw, fields: fields, occupied: occupied)
+            .filter { positioned.isSuperset(of: $0.sources) }
         _input = State(initialValue: baseline)
         if case .line(let id) = check.target { _lineID = State(initialValue: id) }
         _purchaseDate = State(initialValue: ReceiptDateSelection.date(baseline.date) ?? Date())
@@ -63,6 +76,9 @@ struct ReceiptFocusedCorrectionView: View {
             && input.assistedValue(field: $0.field, lineID: $0.lineID) == $0.value }
     }
     private var boxes: [ReceiptOCRBox] {
+        if let preview {
+            return (workspace.extraction?.rawOCR ?? []).filter { preview.sources.contains($0.id) }.compactMap(\.boundingBox)
+        }
         if let assistance = currentAssistance { return [assistance.region] }
         if let selected = merchantHeadings.first(where: { merchantText($0) == input.merchant }), let box = selected.boundingBox {
             return [box]
@@ -242,6 +258,7 @@ struct ReceiptFocusedCorrectionView: View {
                             guard baselineIsCurrent, workspace.active, !workspace.privacyCovered else { return false }
                             do {
                                 try input.useAssistedReading(event)
+                                previewID = nil
                                 if event.field == .date, let date = ReceiptDateSelection.date(input.date) { purchaseDate = date }
                                 return true
                             } catch { return false }
@@ -358,6 +375,47 @@ struct ReceiptFocusedCorrectionView: View {
         }
     }
 
+    private var preview: ReceiptReviewOption? {
+        reviewOptions.first { $0.id == previewID }
+    }
+
+    @ViewBuilder private var evidenceChoices: some View {
+        if !reviewOptions.isEmpty {
+            Text("Choose a reading to inspect it on the original. Your edits stay unchanged until you use it.")
+                .font(.footnote).foregroundStyle(.secondary)
+            ForEach(reviewOptions) { option in
+                Button {
+                    editing = nil
+                    previewID = previewID == option.id ? nil : option.id
+                } label: {
+                    HStack {
+                        Text(option.field == .date ? "Date" : option.field == .total ? "Total" : "Subtotal")
+                        Spacer()
+                        Text(option.text).monospacedDigit()
+                        Image(systemName: previewID == option.id ? "checkmark.circle.fill" : "viewfinder")
+                    }.frame(minHeight: 44)
+                }.buttonStyle(.borderless)
+                    .accessibilityIdentifier("previewEvidence\(option.id)")
+            }
+            if let preview {
+                Button("Use \(preview.text) in this draft") {
+                    guard baselineIsCurrent, workspace.active, !workspace.privacyCovered else { return }
+                    switch preview.field {
+                    case .date:
+                        input.date = preview.text
+                        if let date = ReceiptDateSelection.date(input.date) { purchaseDate = date }
+                    case .total: input.total = preview.text
+                    case .subtotal:
+                        input.subtotalNotPrinted = false
+                        input.subtotal = preview.text
+                    case .merchant: break
+                    }
+                }.disabled(preview.amount != nil && ExactInput.currency(input.currency)?.minorUnitScale != 2)
+                    .accessibilityIdentifier("usePreviewEvidence")
+            }
+        }
+    }
+
     private var originalComparison: some View {
         Section {
             if workspace.active && !workspace.privacyCovered, let image = workspace.image {
@@ -373,6 +431,7 @@ struct ReceiptFocusedCorrectionView: View {
                         .labelStyle(.iconOnly).buttonStyle(ReceiptSecondaryStyle())
                         .accessibilityIdentifier("expandFocusedOriginal")
                 }
+                evidenceChoices
                 Button("Reread an area", systemImage: "text.viewfinder") { editing = nil; rereading = true }
                     .buttonStyle(ReceiptSecondaryStyle()).disabled(rereadFields.isEmpty).accessibilityIdentifier("focusedReread")
                 if rereadFields.isEmpty {

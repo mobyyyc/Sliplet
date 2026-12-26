@@ -7,6 +7,37 @@ final class ReceiptFocusedGuidanceTests: XCTestCase {
             ReceiptOCRLine(id: UUID(), text: String($0), engineConfidence: nil)
         }, revision: 3))
     }
+    func testOptionsStayWithinFieldAndSource() throws {
+        let lines = try extraction("03-07-2025\nSUBTOTAL 5.00\nTOTAL 5.70\nVISA 5.70\nCHANGE 1.00").rawOCR
+        let options = ReceiptReviewOption.build(lines, fields: [.date,.subtotal,.total], occupied: [])
+        XCTAssertEqual(options.filter { $0.field == .date }.count, 2)
+        let total = try XCTUnwrap(options.first { $0.field == .total })
+        XCTAssertEqual(total.amount,570)
+        XCTAssertEqual(total.sources,[lines[2].id])
+        XCTAssertNil(ReceiptReviewOption.selected(total.id, for: .subtotal, from: options))
+        XCTAssertNil(ReceiptReviewOption.selected(0, for: .total, from: options))
+        XCTAssertNil(ReceiptReviewOption.selected(999, for: .total, from: options))
+        XCTAssertEqual(ReceiptReviewOption.selected(total.id, for: .total, from: options)?.amount,570)
+        XCTAssertTrue(ReceiptReviewOption.build(lines, fields: [.total], occupied: [lines[2].id]).isEmpty)
+    }
+
+    func testDetachedReviewLinksOriginalBoxesWithoutBorrowingPayments() throws {
+        func line(_ text: String, _ x: Double, _ y: Double) throws -> ReceiptOCRLine {
+            .init(id: UUID(), text: text, engineConfidence: nil,
+                  boundingBox: try ReceiptOCRBox(x: x, y: y, width: 0.15, height: 0.02))
+        }
+        let lines = try [line("TOTAL",0.1,0.5),line("4.00",0.7,0.47),line("3.00",0.7,0.53)]
+        let options = ReceiptReviewOption.build(lines, fields: [.total], occupied: [])
+        XCTAssertEqual(Set(options.compactMap(\.amount)), [300,400])
+        XCTAssertEqual(options.first { $0.amount == 400 }?.sources, [lines[0].id,lines[1].id])
+        let occupied = Set([lines[1].id,lines[2].id])
+        XCTAssertTrue(ReceiptReviewOption.build(lines, fields: [.total], occupied: occupied).isEmpty)
+        let card = try [lines[0],line("DEBIT 3.00",0.7,0.47)]
+        XCTAssertTrue(ReceiptReviewOption.build(card, fields: [.total], occupied: []).isEmpty)
+        let invalid = try extraction("TOTAL - 5.00\nCASH 7.00\nTOTAL TAX 1.00\nAMOUNT 3.00\nTOTAL 3.00 4.00")
+        XCTAssertTrue(ReceiptReviewOption.build(invalid.rawOCR, fields: [.total], occupied: []).isEmpty)
+    }
+
     func testMerchantHeadingSuggestionsKeepExactSourceAndExcludeNonHeaderText() throws {
         let e = try extraction("""
             Rivermint Market

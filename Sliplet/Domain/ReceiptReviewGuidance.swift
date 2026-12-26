@@ -102,6 +102,10 @@ struct ReceiptReviewGuidance: Identifiable, Equatable, Sendable {
                 title = "Verify the printed date"; message = "Check the year and month/day order. Recognition found uncertain date evidence."; target = .date
             case "subtotal_conflicting":
                 title = "Verify the printed subtotal"; message = "More than one subtotal was read. Compare the printed subtotal."; target = .subtotal
+            case "summary_math_review", "card_total_review":
+                title = "Compare the printed total"; message = "Check the printed total against the highlighted rows. A payment may cover only part of the purchase."; target = .total
+            case "tax_rate_review", "tax_summary_review":
+                title = "Verify the printed tax"; message = "Compare the tax lines and check that the tax summary is counted only once."; target = .source
             case "sale_amount_review":
                 title = "Verify the sale amount"; message = "This slip shows a transaction amount. Confirm it covers the full purchase."; target = .total
             case "total_conflicting", "summary_amount_ambiguous":

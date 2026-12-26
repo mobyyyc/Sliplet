@@ -31,7 +31,8 @@ and OCRTool are deferred. [P35-28 stage trace](docs/PHASE35_RECOGNITION.md#p35-2
 [P35-31 source replay](docs/PHASE35_RECOGNITION.md#p35-31--source-replay) complete.
 [P35-32 purchase links](docs/PHASE35_RECOGNITION.md#p35-32--purchase-links) complete.
 [P35-33 settlement and tax evidence](docs/PHASE35_RECOGNITION.md#p35-33--settlement-and-tax-evidence) complete.
-Next is P35-34, link review crops and alternatives. Evaluate local candidate selection only for measurable ambiguities.
+[P35-34 local candidate selection](docs/PHASE35_RECOGNITION.md#p35-34--local-candidate-selection) complete.
+Next is P35-35, freeze the policy and measure new purchases and unseen layouts separately.
 
 ## Phase 32 · From capture to retrieval
 

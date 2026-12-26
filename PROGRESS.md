@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P35-34 · Complete
+
+[Local candidate selection](docs/PHASE35_RECOGNITION.md#p35-34--local-candidate-selection) added original-image previews for date and summary choices. On 24 exposed photos AFM gained one merchant but lost two dates. Fill-only protected the dates and still introduced a wrong merchant. Totals and subtotals did not improve. Simulator median rose from 963 to 1603 ms. The resolver remains evaluation-only.
+
 ## P35-33 · Complete
 
 [Settlement and tax evidence](docs/PHASE35_RECOGNITION.md#p35-33--settlement-and-tax-evidence) improved subtotals from 13 to 17 of 21 and tax matches from 8 to 14 of 20. Totals stayed at 17/24. Neither wrong total was flagged. Five currency codes were explicit, six suggested and 13 unresolved. Simulator median was 990 ms versus 988 ms. Payments have no independent reference labels.
