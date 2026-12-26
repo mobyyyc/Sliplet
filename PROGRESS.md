@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P36-06 · Cross-feature regression
+
+On the iPhone 15 Pro simulator, 147 targeted unit tests passed across nine suites. Nine existing UI workflows passed, covering two-way paging, scroll restoration across rule wallets with 1,000 receipts, 500-receipt search and Unicode, search return, accessible settings, per-photo selection, backup cancellation and background password disposal, and annual navigation. The new test filters to February 2024, opens the annual archive, returns to the wallet and verifies one matching receipt in Search. Its first run matched two same-named buttons. Scoping the tap to the menu cell fixed the test and the isolated rerun passed. No production changes were needed.
+
+Unsigned generic iOS Release build passed. Two actor-isolation warnings remain in ReceiptWalletScene.swift at line 1654 and an unused task result in ReceiptWorkspace.swift at line 1761. Xcode could not collect some simulator diagnostics via simctl, but XCTest recorded the results. No physical haptics, frame timing or live provider calls were tested.
+
 ## P36-05 · Encrypted backup and restore
 
 The busy form shows per-operation stages with byte counts during copying and receipt counts during encryption, validation and restore. File selection refreshes metadata on retry and checks the header before copying the rest in bounded chunks. Errors give recovery guidance. Archive format, encryption, preview confirmation and limits are unchanged.

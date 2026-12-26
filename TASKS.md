@@ -42,7 +42,8 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 - P36-03 · Complete. Move typed searches off the main actor and reduce repeated matching.
 - P36-04 · Complete. Purchase overview and annual archive follow the active wallet and filters, including the month jump back.
 - P36-05 · Complete. Show backup stages and progress, check large file selections early and clarify retries.
-- P36-06 · Proposed. Run a cross-feature regression of the Phase 36 workflows.
+- P36-06 · Complete in Simulator. 147 unit tests and ten UI workflows passed across scoped runs. Unsigned iOS Release build passed.
+- P36-07 · Proposed. Clear Swift warnings and verify wallet gestures and haptic timing on a physical phone.
 
 - Wallet feedback follows the displayed page. Simulator paging regression passed. Physical timing still needs verification.
 

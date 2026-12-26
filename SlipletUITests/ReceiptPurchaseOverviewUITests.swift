@@ -32,6 +32,40 @@ import XCTest
         XCTAssertTrue(card.waitForExistence(timeout: 5))
     }
 
+    func testAnnualMonthJumpPreservesFilterThroughSearch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--annual-years", "--t05-reduce-motion"]
+        app.launch()
+        let filters = app.buttons["searchFilters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 30))
+        filters.tap()
+        app.buttons["filterDateMode"].tap()
+        app.buttons["Month"].tap()
+        app.buttons["searchMonthFilter"].tap()
+        app.collectionViews.cells.buttons["February 2024"].tap()
+        app.buttons["applySearchFilters"].tap()
+
+        let overview = app.buttons["walletPurchaseOverview"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 10))
+        overview.tap()
+        let archive = app.buttons["openAnnualArchive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 10))
+        archive.tap()
+        let month = app.buttons["openAnnualMonth"]
+        XCTAssertTrue(month.wait(for: \.label, toEqual: "February, 1 receipt", timeout: 10))
+        XCTAssertFalse(app.buttons["annualYearPicker"].exists)
+        month.tap()
+        let jump = app.buttons["annualWalletMonth"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        jump.tap()
+        XCTAssertTrue(overview.waitForExistence(timeout: 10))
+        app.buttons["receiptSearch"].tap()
+        let summary = app.buttons["searchFilterSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue((summary.value as? String)?.contains("February 2024") == true)
+        XCTAssertEqual(app.staticTexts["searchResultCount"].label, "1 receipt")
+    }
+
     func testAnnualArchiveSwitchesYearsAndScrubsEmptyMonths() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "wallet", "--annual-years", "--t05-dark"]
