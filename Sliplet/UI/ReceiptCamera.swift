@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 @preconcurrency import AVFoundation
 
 /// A serial queue owns all capture configuration, start/stop and photo output work.
@@ -181,8 +182,14 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         guard state == .captured, let bytes, !ended else { return nil }
         close(); return bytes
     }
-    func pause() { driver.stop() }
-    func resume() { if state == .live && fixture == nil && !ended { run() } }
+    func pause() {
+        if state == .starting { preparing?.cancel() }
+        driver.stop()
+    }
+    func resume() {
+        guard !ended else { return }
+        if state == .starting || (state == .live && fixture == nil) { prepare() }
+    }
     func close() {
         guard !ended else { return }
         ended = true; preparing?.cancel(); bytes = nil
@@ -190,47 +197,92 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     }
 }
 
-enum ReceiptCameraResult { case cancelled, existingImage, photo(Data) }
+enum ReceiptCameraResult {
+    case cancelled, review, photo(Data, quick: Bool), library([PhotoImageLoader]), files([URL])
+}
+
+private enum CameraPicker { case photos, files }
 
 struct ReceiptCameraView: View {
+    let selectionLimit: Int
+    let queueSlots: Int?
+    let allowsQuickCapture: Bool
     let completion: (ReceiptCameraResult) -> Void
+    @State private var quick = false
+    @State private var showingPhotos = false
+    @State private var showingFiles = false
+    @State private var pickerActive = false
+    @State private var pendingSelection: ReceiptCameraResult?
+    @State private var finished = false
+    @State private var started = false
+    @State private var pickerError: String?
     @State private var model = ReceiptCameraModel()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var systemTypeSize
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var controlFill: AnyShapeStyle {
+        let solid = ReceiptAccessibility.reduceTransparency(opaque) || ReceiptAccessibility.contrast(contrast) == .increased
+        return solid ? AnyShapeStyle(Color(white: 0.17)) : AnyShapeStyle(.thinMaterial)
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if [.live, .capturing, .starting].contains(model.state) {
+            if queueSlots == 0 {
+                VStack {
+                    header("To review")
+                    ContentUnavailableView {
+                        Label("Receipt queue full", systemImage: "tray.full")
+                    } description: {
+                        Text("Review a waiting receipt to make room. Your unfinished import is safe.")
+                    } actions: {
+                        Button("To review") { finish(.review) }
+                            .buttonStyle(ReceiptProminentStyle())
+                            .accessibilityIdentifier("cameraReviewQueue")
+                    }
+                }
+            } else if [.live, .capturing, .starting].contains(model.state) {
                 ReceiptCameraPreview(model: model).ignoresSafeArea()
                 #if DEBUG
                 if model.fixture != nil { fictionalPreview.ignoresSafeArea().accessibilityHidden(true) }
                 #endif
                 LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea().allowsHitTesting(false)
-                VStack(spacing: 12) {
-                    header("Receipt photo")
+                VStack(spacing: 0) {
+                    header("")
                     GeometryReader { geometry in
                         if geometry.size.width > geometry.size.height {
-                            HStack(spacing: 24) {
-                                receiptGuide
-                                VStack(spacing: 20) {
-                                    guideCaption
+                            HStack(spacing: 8) {
+                                VStack(spacing: 4) {
+                                    receiptGuide
+                                    guidance
+                                }
+                                VStack(spacing: 12) {
+                                    sourceButton(.photos)
                                     shutter
-                                }.frame(width: min(280, geometry.size.width * 0.38))
-                            }.padding(.horizontal, 20).padding(.bottom, 16)
+                                    sourceButton(.files)
+                                }.padding(.horizontal, 16)
+                            }
                         } else {
-                            VStack(spacing: 12) {
+                            VStack(spacing: 16) {
                                 receiptGuide
-                                guideCaption.padding(.horizontal, 20)
-                                shutter.padding(.top, 12).padding(.bottom, 20)
+                                guidance
+                                HStack {
+                                    sourceButton(.photos)
+                                    Spacer()
+                                    shutter
+                                    Spacer()
+                                    sourceButton(.files)
+                                }.padding(.horizontal, 32)
                             }
                         }
                     }
+                    .padding(.bottom, 16)
                 }
-                if model.state == .starting { ProgressView("Opening camera").padding(20).background(.regularMaterial, in: .capsule) }
+                if model.state == .starting { ProgressView("Opening camera").padding(20).background(.regularMaterial, in: .capsule).allowsHitTesting(false) }
             } else if model.state == .captured {
                 ProgressView("Opening photo").tint(.white)
             } else {
@@ -248,11 +300,13 @@ struct ReceiptCameraView: View {
                             if case .failed = model.state {
                                 Button("Try again", action: model.prepare).buttonStyle(ReceiptProminentStyle()).accessibilityIdentifier("cameraRetry")
                             }
-                            Button("Choose an existing image") { finish(.existingImage) }
-                                .buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("cameraExisting")
                         }
                     }
-                    Spacer(minLength: 12)
+                    if queueSlots != nil { queueNotice }
+                    HStack(spacing: 60) {
+                        sourceButton(.photos, labeled: true)
+                        sourceButton(.files, labeled: true)
+                    }.padding(.bottom, 16)
                 }
             }
         }
@@ -260,15 +314,49 @@ struct ReceiptCameraView: View {
         #if DEBUG
         .dynamicTypeSize(SyntheticNativePreview.enabled && ProcessInfo.processInfo.arguments.contains("--t05-large-text") ? .accessibility5 : systemTypeSize)
         #endif
-        .task { model.prepare() }
-        .onDisappear { model.close() }
+        .task {
+            guard !started, queueSlots != 0 else { return }
+            started = true
+            model.prepare()
+        }
+        .sheet(isPresented: $showingPhotos, onDismiss: pickerDismissed) {
+            ReceiptPhotoPicker(selectionLimit: selectionLimit) { photos in
+                guard !finished else { return }
+                if !photos.isEmpty { pendingSelection = .library(photos) }
+                showingPhotos = false
+            }.ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $showingFiles, allowedContentTypes: [.png, .jpeg, .heic, .heif, .pdf],
+                      allowsMultipleSelection: selectionLimit > 1) { result in
+            guard !finished else { return }
+            switch result {
+            case .success(let urls):
+                if urls.count > selectionLimit {
+                    pickerError = "Select up to \(selectionLimit) files. Nothing was added."
+                } else if !urls.isEmpty {
+                    pendingSelection = .files(urls)
+                }
+            case .failure(let error):
+                if (error as NSError).code != CocoaError.userCancelled.rawValue {
+                    pickerError = "Choose an available image or single-page PDF and try again."
+                }
+            }
+            pickerDismissed()
+        } onCancellation: {
+            pickerDismissed()
+        }
+        .alert("Couldn’t add files", isPresented: Binding(get: { pickerError != nil },
+                                                      set: { if !$0 { pickerError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(pickerError ?? "") }
+        .onDisappear { if !pickerActive { model.close() } }
         .onChange(of: model.state) { _, state in
-            if state == .captured, let bytes = model.usePhoto() { completion(.photo(bytes)) }
+            if state == .captured, let bytes = model.usePhoto() { finish(.photo(bytes, quick: quick)) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { finish(.cancelled) }
             else if phase == .inactive { model.pause() }
-            else if phase == .active { model.resume() }
+            else if phase == .active && !pickerActive && !finished { resumeCamera() }
         }
         .animation(ReceiptAccessibility.reduceMotion(reduceMotion) ? nil : .easeInOut(duration: 0.18), value: model.state)
     }
@@ -283,17 +371,76 @@ struct ReceiptCameraView: View {
                 .accessibilityHidden(true)
         }
     }
-    @ViewBuilder private var guideCaption: some View {
-        let caption = VStack(spacing: 5) {
-            Text("Keep all four edges in view").font(.headline).fixedSize(horizontal: false, vertical: true)
-            Text("Hold steady and avoid glare.").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 10)
-        if ReceiptAccessibility.reduceTransparency(opaque) {
-            caption.background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 20))
-        } else {
-            caption.background(.regularMaterial, in: .rect(cornerRadius: 20))
+    private var queueNotice: some View {
+        Text(queueSlots == 1 ? "Queue for review · 1 slot left" : "Queue for review · \(queueSlots ?? 0) slots left")
+            .accessibilityIdentifier("cameraQueueNotice")
+            .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+            .padding(.horizontal)
+    }
+
+    private var guidance: some View {
+        VStack(spacing: 12) {
+            if queueSlots != nil {
+                queueNotice
+            } else {
+                Text(quick ? "Shutter reads on device" : "Keep all four edges in view")
+                    .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                    .shadow(radius: 3).padding(.horizontal, 20)
+            }
+            if allowsQuickCapture {
+                Button { quick.toggle() } label: {
+                    Label("Quick capture", systemImage: quick ? "bolt.fill" : "bolt")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(quick ? Color.yellow : Color.white)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .background(controlFill, in: .capsule)
+                .padding(.horizontal, 16)
+                .accessibilityValue(quick ? "On" : "Off")
+                .accessibilityHint("Uses on-device reading for the shutter only.")
+                .accessibilityIdentifier("quickCapture")
+                .disabled(model.state == .capturing)
+            }
         }
     }
+
+    private func sourceButton(_ source: CameraPicker, labeled: Bool = false) -> some View {
+        Button {
+            guard !pickerActive, !finished else { return }
+            model.pause()
+            pickerActive = true
+            if source == .photos { showingPhotos = true }
+            else { showingFiles = true }
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: source == .photos ? "photo.on.rectangle" : "folder")
+                    .font(.system(size: 21, weight: .medium)).frame(width: 52, height: 52)
+                    .background(controlFill, in: .circle)
+                    .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 1))
+                if labeled { Text(source == .photos ? "Photos" : "Files").font(.subheadline) }
+            }
+        }
+        .buttonStyle(SlipPress())
+        .accessibilityLabel(source == .photos ? "Photo library" : "Files")
+        .disabled(model.state == .capturing || finished)
+    }
+
+    private func pickerDismissed() {
+        pickerActive = false
+        resumeCamera()
+    }
+
+    private func resumeCamera() {
+        guard !finished, scenePhase == .active else { return }
+        if let selection = pendingSelection {
+            pendingSelection = nil
+            finish(selection)
+        } else if queueSlots != 0 {
+            model.resume()
+        }
+    }
+
     private func header(_ title: String) -> some View {
         HStack(spacing: 12) {
             Button { finish(.cancelled) } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)) }
@@ -336,7 +483,15 @@ struct ReceiptCameraView: View {
         default: "Choose a receipt image from Photos or Files."
         }
     }
-    private func finish(_ result: ReceiptCameraResult) { model.close(); completion(result) }
+    private func finish(_ result: ReceiptCameraResult) {
+        guard !finished else { return }
+        finished = true
+        pendingSelection = nil
+        showingPhotos = false
+        showingFiles = false
+        model.close()
+        completion(result)
+    }
     #if DEBUG
     private var fictionalPreview: some View {
         ZStack {

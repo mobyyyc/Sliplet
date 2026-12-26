@@ -4,7 +4,9 @@ November 3, 2026. Approved priority UX work while P10-05 physical-device accepta
 
 ## Flow
 
-Camera, Photos and Files enter the same preparation flow:
+Tap + to open the camera. Photos and Files open directly from the viewfinder. Cancelling a picker returns to the camera. [Camera controls and queue behavior](CAMERA.md) cover Quick capture, multiple selections, PDFs and interrupted imports.
+
+A single image in normal mode follows these steps.
 
 1. Check photo: inspect the capture, rotate or reset, or enter explicit Crop mode. Apply crop returns to the same check screen. Camera captures enter this page directly, with Retake available; there is no separate camera confirmation page.
 2. Choose reading method: On-device or AI reading. AI connection setup opens in place.

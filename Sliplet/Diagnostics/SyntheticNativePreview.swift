@@ -188,6 +188,12 @@ import CryptoKit
             let requested = Int(ProcessInfo.processInfo.environment["SLIPLET_PREVIEW_COUNT"] ?? "50") ?? 50
             await workspace.seedSyntheticPreview(count: min(1000, max(1, requested)))
         } else if mode != "resume" { await workspace.seedSyntheticPreview(count: (mode == "library" || mode == "search-large") ? 500 : mode == "many" ? 30 : (mode == "one" || mode == "split") ? 1 : mode == "two" ? 2 : (["empty", "search-import"].contains(mode) ? 0 : 3)) }
+        if mode == "empty", ProcessInfo.processInfo.arguments.contains("--camera-full-inbox") {
+            for index in 0..<SharedReceiptInbox.maximumCount {
+                _ = try? workspace.sharedInbox.add(demoFixture(index: index).0)
+            }
+            await workspace.refreshSharedReceipts()
+        }
         if mode == "elastic" { _ = await workspace.addFictionalDemoReceipts() }
         guard !Task.isCancelled else { return }
         let initialReceipt = switch mode {

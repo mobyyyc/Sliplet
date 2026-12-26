@@ -37,13 +37,13 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
 ## Phase 37 · Camera-first capture
 
-[Plan and acceptance criteria](docs/PHASE37_CAMERA.md). Proposed only.
+[Plan and acceptance criteria](docs/PHASE37_CAMERA.md). Complete for the requested Simulator scope.
 
 - P37-01 · Open the camera from + and preserve independent review shortcuts.
 - P37-02 · Lay out Photos, shutter and Files on the capture surface.
 - P37-03 · Handle system pickers, cancellation and review handoff.
 - P37-04 · Preserve paused work, quick capture and session safety.
-- P37-05 · Verify all entry and return paths in Simulator and on device.
+- P37-05 · Simulator checks passed. Physical camera checks deferred by request.
 
 ## Phase 38 · Smart Shopping
 

@@ -2,9 +2,13 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
-## Phase 37 · Planning only
+## Phase 37 · Camera-first capture
 
-[Camera-first capture](docs/PHASE37_CAMERA.md) is proposed. Smart Shopping moves to Phase 38. No app behavior changed.
+[Camera-first capture](docs/PHASE37_CAMERA.md) is complete for Simulator. Wallet + opens the camera directly. Photos and Files share the shutter surface. Cancellation preserves quick mode, which applies only to new shutter captures. Paused imports retain separate review and replacement actions. Additional inputs queue without replacing work.
+
+73 targeted unit tests and 17 distinct UI tests passed across runs using fictional fixtures. These covered camera fallback, rotation layout, large text, retake, quick capture, picker cancellation, backgrounding, single and multiple photos, scanned and text PDFs, paused work, full queue and navigation. Switching to the system file importer resolved dropped PDF selections. A specific accessibility identifier disambiguated the full queue action on rerun. The unsigned iOS Release build passed with the existing wallet and workspace warnings. Some simulator diagnostic collection failed after tests, but XCTest recorded the results.
+
+No device installation. Live focus, physical rotation, permission prompt and cold/warm camera startup measurements are deferred at the owner's request.
 
 ## P36-06 · Cross-feature regression
 

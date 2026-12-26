@@ -277,14 +277,18 @@ import Vision
             XCTAssertFalse(app.buttons["emptyImport"].exists)
             XCTAssertFalse(app.buttons["walletTab"].exists)
             XCTAssertTrue(importer.isHittable)
-            app.buttons["walletInformation"].tap()
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Receipts stay on this device.")).firstMatch.waitForExistence(timeout: 10))
-            app.buttons["Done"].tap()
+            app.buttons["walletSettings"].tap()
+            let info = app.buttons["walletInformationSetting"]
+            for _ in 0..<4 where !info.isHittable { app.swipeUp() }
+            info.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Receipts stay on this device.")).firstMatch.waitForExistence(timeout: 10))
+            app.buttons["Done"].firstMatch.tap()
+            if app.navigationBars["Settings"].exists { app.buttons["Done"].tap() }
             if mode == "wallet" {
-                app.buttons["allReceipts"].tap()
-                XCTAssertTrue(app.buttons["walletTab"].waitForExistence(timeout: 10))
-                XCTAssertEqual(app.buttons.matching(identifier: "import").count, 1)
-                app.buttons["walletTab"].tap()
+                app.buttons["browseTitle"].tap()
+                let all = app.buttons["walletTile-all"]
+                XCTAssertTrue(all.waitForExistence(timeout: 10))
+                all.tap()
                 XCTAssertTrue(app.buttons["receipt-0"].waitForExistence(timeout: 10))
             }
             let anchor = importer.frame
@@ -293,8 +297,11 @@ import Vision
             importer.tap()
             let files = app.buttons["Files"]
             XCTAssertTrue(files.waitForExistence(timeout: 5))
-            XCTAssertGreaterThan(files.frame.midY, app.frame.midY, "Wallet import choices should open near the bottom plus")
-            XCTAssertLessThan(files.frame.maxY, anchor.maxY)
+            XCTAssertTrue(app.buttons["cameraCancel"].exists)
+            XCTAssertTrue(app.buttons["Photo library"].isHittable)
+            XCTAssertTrue(files.isHittable)
+            app.buttons["cameraCancel"].tap()
+            XCTAssertTrue(importer.waitForExistence(timeout: 10))
             app.terminate()
         }
     }

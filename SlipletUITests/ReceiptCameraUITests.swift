@@ -11,7 +11,7 @@ import XCTest
         app.launch()
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 15))
         app.buttons["import"].tap()
-        app.buttons[quick ? "quickCapture" : "Take a photo"].firstMatch.tap()
+        if quick { app.buttons["quickCapture"].tap() }
         XCTAssertTrue(app.buttons["cameraCancel"].waitForExistence(timeout: 10))
         return app
     }
@@ -19,6 +19,110 @@ import XCTest
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); attachment.name = name
         attachment.lifetime = .keepAlways; add(attachment)
     }
+    func testDirectEntryAndCancelledPickersKeepCameraMode() {
+        let app = launch("live", quick: true)
+        let shutter = app.buttons["cameraShutter"]
+        let photos = app.buttons["Photo library"]
+        let files = app.buttons["Files"]
+        XCTAssertFalse(app.buttons["Take a photo"].exists)
+        XCTAssertEqual(shutter.frame.midX, app.frame.midX, accuracy: 1)
+        XCTAssertLessThan(photos.frame.maxX, shutter.frame.minX)
+        XCTAssertGreaterThan(files.frame.minX, shutter.frame.maxX)
+        for button in [photos, files] {
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+            if app.staticTexts["Private Access to Photos"].firstMatch.waitForExistence(timeout: 2) {
+                app.buttons["Close"].firstMatch.tap()
+            }
+            let cancel = app.buttons["Cancel"].firstMatch
+            XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+            cancel.tap()
+            XCTAssertTrue(shutter.waitForExistence(timeout: 6))
+            XCTAssertEqual(app.buttons["quickCapture"].value as? String, "On")
+        }
+        app.buttons["cameraCancel"].tap()
+        let add = app.buttons["import"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.doubleTap()
+        XCTAssertTrue(shutter.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["quickCapture"].value as? String, "Off")
+        app.buttons["cameraCancel"].tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["resumePendingImport"].exists)
+    }
+
+    func testCaptureWithUnfinishedImportQueuesWithoutReplacement() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--p805-upload-fixture", "--camera-fixture=live"]
+        app.launch()
+        let start = app.buttons["uploadFixture"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 12))
+        app.buttons["back"].tap()
+        app.buttons["pauseReceiptImport"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["resumePendingImport"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["pendingImportOptions"].isHittable)
+        app.buttons["import"].tap()
+        let shutter = app.buttons["cameraShutter"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["quickCapture"].exists)
+        XCTAssertTrue(app.staticTexts["cameraQueueNotice"].exists)
+        shutter.tap()
+        XCTAssertTrue(app.navigationBars["To review"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["sharedInboxReceipt-1"].exists)
+        app.buttons["resumeImportFromSharedInbox"].tap()
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["cameraRetake"].exists)
+    }
+
+    func testFullQueueKeepsPausedImportAndOffersReview() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--p805-upload-fixture",
+                               "--camera-fixture=live", "--camera-full-inbox"]
+        app.launch()
+        let inbox = app.buttons["reviewInbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 20))
+        XCTAssertEqual(inbox.value as? String, "8 receipts")
+        app.buttons["uploadFixture"].tap()
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
+        app.buttons["back"].tap()
+        app.buttons["pauseReceiptImport"].firstMatch.tap()
+        XCTAssertTrue(inbox.waitForExistence(timeout: 10))
+        XCTAssertEqual(inbox.value as? String, "9 receipts")
+        app.buttons["import"].tap()
+        XCTAssertTrue(app.staticTexts["Receipt queue full"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["cameraShutter"].exists)
+        app.buttons["cameraReviewQueue"].tap()
+        XCTAssertTrue(app.navigationBars["To review"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["resumeImportFromSharedInbox"].exists)
+        XCTAssertTrue(app.buttons["sharedInboxReceipt-1"].exists)
+    }
+
+    func testBackgroundWhileChoosingPhotosReturnsToWallet() {
+        let app = launch("live")
+        app.buttons["Photo library"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["resumePendingImport"].exists)
+        app.buttons["import"].tap()
+        XCTAssertTrue(app.buttons["cameraShutter"].waitForExistence(timeout: 10))
+    }
+
+    func testSingleLibraryPhotoStillAsksForReaderInQuickMode() {
+        let app = launch("live", quick: true)
+        app.buttons["Photo library"].tap()
+        let fixture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,' AND label CONTAINS '2036'")).firstMatch
+        XCTAssertTrue(fixture.waitForExistence(timeout: 15))
+        fixture.tap()
+        app.buttons["Add"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["cameraRetake"].exists)
+        XCTAssertFalse(app.buttons["saveDraft"].exists)
+    }
+
     func testQuickCaptureReturnsToWalletAndOpensLocalReview() {
         let app = launch("live", quick: true)
         app.buttons["cameraShutter"].tap()
@@ -68,7 +172,7 @@ import XCTest
         XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10)); app.buttons["back"].tap(); app.buttons["Discard changes"].tap()
         XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["receipt-0"].exists)
-        app.buttons["import"].tap(); app.buttons["Take a photo"].tap()
+        app.buttons["import"].tap()
         XCTAssertTrue(app.buttons["cameraShutter"].waitForExistence(timeout: 10)); app.buttons["cameraShutter"].tap()
         XCTAssertTrue(app.buttons["readLocal"].waitForExistence(timeout: 10))
         XCUIDevice.shared.press(.home); app.activate()
@@ -112,7 +216,6 @@ import XCTest
             XCTAssertEqual(app.buttons["cameraSettings"].exists, fixture == "denied")
             XCTAssertFalse(app.buttons["cameraShutter"].exists)
             capture("camera-" + fixture, app: app)
-            app.buttons["cameraExisting"].tap()
             XCTAssertTrue(app.buttons["Photo library"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["Files"].exists)
             app.terminate()

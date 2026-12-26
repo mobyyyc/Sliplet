@@ -1,6 +1,6 @@
 # Phase 37 · Camera-first receipt capture
 
-Planning only. The goal is one tap from Wallet to the viewfinder, with the shutter ready once permission and hardware allow it. Opening the viewfinder never captures an image, starts recognition or authorizes an upload.
+Implemented and verified in Simulator. Physical acceptance deferred by request. One tap takes you from Wallet to the viewfinder, with the shutter ready once permission and hardware allow it. Opening the viewfinder never captures an image, starts recognition or authorizes an upload.
 
 ## P37-01 · Open the camera directly
 
@@ -21,6 +21,8 @@ Keep Quick capture as an optional labeled camera control above the shutter row. 
 ## P37-05 · Acceptance
 
 Land the routing and control changes together before shipping. Update existing menu-dependent tests and camera instructions. Use fictional simulator fixtures for direct entry, double taps, all three sources, both picker cancellations, retake, failure recovery, denied access, pending work, full queue, lock interruption, multiple selection and returning to the same wallet. Confirm zero source dialogs on the normal path and no duplicate imports. On a physical phone compare tap-to-first-live-frame and tap-to-shutter-ready cold and warm, inspect transitions and verify focus, rotation and permission behavior. Record physical results separately.
+
+For the system photo picker tests, seed an isolated English-language simulator with three fictional receipt JPEGs dated January 1–3, 2036. The tests locate those fixtures by year. Use the T05Workflow scheme. See [camera instructions](CAMERA.md) for the deferred device checks.
 
 ## Next
 
