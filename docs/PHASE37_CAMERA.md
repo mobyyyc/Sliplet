@@ -26,4 +26,4 @@ For the system photo picker tests, seed an isolated English-language simulator w
 
 ## Next
 
-Phase 38 focuses on [saving and finding receipts](PHASE38_RECEIPTS.md).
+Phase 38 keeps this import flow and focuses on [everyday receipts and product history](PHASE38_RECEIPTS.md).

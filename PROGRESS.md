@@ -4,7 +4,7 @@
 
 ## Phase 38 · Product direction
 
-[Save and find receipts](docs/PHASE38_RECEIPTS.md) replaces the proposed shopping expansion. Planning only. P38-01 awaits approval.
+[Everyday receipts and product history](docs/PHASE38_RECEIPTS.md) preserves current import, simplifies unfinished work and adds a planned opt-in AI grouping and offline continuity track. Planning only. P38-01 awaits approval.
 
 ## P41-07 · Simulator acceptance
 

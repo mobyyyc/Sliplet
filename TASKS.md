@@ -58,15 +58,21 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 - P41-06 · Complete offline. Conflict isolation, deletion markers and linked records.
 - P41-07 · [Simulator acceptance complete](docs/PHASE41_DATA_SAFETY.md#p41-07--acceptance-and-rollout). Live rollout deferred.
 
-## Phase 38 · Save and find receipts
+## Phase 38 · Everyday receipts and product history
 
-[Product plan](docs/PHASE38_RECEIPTS.md). Planning only. No implementation approved. Existing shopping features stay available.
+[Product plan](docs/PHASE38_RECEIPTS.md). Planning only. Keep the existing import flow. P38-01 awaits approval.
 
-- P38-01 · Observe first save and retrieval, then prototype the smallest change.
-- P38-02 · Save the original independently of recognition and review.
-- P38-03 · Simplify the empty wallet, capture feedback and pending states.
-- P38-04 · Find and present the original quickly.
-- P38-05 · Validate repeat use, accessibility and interaction quality.
+- P38-01 · Baseline and import regression checks
+- P38-02 · One place for unfinished work
+- P38-03 · First use and save feedback
+- P38-04 · Find and show the original
+- P38-05 · Diagnose missing History entries
+- P38-06 · Manual AI organization
+- P38-07 · Candidate matching and privacy
+- P38-08 · Review groups and undo
+- P38-09 · History and compact summaries
+- P38-10 · Backup and cross-device continuity
+- P38-11 · Acceptance and repeat use
 
 ## Phase 36 · Product experience
 

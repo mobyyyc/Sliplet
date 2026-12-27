@@ -1,27 +1,49 @@
-# Phase 38 · Save and find receipts
+# Phase 38 · Everyday receipts and product history
 
-Planning only. The product promise is simple. Put away a receipt while leaving the store and retrieve the original when it matters. Keep the wallet, paper and annual archive as the visual identity. No new tab, tutorial carousel, shopping expansion, points, automatic reminders or mandatory account. Preserve existing tools and access to manual review.
+Planning only. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
-## What we know
+Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
-The normal camera path includes photo checking and reader selection. Quick capture is optional and starts a local read using a pending checkpoint. A checkpoint is not a saved wallet record. Home switches between several review labels. Search already supports merchants, items and codes. These observations come from the camera plan, ReceiptWorkspace, ReceiptHome and ReceiptSearchViews. We have no measured drop-off or retention baseline. The following priorities are hypotheses.
+## P38-01 · Baseline and import regression checks
 
-## P38-01 · Observe the two jobs
+Observe first use, retrieval and a second capture with work pending. Use fictional receipts, record taps, wrong turns, delays and whether testers know what has been saved. Cover the current Check photo, reader choice, per-image upload consent, review, draft, Finish, Quick capture, Photos, Files, cancellation and interruption paths. No new auto-save, mandatory onboarding or change to capture defaults.
 
-Use fictional receipts. Ask five first-time testers to put away a clear receipt, keep a poorly read one and later show the original using only a store name or approximate date. Include a second capture before the first read completes. Record taps, time, wrong turns and whether they can explain what is saved without coaching. Separate simulated selection from physical capture timing. Prototype the confirmation and retrieval paths before changing storage. Stop if a user mistakes a pending image for a saved receipt.
+## P38-02 · One place for unfinished work
 
-## P38-02 · Save before review
+Keep a single stable To review entry with a count when needed. Separate waiting imports, interrupted work and saved drafts using short status text and a clear next action. One tap resumes a single item. Multiple items open a compact list. Preserve the current recovery, discard confirmation and original retention rules. Never count one item twice or describe an import checkpoint as saved. Keep the camera accessible.
 
-Offer one clear save action after capture with Retake nearby. Preserve original bytes and wallet identity durably, independent of extraction. Show saved feedback only after a successful commit. Allow the next capture immediately after saving. Keep local recognition asynchronous and optional. Keep cloud consent per image. Never promote incomplete values into verified totals or split eligibility. Preserve existing review and reconciliation gates. Test restart, lock, storage failure, repeat taps, late results after edits or deletion, backup and independent restore. Resolve any schema and archive compatibility issues before release.
+## P38-03 · First use and save feedback
 
-## P38-03 · Make the wallet self-explanatory
+Use one contextual hint in the empty wallet. Improve the existing confirmed save transition with a subtle paper movement and one haptic. Distinguish saved draft, finished and queued states. Never signal success before persistence. Keep secondary tools in context. Check interruption, reduced motion and large text. No extra step in the import flow.
 
-Show one contextual instruction in an empty wallet. Keep plus as the primary action and remove redundant decisions from the common path. Distinguish unsaved work requiring action from saved originals with optional details. Use a stable entry for unfinished work without renaming it by count. Let a saved slip settle into the same wallet with a single subtle confirmation and reduced-motion equivalent. Do not invent totals or dates on a placeholder slip.
+## P38-04 · Find and show the original
 
-## P38-04 · Retrieval at the counter
+Preserve existing search, match context, wallet scope, filters and return position. Make the original accessible in one tap from a result. Offer capture-date browsing when purchase date is missing, explicitly labeled. Keep sharing and return reminders optional. No guessed dates.
 
-Start with existing search and filters. Surface the store, date and amount when known, with one visible action from a match to show the full original. Let a user browse unrecognized originals by capture date, clearly distinguished from purchase date. Preserve query and position on return. Keep sharing explicit and secondary. Offer return reminders only when requested, without guessing a deadline.
+## P38-05 · Diagnose missing History entries
 
-## P38-05 · Decide on evidence
+Build a fictional regression set for abbreviations, multilingual names, OCR differences, different stores, store-specific codes, variants, weighted goods, multipacks and duplicate scans. Measure current suggestions separately from confirmed links. Existing PurchaseLinkEngine requires distinct receipts and images and positive amounts. Discovery uses the same normalized merchant and matching codes if both present, otherwise exact normalized descriptions. Respect prior different-product decisions and current evidence checks. Preserve a manual link path for misses.
 
-Proposed usability targets, not measured results. At least four of five newcomers save and retrieve unaided. One confirmation after a clear capture, no required field edits to keep an original, and one tap from a result to its original. Zero false saved confirmations or silent losses. Check small screens, larger type, VoiceOver, reduced motion and interrupted transitions. Check if volunteers save a second receipt on a different day within 14 days and later retrieve one successfully. Ask whether a purchase or retrieval need occurred. No tracking SDK, receipt contents in metrics or claims of retention lift from simulator runs.
+## P38-06 · Manual AI organization
+
+Add Organize purchases to Purchase Overview, with a secondary shortcut from sparse History to the same flow. Never start from import or in the background without a user request. Default to all saved, non-trashed receipts across wallets, deduplicated by receipt ID. Offer current wallet as an explicit alternative. Choose last 7 days, past calendar month or past 6 months as rolling ranges ending today in local time. Display exact dates, receipt and eligible line counts, exclusions and destination before running. Report undated receipts separately with an explicit include option. Flag incomplete drafts, missing evidence, refunds and duplicate scans separately rather than silently treating them as purchases.
+
+## P38-07 · Candidate matching and privacy
+
+Start from saved item rows. No repeated whole-image OCR. Normalize names, units and codes locally and shortlist similar rows, including cross-store possibilities. Evaluate the on-device model against this baseline before committing to a provider. A separate optional cloud batch requires explicit disclosure and confirmation of provider, fields, scope and possible charges. Send only necessary item text, product codes, package hints, scoped store aliases and opaque row references. No images, account data, receipt totals or full receipts. No automatic cloud fallback. Validate model-returned references against the snapshot. The model cannot rewrite amounts or create purchases. Chunk by candidate group, show progress, support cancellation and safe restart, invalidate changed evidence, reuse unchanged work.
+
+## P38-08 · Review groups and undo
+
+Show a compact summary of receipts scanned, suggested groups, unclassified rows and exclusions. One card per proposed product with original names, store, dates, amounts, pack details and reasons. Allow removing a row, separating variants, confirming a group, skipping or marking different. Allow a single Apply action for explicitly selected groups. No silent approvals. Keep existing manual exclusions authoritative. A model suggestion never establishes price comparability. Use explicit group membership with stable IDs and source evidence. Do not infer A=C solely from A=B and B=C or generate quadratic mirrored pairs. Check for contradictory manual decisions, stale revisions and deletion at commit. Apply transactionally and support undo without overwriting later edits.
+
+## P38-09 · History and compact summaries
+
+After confirmation, every member opens the same History, preserving the original printed name, date, price and link to its receipt. Show purchase occasions, last purchase and recent comparable prices from stored evidence. Count distinct receipts, separate currencies, unknown quantities and incompatible packs. Use existing price rules. An unapproved suggestion cannot enter a confirmed summary. Show a useful no-match state and manual correction. No new dashboard or shopping feed.
+
+## P38-10 · Backup and cross-device continuity
+
+Version group membership, explicit exclusions and undo provenance. Test encrypted export and independent restore, older archives without groups, partial restores, deleted receipts and changed lines. Keep missing references unresolved. Phase 41 does not currently transport purchase decisions. Extend its offline replica simulation to cover both existing mirrored links and new groups, with explicit account scope, membership validation, concurrent merge versus split, deletion markers and idempotent replay. Do not transfer credentials, original AI prompts or raw responses. Real iCloud remains blocked by Phase 41 gates. No live phone-to-phone promise.
+
+## P38-11 · Acceptance and repeat use
+
+Compare with P38-01 using five first-time volunteers when available. Proposed targets are four unaided successes in five for save and retrieval, no additional import steps, one tap from result to original and zero false saved confirmations. Measure second-day saves and successful later retrieval over 14 days with opt-in feedback, accounting for opportunities. No tracking SDK. Test VoiceOver, larger text, small screens, reduced motion and interrupted animations. Report suggestion precision, missed matches, false merges, processing time, memory and cancellation for each range. Require zero overwritten original fields, unintended merges, duplicate entries or lost exclusions. Keep real-world accuracy and retention unclaimed until measured.
