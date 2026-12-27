@@ -278,6 +278,23 @@ import Vision
         XCTAssertTrue(app.buttons["receiptSearch"].waitForExistence(timeout: 30)); app.buttons["receiptSearch"].tap()
         search("coffee", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "0 receipts"); app.terminate()
     }
+    func testCaptureDateFindsOnlyUndatedReceipt() {
+        let app = launch()
+        app.buttons["searchFilters"].tap()
+        let mode = app.buttons["filterDateMode"]
+        reveal(mode, app: app)
+        mode.tap()
+        app.buttons["Capture date (undated)"].tap()
+        XCTAssertTrue(app.datePickers["filterStartDate"].exists)
+        XCTAssertTrue(app.datePickers["filterEndDate"].exists)
+        app.buttons["applySearchFilters"].tap()
+        let result = receipts(app).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        XCTAssertEqual(receipts(app).count, 1)
+        XCTAssertTrue(result.label.contains("FICTIONAL HARBOR"))
+        XCTAssertTrue(result.label.contains("Captured"))
+    }
+
     func testCompactFiltersResetAndReturnToResult() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "search-large", "--t05-light"]
@@ -308,6 +325,15 @@ import Vision
         let identifier = target.identifier
         let resultY = target.frame.minY
         capture(app, "P2304-filtered-position-before-open")
+        let preview = app.buttons["viewOriginal-" + identifier]
+        XCTAssertTrue(preview.isHittable)
+        preview.tap()
+        XCTAssertTrue(app.buttons["sourceZoomIn"].waitForExistence(timeout: 10))
+        app.buttons["sourceDone"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons[identifier].frame.minY, resultY, accuracy: 4)
+        XCTAssertEqual(app.searchFields.firstMatch.value as? String, "苹果")
+        XCTAssertTrue((summary.value as? String)?.contains("FICTIONAL GROVE") == true)
         target.tap()
         XCTAssertTrue(app.buttons["back"].waitForExistence(timeout: 10)); app.buttons["back"].tap()
         XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 10))

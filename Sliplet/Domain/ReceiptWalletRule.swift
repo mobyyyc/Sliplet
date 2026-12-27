@@ -58,6 +58,7 @@ struct ReceiptWalletRule: Codable, Hashable, Sendable {
         guard collection == "All receipts", !includeArchived, !filter.hasAmount, filter.validation == nil else { return nil }
         let date: PurchaseDate?
         switch filter.dateMode {
+        case .captured: return nil
         case .any: date = nil
         case .month:
             switch month {

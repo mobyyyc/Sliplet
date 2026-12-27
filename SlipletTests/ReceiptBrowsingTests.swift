@@ -272,6 +272,27 @@ import XCTest
         print("P19-03 fictional search updates=\(sorted.count) p95_ms=\(sorted[56] * 1_000) max_ms=\(sorted[59] * 1_000)")
     }
 
+    func testCaptureRangeOnlyMatchesUndatedReceipts() throws {
+        let dated = SearchFixture.record()
+        let missing = revised(dated, date: nil)
+        var filter = ReceiptBrowsingFilter()
+        filter.start = missing.original.capturedAt
+        filter.end = filter.start
+        filter.dateMode = .range
+        XCTAssertFalse(filter.accepts(missing))
+        filter.dateMode = .captured
+        XCTAssertTrue(filter.active)
+        XCTAssertTrue(filter.accepts(missing))
+        XCTAssertFalse(filter.accepts(dated))
+        XCTAssertNil(ReceiptWalletRule.fromFilters(merchant: .all, month: .all, filter: filter,
+                                                    collection: "All receipts", includeArchived: false))
+        filter.start = Calendar.current.date(byAdding: .day, value: 1, to: filter.start)!
+        XCTAssertNotNil(filter.validation)
+        filter.end = filter.start
+        XCTAssertFalse(filter.accepts(missing))
+        XCTAssertNil(missing.current.fields.purchaseDate)
+    }
+
     func testDateBoundsAreInclusiveAndAmountScopeNeverMixesCurrencies() throws {
         let record = SearchFixture.record(); let date = try XCTUnwrap(record.current.fields.purchaseDate)
         let calendar = Calendar(identifier: .gregorian)

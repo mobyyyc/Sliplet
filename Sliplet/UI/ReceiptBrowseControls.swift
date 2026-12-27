@@ -220,14 +220,20 @@ struct ReceiptBrowseFiltersView: View {
                             Text("Date unavailable").tag(ReceiptHistoryChoice.missing)
                         }.accessibilityIdentifier("searchMonthFilter")
                     }
-                    if extra.dateMode == .day || extra.dateMode == .range {
+                    if extra.dateMode == .day || extra.usesRange {
                         DatePicker(extra.dateMode == .day ? "On" : "From", selection: $extra.start, displayedComponents: .date)
                             .accessibilityIdentifier("filterStartDate")
                     }
-                    if extra.dateMode == .range {
+                    if extra.usesRange {
                         DatePicker("Through", selection: $extra.end, displayedComponents: .date).accessibilityIdentifier("filterEndDate")
                     }
-                } header: { Label("Purchase date", systemImage: "calendar") }
+                } header: {
+                    Label(extra.dateMode == .captured ? "Capture date" : "Purchase date", systemImage: "calendar")
+                } footer: {
+                    if extra.dateMode == .captured {
+                        Text("Only receipts without a purchase date. Capture date is when Sliplet first read the receipt.")
+                    }
+                }
                 Section {
                     Picker("Currency", selection: Binding(get: { extra.currency.code }, set: { code in
                         if let currency = currencies.first(where: { $0.code == code }) { extra.currency = currency }

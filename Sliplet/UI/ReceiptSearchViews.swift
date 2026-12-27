@@ -149,6 +149,7 @@ struct ReceiptSearchResultsView: View {
     var requestDelete: (ReceiptRecord) -> Void
     var dismissKeyboard: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var originalRow: ReceiptBrowsingSnapshot.Row?
     @State private var pendingRestore: ReceiptBrowsingAnchor?
     @State private var userScrolled = false
     @State private var scrollAccess = ReceiptListScrollAccess()
@@ -233,6 +234,12 @@ struct ReceiptSearchResultsView: View {
             }
         }
         .purchaseSheet($purchaseAction, workspace: workspace)
+        .sheet(item: $originalRow) { row in
+            ReceiptSourceView(workspace: workspace, searchRow: row)
+        }
+        .onChange(of: workspace.privacyCovered || !isActiveSurface) { _, hidden in
+            if hidden { originalRow = nil }
+        }
     }
 
     @ViewBuilder private var emptyState: some View {
@@ -319,70 +326,88 @@ struct ReceiptSearchResultsView: View {
     private func resultRow(_ row: ReceiptBrowsingSnapshot.Row, viewportBottom: CGFloat) -> some View {
         let selecting = selectedReceipts != nil
         let selected = selectedReceipts?.contains(row.record.id) == true
-        return Button {
-            if var ids = selectedReceipts {
-                if !ids.insert(row.record.id).inserted { ids.remove(row.record.id) }
-                selectedReceipts = ids
-            } else {
-                remember(row)
-                dismissKeyboard()
-                workspace.open(row.record, match: row.match)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                if selecting {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .accessibilityHidden(true)
-                }
-                SearchResultLabel(record: row.record, match: selecting ? nil : row.match, query: workspace.displayedQuery)
-            }
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
-        }
-        .buttonStyle(ReceiptRowPressStyle()).accessibilityIdentifier(row.identifier).id(row.id)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .contextMenu {
-            if !selecting {
-                if let match = row.match, !match.originalOnly, let id = match.itemID,
-                   row.record.current.fields.items.contains(where: { $0.id == id }) {
-                    let purchase = PurchaseEndpoint(receiptID: row.record.id, lineID: id)
-                    Button("Purchase history", systemImage: "clock.arrow.circlepath") {
-                        remember(row)
-                        dismissKeyboard()
-                        purchaseAction = .history(purchase)
-                    }
-                    .accessibilityIdentifier("searchOpenHistory")
-                    Button("Add to Shopping List", systemImage: "checklist") {
-                        remember(row)
-                        dismissKeyboard()
-                        purchaseAction = .shopping(purchase)
-                    }
-                    .accessibilityIdentifier("searchAddPurchaseToShoppingList")
-                    Divider()
-                }
-                Button("Split receipt", systemImage: "person.2") {
+        return HStack(spacing: 6) {
+            Button {
+                if var ids = selectedReceipts {
+                    if !ids.insert(row.record.id).inserted { ids.remove(row.record.id) }
+                    selectedReceipts = ids
+                } else {
                     remember(row)
                     dismissKeyboard()
-                    workspace.open(row.record, match: row.match) { workspace.splitVisible = true }
+                    workspace.open(row.record, match: row.match)
                 }
-                .accessibilityIdentifier("searchSplitReceipt")
-                if let reminders = workspace.returnReminders,
-                   reminders[row.record.id] != nil || ReceiptRefundLink.isPurchase(row.record) {
-                    let reminder = reminders[row.record.id]
-                    Button(reminder?.isHandled == true ? "Return details" :
-                           reminder == nil ? "Set return reminder" : "Edit return reminder", systemImage: "bell") {
+            } label: {
+                HStack(spacing: 12) {
+                    if selecting {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(selected ? Color.primary : Color.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    SearchResultLabel(record: row.record, match: selecting ? nil : row.match, query: workspace.displayedQuery)
+                }
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(ReceiptRowPressStyle()).accessibilityIdentifier(row.identifier)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .contextMenu {
+                if !selecting {
+                    if let match = row.match, !match.originalOnly, let id = match.itemID,
+                       row.record.current.fields.items.contains(where: { $0.id == id }) {
+                        let purchase = PurchaseEndpoint(receiptID: row.record.id, lineID: id)
+                        Button("Purchase history", systemImage: "clock.arrow.circlepath") {
+                            remember(row)
+                            dismissKeyboard()
+                            purchaseAction = .history(purchase)
+                        }
+                        .accessibilityIdentifier("searchOpenHistory")
+                        Button("Add to Shopping List", systemImage: "checklist") {
+                            remember(row)
+                            dismissKeyboard()
+                            purchaseAction = .shopping(purchase)
+                        }
+                        .accessibilityIdentifier("searchAddPurchaseToShoppingList")
+                        Divider()
+                    }
+                    Button("Split receipt", systemImage: "person.2") {
                         remember(row)
                         dismissKeyboard()
-                        workspace.open(row.record, match: row.match, onReady: showReturn)
+                        workspace.open(row.record, match: row.match) { workspace.splitVisible = true }
                     }
-                    .accessibilityIdentifier("searchReturnReminder")
+                    .accessibilityIdentifier("searchSplitReceipt")
+                    if let reminders = workspace.returnReminders,
+                       reminders[row.record.id] != nil || ReceiptRefundLink.isPurchase(row.record) {
+                        let reminder = reminders[row.record.id]
+                        Button(reminder?.isHandled == true ? "Return details" :
+                               reminder == nil ? "Set return reminder" : "Edit return reminder", systemImage: "bell") {
+                            remember(row)
+                            dismissKeyboard()
+                            workspace.open(row.record, match: row.match, onReady: showReturn)
+                        }
+                        .accessibilityIdentifier("searchReturnReminder")
+                    }
                 }
             }
+            if !selecting {
+                Button {
+                    remember(row)
+                    dismissKeyboard()
+                    originalRow = row
+                } label: {
+                    Image(systemName: "doc.viewfinder")
+                        .font(.body).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View original")
+                .accessibilityHint(row.record.current.fields.merchant ?? "Receipt")
+                .accessibilityIdentifier("viewOriginal-" + row.identifier)
+            }
         }
+        .id(row.id)
         .background { scrollProbe }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             if frame.maxY >= -80 && frame.minY <= viewportBottom + 80 { scrollAccess.rowFrames[row.id] = frame }
@@ -485,7 +510,7 @@ private struct SearchResultLabel: View {
     }
 
     private func date(_ value: ReceiptDate?) -> some View {
-        Text(PurchasePresentation.date(value))
+        Text(value == nil ? "Captured " + record.original.capturedAt.formatted(date: .abbreviated, time: .omitted) : PurchasePresentation.date(value))
             .font(.footnote.monospacedDigit())
             .foregroundStyle(.secondary)
     }

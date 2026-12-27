@@ -32,6 +32,7 @@ struct ReceiptWalletRuleDraft: Equatable {
     var rule: ReceiptWalletRule? {
         let date: ReceiptWalletRule.PurchaseDate?
         switch dateMode {
+        case .captured: return nil
         case .any: date = nil
         case .month:
             switch month {
@@ -83,7 +84,7 @@ struct ReceiptWalletRuleForm: View {
             }
             Section("Purchase date") {
                 Picker("Date", selection: $draft.dateMode) {
-                    ForEach(ReceiptBrowsingFilter.DateMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
+                    ForEach(ReceiptBrowsingFilter.DateMode.allCases.filter { $0 != .captured }) { mode in Text(mode.rawValue).tag(mode) }
                 }.accessibilityIdentifier("walletRuleDateMode")
                 if draft.dateMode == .month {
                     Picker("Month", selection: $draft.month) {

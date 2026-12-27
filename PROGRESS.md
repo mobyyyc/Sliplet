@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-04 · Find and show the original
+
+The search result original button opens the existing evidence viewer with matched line IDs, without opening detail or replacing import state. Multi-select hides it. Capture date (undated) filters missing purchase dates by Sliplet extraction time, without changing purchase fields or wallet rules.
+
+17 browsing and wallet rule tests and 3 distinct simulator UI tests passed across targeted runs. Tested undated filtering, the original and detail return paths in 500 fictional receipts with a merchant filter and Unicode query, and large text with reduced motion. Long merchant names can truncate at accessibility sizes. No device or direct PDF preview test. P38-05 awaits approval.
+
 ## P38-03 · First use and save feedback
 
 One empty-wallet hint covers scan, Photos and Files. The detail title confirms a committed draft or finished receipt for 2.5 seconds. Leaving detail or covering private content clears it. Both commits share the existing soft haptic. The paper lift uses a shorter ease-out for new saves unless Reduce Motion is active. No capture or review steps changed.

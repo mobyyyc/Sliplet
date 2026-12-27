@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 through P38-03 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-04 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -23,6 +23,8 @@ The empty wallet explains the camera, Photos and Files in one line of guidance. 
 Use one contextual hint in the empty wallet. Improve the existing confirmed save transition with a subtle paper movement and one haptic. Distinguish saved draft, finished and queued states. Never signal success before persistence. Keep secondary tools in context. Check interruption, reduced motion and large text. No extra step in the import flow.
 
 ## P38-04 · Find and show the original
+
+Implemented with a separate original button outside selection mode. Capture date (undated) uses the original extraction timestamp only for missing purchase dates. This temporary range cannot become a purchase-date wallet rule.
 
 Preserve existing search, match context, wallet scope, filters and return position. Make the original accessible in one tap from a result. Offer capture-date browsing when purchase date is missing, explicitly labeled. Keep sharing and return reminders optional. No guessed dates.
 

@@ -457,7 +457,12 @@ final class ReceiptWorkspace {
         searchTask = nil
         let filter = browsingFilter
         if !queryChanged {
-            browseDateTitle = filter.dateMode == .day ? filter.start.formatted(date: .abbreviated, time: .omitted) : filter.dateMode == .range ? filter.start.formatted(date: .abbreviated, time: .omitted) + " – " + filter.end.formatted(date: .abbreviated, time: .omitted) : nil
+            if filter.usesRange {
+                let prefix = filter.dateMode == .captured ? "Captured · " : ""
+                browseDateTitle = prefix + filter.start.formatted(date: .abbreviated, time: .omitted) + " – " + filter.end.formatted(date: .abbreviated, time: .omitted)
+            } else {
+                browseDateTitle = filter.dateMode == .day ? filter.start.formatted(date: .abbreviated, time: .omitted) : nil
+            }
             browseAmountTitle = filter.hasAmount ? filter.currency.code + " " + (filter.minimum.isEmpty ? "≤ " + filter.maximum : filter.maximum.isEmpty ? "≥ " + filter.minimum : filter.minimum + " – " + filter.maximum) : nil
         }
         let request = ReceiptBrowseRequest(index: searchIndex, query: searchQuery, collection: collection,
@@ -1380,6 +1385,18 @@ final class ReceiptWorkspace {
         savedDraftNavigation = nil; savedDraftOpenError = nil
         sourceVisible = false; sourceLineIDs = []; searchMatch = nil; errorMessage = nil
     }
+    // Search previews must not replace a paused import or enter detail navigation.
+    func searchOriginal(for record: ReceiptRecord) async throws -> ReceiptImage {
+        let session = sessionID
+        guard let store, active, searching, flow == .wallet, !privacyCovered else { throw CancellationError() }
+        let bytes = try await store.originalImage(receiptID: record.id, expectedRevision: record.current.id)
+        guard isCurrent(session), !privacyCovered else { throw CancellationError() }
+        let decode = Task.detached(priority: .userInitiated) { try ReceiptImage.decodeOriginal(bytes) }
+        let result = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
+        guard isCurrent(session), searching, flow == .wallet, !privacyCovered else { throw CancellationError() }
+        return result
+    }
+
     func showSource(ids: [UUID] = []) {
         guard image != nil else { return }
         sourceLineIDs = ids; sourceVisible = true

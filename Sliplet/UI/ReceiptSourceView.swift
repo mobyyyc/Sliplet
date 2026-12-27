@@ -10,36 +10,60 @@ struct ReceiptSourceView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemReduceMotion) }
+    var searchRow: ReceiptBrowsingSnapshot.Row? = nil
+    @State private var preview: ReceiptImage?
+    @State private var loadFailed = false
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Evidence", selection: $mode) {
-                    Text(workspace.image?.pdfBytes == nil ? "Original image" : "Original PDF").tag(0)
-                    Text("Printed text").tag(1)
-                }.pickerStyle(.segmented).padding().accessibilityIdentifier("sourceMode")
                 if workspace.privacyCovered || !workspace.active {
                     ContentUnavailableView("Original locked", systemImage: "lock")
-                } else if mode == 0, let pdf = workspace.image?.pdfBytes {
-                    ReceiptOriginalPDF(bytes: pdf)
-                } else if mode == 0, let image = workspace.image {
-                    ZoomReceiptImage(bytes: image.bytes, boxes: (workspace.extraction?.rawOCR ?? []).filter { workspace.sourceLineIDs.contains($0.id) }.compactMap(\.boundingBox), reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "sourceRaster")
-                        .accessibilityIdentifier("sourceImage")
-                    Label("Pinch or double-tap to zoom. Highlights mark the selected line.", systemImage: "magnifyingglass")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.vertical, 12)
-                    ReceiptSourceZoomControls(target: zoomTarget, prefix: "source").padding(.bottom)
-                } else {
-                    List {
-                        Section { Text("Text read from the original may contain errors or omissions. Check against the image.").font(.footnote) }
-                        ForEach(workspace.extraction?.rawOCR ?? []) { line in
-                            Text(line.text).font(.subheadline.monospaced()).textSelection(.enabled)
-                                .listRowBackground(workspace.sourceLineIDs.contains(line.id) ? Color(uiColor: .tertiarySystemFill) : Color(uiColor: .secondarySystemGroupedBackground))
-                        }
-                        if workspace.extraction?.rawOCR.isEmpty ?? true { Text("No recognized text. Compare against the original image.") }
+                } else if let searchRow {
+                    if let preview {
+                        evidence(image: preview, extraction: searchRow.record.original, lineIDs: searchRow.match?.sourceLineIDs ?? [])
+                    } else if loadFailed {
+                        ContentUnavailableView("Original unavailable", systemImage: "doc.badge.ellipsis",
+                                               description: Text("Close this view and try opening the receipt again."))
+                    } else {
+                        ProgressView("Loading original")
                     }
+                } else {
+                    evidence(image: workspace.image, extraction: workspace.extraction, lineIDs: workspace.sourceLineIDs)
                 }
             }.navigationTitle("Original evidence").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { workspace.sourceVisible = false; dismiss() }.accessibilityIdentifier("sourceDone") } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("sourceDone") } }
         }.tint(.primary).accessibilityIdentifier("sourceScreen")
+        .task(id: searchRow?.id) {
+            guard let searchRow else { return }
+            do { preview = try await workspace.searchOriginal(for: searchRow.record) }
+            catch { if !Task.isCancelled { loadFailed = true } }
+        }
+    }
+
+    @ViewBuilder private func evidence(image: ReceiptImage?, extraction: ReceiptExtraction?, lineIDs: [UUID]) -> some View {
+        Picker("Evidence", selection: $mode) {
+            Text(image?.pdfBytes == nil ? "Original image" : "Original PDF").tag(0)
+            Text("Printed text").tag(1)
+        }.pickerStyle(.segmented).padding().accessibilityIdentifier("sourceMode")
+        if mode == 0, let pdf = image?.pdfBytes {
+            ReceiptOriginalPDF(bytes: pdf)
+        } else if mode == 0, let image = image {
+            ZoomReceiptImage(bytes: image.bytes, boxes: (extraction?.rawOCR ?? []).filter { lineIDs.contains($0.id) }.compactMap(\.boundingBox), reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "sourceRaster")
+                .accessibilityIdentifier("sourceImage")
+            Label("Pinch or double-tap to zoom. Highlights mark the selected line.", systemImage: "magnifyingglass")
+                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.vertical, 12)
+            ReceiptSourceZoomControls(target: zoomTarget, prefix: "source").padding(.bottom)
+        } else {
+            List {
+                Section { Text("Text read from the original may contain errors or omissions. Check against the image.").font(.footnote) }
+                ForEach(extraction?.rawOCR ?? []) { line in
+                    Text(line.text).font(.subheadline.monospaced()).textSelection(.enabled)
+                        .listRowBackground(lineIDs.contains(line.id) ? Color(uiColor: .tertiarySystemFill) : Color(uiColor: .secondarySystemGroupedBackground))
+                }
+                if extraction?.rawOCR.isEmpty ?? true { Text("No recognized text. Compare against the original image.") }
+            }
+        }
     }
 }
 
