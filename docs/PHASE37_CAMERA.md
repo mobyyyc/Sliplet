@@ -26,4 +26,4 @@ For the system photo picker tests, seed an isolated English-language simulator w
 
 ## Next
 
-Phase 38 is reserved for Smart Shopping, including product history, confirmed item matching and shopping-list improvements. Insights remains in the backlog.
+Phase 38 focuses on [saving and finding receipts](PHASE38_RECEIPTS.md).

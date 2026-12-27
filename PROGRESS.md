@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 38 · Product direction
+
+[Save and find receipts](docs/PHASE38_RECEIPTS.md) replaces the proposed shopping expansion. Planning only. P38-01 awaits approval.
+
 ## P41-07 · Simulator acceptance
 
 [Results and live gates](docs/PHASE41_DATA_SAFETY.md#p41-07--acceptance-and-rollout). 103 unit tests and 3 fresh-simulator UI tests passed, one hardware-only check skipped. Verified 256 originals on two replicas, 32 edits, scope isolation and independent recovery after peer deletion. Encrypted test assets now stay on disk between reads. No changes to the shipping app. Cloud sync remains disabled. Phase 38 planning awaits approval.
