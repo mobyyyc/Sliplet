@@ -509,6 +509,137 @@ import CryptoKit
         try await target.close()
     }
 
+    func testPendingCapturesRemainLocalAndRejectedArchivesDoNotChangeDestination() async throws {
+        let source = try store(), target = try store(key: 0x83)
+        let draft = try await record(source)
+        let local = try await record(target, finalized: true)
+        let bytes = try SyntheticFixture.imageData()
+        let pending = ReceiptImportCheckpoint(id: UUID(), fromCamera: true, adjustment: .init(),
+            step: 0, useAI: false, covers: [], review: nil, quickRead: .queued)
+        try await source.saveQuickCapture(pending, bytes: bytes)
+        let url = try await backup(source)
+        try await source.close()
+        let prepared = try await prepare(url)
+        XCTAssertEqual(prepared.manifest.receiptCount, 1)
+        let lease = ReceiptOperationPermit()
+        let preview = try await target.previewBackup(prepared, permit: lease)
+        _ = try await target.mergeBackup(prepared, expected: preview, permit: lease)
+        let hasPending = try await target.hasPendingImport()
+        XCTAssertFalse(hasPending)
+
+        let separate = ReceiptImportCheckpoint(id: UUID(), fromCamera: true, adjustment: .init(),
+            step: 0, useAI: false, covers: [], review: nil, quickRead: .queued)
+        try await target.saveQuickCapture(separate, bytes: bytes)
+        await fails(url, expected: .authentication, password: "wrong-fictional-password")
+        let damaged = try directory().appendingPathComponent("truncated.slipletbackup")
+        try Data(contentsOf: url).dropLast().write(to: damaged)
+        await fails(damaged)
+        let remaining = try await target.receipts()
+        XCTAssertEqual(remaining.count, 2)
+        XCTAssertTrue(remaining.contains(local))
+        XCTAssertTrue(remaining.contains(draft))
+        let checkpoint = try await target.readPendingImport().0
+        XCTAssertEqual(checkpoint, separate)
+        try await target.close()
+    }
+
+    func testMixedRecoveryAcrossKeysAndReplayOfOlderBackup() async throws {
+        let source = try store(), target = try store(key: 0x81)
+        let draft = try await record(source)
+        let older = try await backup(source)
+        var fields = draft.current.fields
+        fields.merchant = "FICTIONAL CORRECTION"
+        let revised = try await source.revise(id: draft.id, expectedRevision: draft.current.id, fields: fields)
+        let split = try await record(source, finalized: true)
+        let wallets = try await source.changeWalletCollections(
+            .create(id: UUID(), title: "Fixture", color: .black, receipts: [draft.id, split.id]))
+        let item = ShoppingList.Item(name: "Fixture item")
+        _ = try await source.changeShoppingList(.insert(item, at: 0))
+        let date = try ReceiptDate(year: 2032, month: 1, day: 1)
+        try await source.setReturnReminder(.init(token: UUID(), returnBy: date, notifyAt: nil), for: split.id)
+        let latest = try await backup(source)
+        try await source.close()
+
+        let permit = ReceiptOperationPermit()
+        let archive = try await prepare(latest)
+        XCTAssertEqual(archive.manifest.version, 4)
+        let first = try await target.previewBackup(archive, permit: permit)
+        XCTAssertEqual(first.added, 2)
+        XCTAssertEqual(first.shopping?.added, 1)
+        XCTAssertEqual(first.wallets?.added, 1)
+        XCTAssertEqual(first.returns.count, 1)
+        _ = try await target.mergeBackup(archive, expected: first, permit: permit)
+        let replay = try await target.previewBackup(archive, permit: permit)
+        XCTAssertEqual(replay.skipped, 2)
+        XCTAssertEqual(replay.conflicts, 0)
+        XCTAssertFalse(replay.hasAdditions)
+        XCTAssertTrue(replay.returns.isEmpty)
+        _ = try await target.mergeBackup(archive, expected: replay, permit: permit)
+
+        let old = try await prepare(older)
+        XCTAssertEqual(old.manifest.version, 1)
+        let stale = try await target.previewBackup(old, permit: permit)
+        XCTAssertEqual(stale, .init(total: 1, added: 0, skipped: 1, conflicts: 1))
+        _ = try await target.mergeBackup(old, expected: stale, permit: permit)
+        let records = try await target.receipts()
+        XCTAssertEqual(records.count, 2)
+        for expected in [revised, split] {
+            XCTAssertEqual(records.first { $0.id == expected.id }, expected)
+            let bytes = try await target.originalImage(receiptID: expected.id)
+            XCTAssertEqual(Data(SHA256.hash(data: bytes)), expected.asset.sha256)
+        }
+        let restoredWallets = try await target.walletCollections()
+        let shopping = try await target.shoppingList()
+        let reminders = try await target.returnReminders()
+        XCTAssertEqual(restoredWallets, wallets)
+        XCTAssertEqual(shopping.items, [item])
+        XCTAssertEqual(reminders.count, 1)
+        XCTAssertEqual(reminders[split.id]?.returnBy, date)
+        try await target.close()
+    }
+
+    func testOccupiedStoreSurvivesNoSpaceAndCancellationBeforeCommit() async throws {
+        let source = try store()
+        let incoming = try await record(source)
+        _ = try await source.changeShoppingList(.insert(.init(name: "Incoming"), at: 0))
+        _ = try await source.changeWalletCollections(
+            .create(id: UUID(), title: "Incoming", color: .black, receipts: [incoming.id]))
+        let prepared = try await prepare(backup(source))
+        try await source.close()
+        let folder = try directory()
+        let key = ReceiptBackupTemporaryKey(bytes: Data(repeating: 0x82, count: 32))
+        let initial = try ReceiptStore(directory: folder, keyProvider: key)
+        let existing = try await record(initial, finalized: true)
+        try await initial.close()
+        for cancel in [false, true] {
+            let permit = ReceiptOperationPermit()
+            let target = try ReceiptStore(directory: folder, keyProvider: key) { point in
+                guard point == .beforeCommit else { return }
+                if cancel { permit.revoke() } else { throw POSIXError(.ENOSPC) }
+            }
+            let preview = try await target.previewBackup(prepared, permit: permit)
+            XCTAssertEqual(preview.added, 1)
+            do {
+                _ = try await target.mergeBackup(prepared, expected: preview, permit: permit)
+                XCTFail("Interrupted restore committed")
+            } catch {
+                if cancel { XCTAssertTrue(error is CancellationError) }
+                else { XCTAssertEqual((error as? POSIXError)?.code, .ENOSPC) }
+            }
+            try await target.close()
+            let reopened = try ReceiptStore(directory: folder, keyProvider: key)
+            let saved = try await reopened.receipts()
+            let image = try await reopened.originalImage(receiptID: existing.id)
+            let list = try await reopened.shoppingList()
+            let wallets = try await reopened.walletCollections()
+            XCTAssertEqual(saved, [existing])
+            XCTAssertEqual(Data(SHA256.hash(data: image)), existing.asset.sha256)
+            XCTAssertTrue(list.items.isEmpty)
+            XCTAssertTrue(wallets.isEmpty)
+            try await reopened.close()
+        }
+    }
+
     func testMergeIsIdempotentAndDivergentExistingEditsWin() async throws {
         let source = try store(), target = try store(key: 0x71), old = try await record(source)
         let prepared = try await prepare(backup(source))

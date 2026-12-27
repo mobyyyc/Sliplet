@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-01 · Recovery audit
+
+[Coverage and drill results](docs/P41_01_RECOVERY.md). All 31 ReceiptBackupTests passed in Simulator with fictional data, including three new drills. Mixed restore preserved both receipts and their originals. Replay added no duplicates and a prior snapshot did not overwrite a correction. Injected ENOSPC and cancellation rolled back on an occupied store. Pending intake and waiting photos are outside the archive. No runtime or schema changes. Physical storage pressure and device migration remain untested.
+
 ## Phase 41 · Data safety and sync planning
 
 [Phase 41](docs/PHASE41_DATA_SAFETY.md) takes priority over Phase 38. Start with a fictional cross-key recovery drill. Storage measurement and safe cleanup follow Recently Deleted, before cloud work. Keep cloud sync off pending a separate recovery design and validation. No runtime changes.
