@@ -28,6 +28,7 @@ struct PurchaseShortlist: Sendable {
         let numbers: [String]
         let volumeOrWeight: Bool
         let decisions: [PurchaseLinkDecision]
+        let groups: Set<UUID>
         let blocked: Set<PurchaseEndpoint>
 
         init(_ record: ReceiptRecord, _ line: ReceiptLine, _ evidence: PurchaseEvidence) {
@@ -54,6 +55,7 @@ struct PurchaseShortlist: Sendable {
                 if link.first.endpoint == evidence.endpoint { excluded.insert(link.second.endpoint) }
                 if link.second.endpoint == evidence.endpoint { excluded.insert(link.first.endpoint) }
             }
+            groups = record.purchaseLinks?.groups(for: evidence) ?? []
             blocked = excluded
         }
 
@@ -78,7 +80,7 @@ struct PurchaseShortlist: Sendable {
 
         func reason(with other: Self) -> Reason? {
             guard evidence.endpoint.receiptID != other.evidence.endpoint.receiptID,
-                  evidence.assetHash != other.evidence.assetHash,
+                  evidence.assetHash != other.evidence.assetHash, groups.isDisjoint(with: other.groups),
                   !blocked.contains(other.evidence.endpoint), !other.blocked.contains(evidence.endpoint),
                   !name.isEmpty, !other.name.isEmpty else { return nil }
             let sameStore = store != nil && store == other.store
@@ -122,7 +124,7 @@ struct PurchaseShortlist: Sendable {
                 let row = Row(record, line, evidence)
                 var peers = Set<PurchaseEndpoint>()
                 for key in row.keys {
-                    for previous in buckets[key, default: []].reversed() {
+                    for previous in buckets[key, default: []] {
                         guard !peers.contains(previous.evidence.endpoint),
                               let reason = row.reason(with: previous) else { continue }
                         let confirmed = record.purchaseLinks?.decisions.contains { decision in
@@ -137,8 +139,8 @@ struct PurchaseShortlist: Sendable {
                             input: .init(left: previous.item("A"), right: row.item(sameStore ? "A" : "B"))))
                         break
                     }
-                    // Bounded exemplars avoid all-pairs expansion on frequently bought items.
-                    if buckets[key, default: []].count == 8 { buckets[key]?.removeFirst() }
+                    // Keep a common anchor and recent examples. Bounded exemplars avoid all-pairs expansion on frequently bought items.
+                    if buckets[key, default: []].count == 8 { buckets[key]?.remove(at: 1) }
                     buckets[key, default: []].append(row)
                 }
             }

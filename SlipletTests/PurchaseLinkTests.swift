@@ -92,6 +92,121 @@ import XCTest
         Pair("unrelated local code", "Rice", "Soap", codes: ("1", "1"), crossStore: true, same: false)
     ] }
 
+    private func groupRecords(_ store: ReceiptStore) async throws -> [ReceiptRecord] {
+        var records: [ReceiptRecord] = []
+        for index in 0..<4 {
+            let (image, original, draft) = SyntheticSearchPreview.fixture(index, organized: true)
+            records.append(try await store.create(extraction: original, originalImage: image,
+                mediaType: "image/png", correction: draft.fields, review: .sourceReviewed))
+        }
+        return records
+    }
+
+    private func groupRows(_ records: [ReceiptRecord], index: Int = 0) -> [PurchaseEvidence] {
+        records.map { PurchaseEvidence(record: $0, lineID: $0.current.fields.items[index].id) }
+    }
+
+    func testGroupReviewIsExplicitAndSplitsWithoutTransitiveLinks() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        let records = try await groupRecords(store)
+        let lookup = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        let rows = groupRows(records)
+        let pairs = try PurchaseShortlist(records: records, eligible: rows).pairs
+        let groups = PurchaseGroupDraft.proposals(pairs, records: lookup, local: .init(), cloud: .init())
+        var first = try XCTUnwrap(groups.first)
+        XCTAssertEqual(first.rows.count, 4)
+        XCTAssertNil(first.choice)
+        first.verdict = .sameProduct
+        first.toggle(rows[2].endpoint)
+        XCTAssertNil(first.choice)
+        first.toggle(rows[3].endpoint)
+        var second = try XCTUnwrap(first.split())
+        XCTAssertNil(second.choice)
+        first.verdict = .sameProduct
+        second.verdict = .differentProduct
+        let change = PurchaseGroupChange(choices: [try XCTUnwrap(first.choice), try XCTUnwrap(second.choice)], records: lookup)
+        let after = try await store.applyPurchaseGroups(change)
+        for i in 0...1 {
+            let stored = try await load(store, id: records[i].id)
+            XCTAssertEqual(stored.purchaseLinks?.groups(for: rows[i]), [first.id])
+            XCTAssertEqual(stored.purchaseLinks?.decisions, [])
+            XCTAssertEqual(stored.current, records[i].current)
+        }
+        XCTAssertEqual(after[records[2].id]?.purchaseLinks?.decisions.first?.verdict, .differentProduct)
+        XCTAssertTrue(try PurchaseShortlist(records: records.prefix(2).compactMap { after[$0.id] },
+                                            eligible: rows).pairs.isEmpty)
+        let undo = try XCTUnwrap(change.undo(after: after))
+        let restored = try await store.applyPurchaseGroups(undo)
+        XCTAssertTrue(restored.values.allSatisfy { $0.purchaseLinks == nil })
+        let chain = try (0...1).map { index in
+            try XCTUnwrap(PurchaseShortlist(records: Array(records[index...index+1]), eligible: rows).pairs.first)
+        }
+        let direct = PurchaseGroupDraft.proposals(chain, records: lookup, local: .init(), cloud: .init())
+        XCTAssertEqual(direct.map { $0.rows.count }, [2])
+        try await store.close()
+    }
+
+    func testGroupRejectsExclusionDeletionAndStaleUndo() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        let records = try await groupRecords(store)
+        let lookup = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        let group = PurchaseGroupChoice(id: UUID(), members: groupRows(records), verdict: .sameProduct)
+        let change = PurchaseGroupChange(choices: [group], records: lookup)
+        let after = try await store.applyPurchaseGroups(change)
+        let undo = try XCTUnwrap(change.undo(after: after))
+        let a = try XCTUnwrap(after[records[0].id]), b = try XCTUnwrap(after[records[1].id])
+        do { _ = try await save(store, a, b, verdict: .differentProduct); XCTFail() }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .editConflict) }
+        _ = try await save(store, a, b)
+        do { _ = try await store.applyPurchaseGroups(undo); XCTFail() }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .editConflict) }
+        let preserved = try await load(store, id: a.id)
+        XCTAssertEqual(preserved.purchaseLinks?.decisions.count, 1)
+        let other = PurchaseGroupChoice(id: UUID(), members: groupRows(records, index: 1), verdict: .sameProduct)
+        var latest = after
+        latest[a.id] = preserved
+        latest[b.id] = try await load(store, id: b.id)
+        let pending = PurchaseGroupChange(choices: [other], records: latest)
+        var edited = a.current.fields
+        edited.items[1].description = "Fictional change"
+        _ = try await store.revise(id: a.id, expectedRevision: a.current.id, fields: edited)
+        do { _ = try await store.applyPurchaseGroups(pending); XCTFail() }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .editConflict) }
+        try await store.delete(id: b.id)
+        do { _ = try await store.applyPurchaseGroups(pending); XCTFail() }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .notFound) }
+        try await store.close()
+    }
+
+    func testGroupBatchRollsBackAndRejectsConflictingMembers() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        let records = try await groupRecords(store)
+        let blocked = try await save(store, records[1], records[2], verdict: .differentProduct)
+        let current = [records[0]] + blocked + [records[3]]
+        let lookup = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+        let conflict = PurchaseGroupChoice(id: UUID(), members: groupRows(current), verdict: .sameProduct)
+        XCTAssertThrowsError(try PurchaseGroupChange(choices: [conflict], records: lookup).updated(lookup))
+        let group = PurchaseGroupChoice(id: UUID(), members: groupRows(current, index: 1), verdict: .sameProduct)
+        let change = PurchaseGroupChange(choices: [group], records: lookup)
+        try await store.close()
+        let faulty = try ReceiptStore(directory: directory, keyProvider: Key(), fault: { point in
+            if point == .afterReceiptWrite { throw ReceiptStoreError.injectedFailure }
+        })
+        do { _ = try await faulty.applyPurchaseGroups(change); XCTFail() }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .injectedFailure) }
+        for record in current {
+            let reloaded = try await load(faulty, id: record.id)
+            XCTAssertEqual(reloaded.purchaseLinks, record.purchaseLinks)
+        }
+        try await faulty.close()
+    }
+
     func testMatchRequestsAndResponseBoundary() throws {
         let item = PurchaseMatchBatch.Item(name: "Fictional oats", code: "ABC", unit: "kg", store: "A")
         let pair = PurchaseMatchBatch.Pair(left: item, right: item)

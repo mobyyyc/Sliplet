@@ -40,6 +40,10 @@ private struct PurchaseOrganizationView: View {
     @State private var includeUndated = false
     @State private var now = Date()
     @State private var result: (request: Request, preview: PurchaseOrganizationPreview)?
+    @State private var review: PurchaseGroupReview?
+    @State private var undo: PurchaseGroupChange?
+    @State private var undoFailed = false
+    @State private var undoing = false
     @State private var run = PurchaseMatchingRun()
     @State private var undatedCount = 0
 
@@ -60,6 +64,22 @@ private struct PurchaseOrganizationView: View {
                                       includeUndated: includeUndated, version: workspace.browseVersion,
                                       snapshot: workspace.purchaseSnapshotVersion)
                 Form {
+                    if let undo {
+                        Section {
+                            Button("Undo last group changes") {
+                                undoing = true
+                                Task {
+                                    defer { undoing = false }
+                                    do {
+                                        _ = try await workspace.applyPurchaseGroups(undo)
+                                        self.undo = nil
+                                    } catch { undoFailed = true }
+                                }
+                            }.disabled(undoing).accessibilityIdentifier("undoPurchaseGroups")
+                        } footer: {
+                            Text("Changes saved. Undo is available here until you leave or apply another review.")
+                        }
+                    }
                     Section {
                         Picker("Receipts", selection: $currentWallet) {
                             Text("All wallets").tag(false)
@@ -106,7 +126,7 @@ private struct PurchaseOrganizationView: View {
                             PurchaseMatchingSection(workspace: workspace, run: run, preview: preview,
                                 currentWallet: currentWallet, version: request.snapshot,
                                 dates: window.start.formatted(date: .abbreviated, time: .omitted) + " – " +
-                                    window.end.formatted(date: .abbreviated, time: .omitted))
+                                    window.end.formatted(date: .abbreviated, time: .omitted), review: $review)
                                 .id(ObjectIdentifier(run))
                         }
                         Section("Set aside") {
@@ -119,6 +139,17 @@ private struct PurchaseOrganizationView: View {
                     } else {
                         ProgressView("Checking receipts")
                     }
+                }
+                .sheet(item: $review) { snapshot in
+                    PurchaseGroupReviewView(workspace: workspace, review: snapshot) { change in
+                        undo = change
+                        review = nil
+                    }
+                }
+                .alert("Couldn’t undo changes", isPresented: $undoFailed) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("A receipt may have changed. No later edits were overwritten.")
                 }
                 .onDisappear { run.cancel() }
                 .task(id: request) {
@@ -137,6 +168,9 @@ private struct PurchaseOrganizationView: View {
             } else {
                 ContentUnavailableView("Wallet locked", systemImage: "lock")
             }
+        }
+        .onChange(of: workspace.privacyCovered || !workspace.active) { _, locked in
+            if locked { review = nil; undo = nil }
         }
         .navigationTitle("Organize purchases")
         .navigationBarTitleDisplayMode(.inline)

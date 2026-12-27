@@ -704,6 +704,30 @@ actor ReceiptStore {
     /// Pair decisions commit together. nil removes the decision; empty states retain fresh
     /// concurrency tokens and prevent an old peer backup from reactivating an undone link.
     @discardableResult
+    func applyPurchaseGroups(_ change: PurchaseGroupChange, permit: ReceiptOperationPermit? = nil) throws -> [UUID: ReceiptRecord] {
+        try permit?.check()
+        return try database.transaction(permit: permit) {
+            var current: [UUID: ReceiptRecord] = [:]
+            for id in change.expected.keys {
+                try permit?.check()
+                guard let record = try load(id) else { throw ReceiptStoreError.notFound }
+                try Self.verifyAsset(record, db: database, cipher: cipher)
+                current[id] = record
+            }
+            let updated = try change.updated(current)
+            for record in updated.values {
+                try permit?.check()
+                try database.run("UPDATE receipts SET payload = ? WHERE id = ?",
+                                 [.blob(try encode(record)), .text(record.id.uuidString)])
+                #if DEBUG
+                try fault?(.afterReceiptWrite)
+                #endif
+            }
+            try permit?.check()
+            return updated
+        }
+    }
+
     func savePurchaseLink(first: PurchaseEvidence, second: PurchaseEvidence,
                           expectedFirstLinks: UUID?, expectedSecondLinks: UUID?,
                           verdict: PurchaseLinkDecision.Verdict?, pack: PurchaseLinkDecision.Pack = .unknown,
@@ -726,6 +750,9 @@ actor ReceiptStore {
             try Self.verifyAsset(b, db: database, cipher: cipher)
             var left = a.purchaseLinks ?? PurchaseLinks()
             var right = b.purchaseLinks ?? PurchaseLinks()
+            if verdict == .differentProduct && !left.groups(for: first).isDisjoint(with: right.groups(for: second)) {
+                throw ReceiptStoreError.editConflict
+            }
             left.decisions.removeAll { $0.connects(first.endpoint, second.endpoint) }
             right.decisions.removeAll { $0.connects(first.endpoint, second.endpoint) }
             if let verdict {

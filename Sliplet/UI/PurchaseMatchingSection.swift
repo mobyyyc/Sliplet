@@ -120,6 +120,7 @@ struct PurchaseMatchingSection: View {
     let currentWallet: Bool
     let version: Int
     let dates: String
+    @Binding var review: PurchaseGroupReview?
     @State private var approval: MatchDestination?
     @State private var confirming = false
 
@@ -128,6 +129,13 @@ struct PurchaseMatchingSection: View {
             if let pairs = run.candidates {
                 LabeledContent("Possible matches", value: String(pairs.count))
                     .accessibilityIdentifier("purchaseMatchCount")
+                if !pairs.isEmpty && !run.busy {
+                    Button("Review groups") {
+                        let records = workspace.organizationRecords(currentWallet: currentWallet)
+                        review = PurchaseGroupReview(records: records, preview: preview, pairs: pairs,
+                                                     local: run.local, cloud: run.remote)
+                    }.accessibilityIdentifier("reviewPurchaseGroups")
+                }
                 if !run.uncertain.isEmpty {
                     LabeledContent("Distinct pairs to check", value: String(run.uncertain.count))
                     if SystemLanguageModel.default.isAvailable {

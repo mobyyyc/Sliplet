@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-08 · Review groups and undo
+
+Review direct matches, separate variants and explicitly choose Same product or Different products. Save selected decisions together with revision-bound evidence. Undo the last review in this session. No price inference or automatic approval.
+
+37 unit tests and the History → review → apply → undo UI test on simulator with fictional records. Coverage includes rollback, exclusions, deleted and revised receipts, and refusal to overwrite later decisions. No phone or cloud test. P38-09 awaits approval.
+
 ## P38-07 · Candidate matching and privacy
 
 [Local matching and optional checks](docs/PHASE38_RECEIPTS.md#p38-07--candidate-matching-and-privacy). On 17 fictional pairs local discovery found 11/12 positives and flagged 0/5 negatives. The standalone Apple probe found 8/12 and flagged 3/5. Run only on request. Validate batch references, recheck the destination, and keep results in the preview. No automatic uploads or merges.

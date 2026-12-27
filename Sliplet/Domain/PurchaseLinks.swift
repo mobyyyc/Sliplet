@@ -45,11 +45,28 @@ struct PurchaseLinks: Codable, Equatable, Sendable {
     var version = 1
     var id = UUID()
     var decisions: [PurchaseLinkDecision] = []
+    var memberships: [PurchaseMembership]?
+
+    func groups(for evidence: PurchaseEvidence) -> Set<UUID> {
+        Set((memberships ?? []).compactMap { $0.member == evidence ? $0.id : nil })
+    }
 
     func validate(owner: ReceiptRecord) throws {
         guard version == 1, decisions.count <= 1_000,
               Set(decisions.map(\.id)).count == decisions.count else {
             throw ReceiptValidationError.invalidEvidence
+        }
+        if let memberships {
+            guard memberships.count <= 1_000, Set(memberships.map(\.id)).count == memberships.count else {
+                throw ReceiptValidationError.invalidEvidence
+            }
+            for entry in memberships {
+                let member = entry.member
+                guard member.endpoint.receiptID == owner.id, member.assetHash == owner.asset.sha256,
+                      owner.revisions.contains(where: {
+                          $0.id == member.revisionID && $0.fields.items.contains { $0.id == member.endpoint.lineID }
+                      }) else { throw ReceiptValidationError.invalidEvidence }
+            }
         }
         var pairs = Set<Set<PurchaseEndpoint>>()
         for decision in decisions {

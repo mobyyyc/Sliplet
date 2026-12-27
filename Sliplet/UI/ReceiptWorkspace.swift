@@ -1994,6 +1994,19 @@ final class ReceiptWorkspace {
         completionFeedback &+= 1
     }
 
+    func applyPurchaseGroups(_ change: PurchaseGroupChange) async throws -> PurchaseGroupChange? {
+        guard let store, active, !privacyCovered, !saving else { throw CancellationError() }
+        let session = sessionID, lease = permit
+        saving = true
+        defer { if sessionID == session { saving = false } }
+        let updated = try await store.applyPurchaseGroups(change, permit: lease)
+        try lease.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        receipts = receipts.map { updated[$0.id] ?? $0 }
+        if let current = selected, let replacement = updated[current.id] { selected = replacement }
+        return change.undo(after: updated)
+    }
+
     func savePurchaseDecision(first: ReceiptRecord, line firstLine: UUID,
                               second: ReceiptRecord, line secondLine: UUID,
                               verdict: PurchaseLinkDecision.Verdict?, pack: PurchaseLinkDecision.Pack,

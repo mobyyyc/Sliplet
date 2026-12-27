@@ -296,6 +296,22 @@ import Vision
         reveal(find, app: app)
         find.tap()
         XCTAssertTrue(app.descendants(matching: .any)["purchaseMatchCount"].waitForExistence(timeout: 10))
+        let review = app.buttons["reviewPurchaseGroups"]
+        reveal(review, app: app)
+        review.tap()
+        let apply = app.buttons["applyPurchaseGroups"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        XCTAssertFalse(apply.isEnabled)
+        let decision = app.buttons.matching(identifier: "purchaseGroupDecision").firstMatch
+        reveal(decision, app: app)
+        decision.tap()
+        app.buttons["Same product"].tap()
+        XCTAssertTrue(apply.isEnabled)
+        apply.tap()
+        let undo = app.buttons["undoPurchaseGroups"]
+        reveal(undo, app: app)
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 8))
         app.navigationBars["Organize purchases"].buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Purchase history"].waitForExistence(timeout: 10))
     }
