@@ -40,6 +40,7 @@ private struct PurchaseOrganizationView: View {
     @State private var includeUndated = false
     @State private var now = Date()
     @State private var result: (request: Request, preview: PurchaseOrganizationPreview)?
+    @State private var run = PurchaseMatchingRun()
     @State private var undatedCount = 0
 
     private struct Request: Equatable {
@@ -48,6 +49,7 @@ private struct PurchaseOrganizationView: View {
         let scope: ReceiptWalletScope
         let includeUndated: Bool
         let version: Int
+        let snapshot: Int
     }
 
     var body: some View {
@@ -55,7 +57,8 @@ private struct PurchaseOrganizationView: View {
             if workspace.active && !workspace.privacyCovered {
                 let window = PurchaseOrganizationPreview.Window(period, now: now)
                 let request = Request(window: window, currentWallet: currentWallet, scope: workspace.walletScope,
-                                      includeUndated: includeUndated, version: workspace.browseVersion)
+                                      includeUndated: includeUndated, version: workspace.browseVersion,
+                                      snapshot: workspace.purchaseSnapshotVersion)
                 Form {
                     Section {
                         Picker("Receipts", selection: $currentWallet) {
@@ -97,7 +100,14 @@ private struct PurchaseOrganizationView: View {
                         } header: {
                             Text("Preview")
                         } footer: {
-                            Text("Preview only. No data is sent and no purchases are linked.")
+                            Text("Finding matches uses saved items on this device. Nothing is linked automatically.")
+                        }
+                        if preview.eligibleReceipts > 1 {
+                            PurchaseMatchingSection(workspace: workspace, run: run, preview: preview,
+                                currentWallet: currentWallet, version: request.snapshot,
+                                dates: window.start.formatted(date: .abbreviated, time: .omitted) + " – " +
+                                    window.end.formatted(date: .abbreviated, time: .omitted))
+                                .id(ObjectIdentifier(run))
                         }
                         Section("Set aside") {
                             count("Duplicate scans", preview.duplicates)
@@ -110,7 +120,10 @@ private struct PurchaseOrganizationView: View {
                         ProgressView("Checking receipts")
                     }
                 }
+                .onDisappear { run.cancel() }
                 .task(id: request) {
+                    run.cancel()
+                    run = PurchaseMatchingRun()
                     let records = workspace.organizationRecords(currentWallet: request.currentWallet)
                     let job = Task.detached(priority: .userInitiated) {
                         PurchaseOrganizationPreview(records: records, window: request.window,

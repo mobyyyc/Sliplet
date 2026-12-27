@@ -50,50 +50,140 @@ import XCTest
                                      b, line: b.current.fields.items[0].id)
     }
 
+    struct Pair {
+        let scenario: String
+        let left: String
+        let right: String
+        let codes: (String?, String?)
+        let crossStore: Bool
+        let same: Bool
+        let expected: PurchaseLinkEngine.Reason?
+
+        init(_ scenario: String, _ left: String, _ right: String,
+             codes: (String?, String?) = (nil, nil), crossStore: Bool = false,
+             same: Bool = true, expected: PurchaseLinkEngine.Reason? = nil) {
+            self.scenario = scenario
+            self.left = left
+            self.right = right
+            self.codes = codes
+            self.crossStore = crossStore
+            self.same = same
+            self.expected = expected
+        }
+    }
+    private var cases: [Pair] { [
+        Pair("case and spaces", "Oak Oats 1kg", "OAK   OATS 1KG", expected: .sameStoreDescription),
+        Pair("one code missing", "Elm Rice", "Elm Rice", codes: ("ER7", nil), expected: .sameStoreDescription),
+        Pair("full width", "ＭＩＬＫ", "Milk", expected: .sameStoreDescription),
+        Pair("stable code", "Pine MLK 2%", "Pine Milk 2%", codes: ("a1", "A1"), expected: .sameStoreCode),
+        Pair("abbreviation", "Pine MLK 2%", "Pine Milk 2%"),
+        Pair("translation", "枫叶豆乳", "Maple Soy Milk"),
+        Pair("OCR", "Elm R1ce", "Elm Rice"),
+        Pair("different stores", "Oak Oats 1kg", "Oak Oats 1kg", crossStore: true),
+        Pair("local codes", "Elm Rice", "Elm Rice", codes: ("E7", "R3"), crossStore: true),
+        Pair("changed code", "Elm Rice", "Elm Rice", codes: ("E7", "E8")),
+        Pair("variable weight", "Gala Apples 0.74 kg", "Gala Apples 1.12 kg"),
+        Pair("equivalent multipack", "Oak Tea 6x250mL", "Oak Tea 6 PK 250 ML"),
+        Pair("fat variant", "Pine Milk 1%", "Pine Milk 2%", same: false),
+        Pair("different multipack", "Tea 6x250mL", "Tea 12x250mL", same: false),
+        Pair("code reused for size", "Elm Rice 1kg", "Elm Rice 2kg", codes: ("7", "7"),
+             same: false, expected: .sameStoreCode),
+        Pair("ambiguous label", "Tea", "Tea", codes: ("T1", "T2"), same: false),
+        Pair("unrelated local code", "Rice", "Soap", codes: ("1", "1"), crossStore: true, same: false)
+    ] }
+
+    func testMatchRequestsAndResponseBoundary() throws {
+        let item = PurchaseMatchBatch.Item(name: "Fictional oats", code: "ABC", unit: "kg", store: "A")
+        let pair = PurchaseMatchBatch.Pair(left: item, right: item)
+        let batch = PurchaseMatchBatch(pairs: [pair])
+        for model in ReceiptAIModel.presets {
+            let endpoint = model == .custom ? ReceiptCustomEndpoint(address: "https://example.org", model: "demo") : nil
+            let key = ReceiptAICredential(id: UUID(), key: "fictionalKey", endpoint: endpoint)
+            let request = try batch.request(model: model, credential: key)
+            let body = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+            XCTAssertTrue(body.contains(item.name))
+            for field in ["image_url", "inlineData", "base64", "fictionalKey", "receiptID", "amount", "assetHash"] {
+                XCTAssertFalse(body.contains(field), field)
+            }
+        }
+        XCTAssertEqual(try batch.decode(Data(#"{"matches":[1]}"#.utf8)), [0])
+        for value in ["0", "1,1", "2", "-1", "true", "\"1\""] {
+            XCTAssertThrowsError(try batch.decode(Data("{\"matches\":[\(value)]}".utf8)))
+        }
+        XCTAssertThrowsError(try batch.decode(Data(#"{"matches":[],"amount":1}"#.utf8)))
+        XCTAssertThrowsError(try PurchaseMatchBatch(pairs: Array(repeating: pair, count: 7)).prompt())
+        let sensitive = PurchaseMatchBatch.Item(name: "Member 123", code: nil, unit: nil, store: "A")
+        XCTAssertFalse(PurchaseMatchBatch.Pair(left: sensitive, right: item).safeForUpload)
+    }
+
+    func testMatchRetryReusesOnlyCompleteChecks() async throws {
+        let pairs = (0..<7).map { i in
+            let item = PurchaseMatchBatch.Item(name: "Item \(i)", code: nil, unit: nil, store: "A")
+            return PurchaseMatchBatch.Pair(left: item, right: item)
+        }
+        var progress = PurchaseMatchProgress()
+        let first = PurchaseMatchBatch(pairs: Array(pairs.prefix(6)))
+        XCTAssertThrowsError(try progress.accept([6], for: first))
+        XCTAssertTrue(progress.decisions.isEmpty)
+        try progress.accept([1], for: first)
+        XCTAssertEqual(progress.remaining(pairs + pairs), [pairs[6]])
+        let task = Task {
+            var copy = progress
+            withUnsafeCurrentTask { $0?.cancel() }
+            XCTAssertThrowsError(try copy.accept([0], for: .init(pairs: [pairs[6]])))
+            XCTAssertEqual(copy.decisions, progress.decisions)
+        }
+        try await task.value
+    }
+
+    func testOrganizationModelProbe() async throws {
+        guard ProcessInfo.processInfo.environment["SLIPLET_MATCH_PROBE"] == "1" else {
+            throw XCTSkip("Opt-in fictional Foundation Models comparison")
+        }
+        var hits = 0, falseHits = 0
+        let start = Date()
+        for offset in stride(from: 0, to: cases.count, by: PurchaseMatchBatch.limit) {
+            let group = Array(cases.dropFirst(offset).prefix(PurchaseMatchBatch.limit))
+            let batch = PurchaseMatchBatch(pairs: group.map {
+                .init(left: .init(name: $0.left, code: $0.codes.0, unit: nil, store: "A"),
+                      right: .init(name: $0.right, code: $0.codes.1, unit: nil, store: $0.crossStore ? "B" : "A"))
+            })
+            let ids = try await batch.localModel()
+            for index in ids {
+                if group[index].same { hits += 1 } else { falseHits += 1 }
+            }
+        }
+        print("P38-07 AFM pairs=\(cases.count) TP=\(hits) FP=\(falseHits) seconds=\(Date().timeIntervalSince(start))")
+    }
+
+    func testOrganizationShortlistAgainstHistoryBaseline() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        var hits = 0, falseHits = 0
+        for (index, fixture) in cases.enumerated() {
+            let a = try await create(store, marker: UInt8(2 * index), code: fixture.codes.0, name: fixture.left)
+            let b = try await create(store, marker: UInt8(2 * index + 1),
+                                     merchant: fixture.crossStore ? "OTHER STORE" : "FICTIONAL STORE",
+                                     code: fixture.codes.1, name: fixture.right)
+            let allowed = [a, b].map { PurchaseEvidence(record: $0, lineID: $0.current.fields.items[0].id) }
+            let matches = try PurchaseShortlist(records: [a, b], eligible: allowed).pairs
+            XCTAssertLessThanOrEqual(matches.count, 1)
+            if !matches.isEmpty {
+                if fixture.same { hits += 1 } else { falseHits += 1 }
+            }
+            XCTAssertEqual(!matches.isEmpty, fixture.same && fixture.scenario != "translation", fixture.scenario)
+            let excluded = try await save(store, a, b, verdict: .differentProduct, pack: .unknown)
+            XCTAssertTrue(try PurchaseShortlist(records: excluded, eligible: allowed).pairs.isEmpty)
+            XCTAssertTrue(try PurchaseShortlist(records: [a, excluded[1]], eligible: allowed).pairs.isEmpty)
+        }
+        print("P38-07 local pairs=\(cases.count) TP=\(hits) FP=\(falseHits)")
+        try await store.close()
+    }
+
     // Freeze discovery separately from identity. Each case is an independent pair
     // of fictional purchases. A shared code is not ground truth for a shared pack.
     func testHistoryDiscoveryBaseline() async throws {
-        struct Pair {
-            let scenario: String
-            let left: String
-            let right: String
-            let codes: (String?, String?)
-            let crossStore: Bool
-            let same: Bool
-            let expected: PurchaseLinkEngine.Reason?
-
-            init(_ scenario: String, _ left: String, _ right: String,
-                 codes: (String?, String?) = (nil, nil), crossStore: Bool = false,
-                 same: Bool = true, expected: PurchaseLinkEngine.Reason? = nil) {
-                self.scenario = scenario
-                self.left = left
-                self.right = right
-                self.codes = codes
-                self.crossStore = crossStore
-                self.same = same
-                self.expected = expected
-            }
-        }
-        let cases = [
-            Pair("case and spaces", "Oak Oats 1kg", "OAK   OATS 1KG", expected: .sameStoreDescription),
-            Pair("one code missing", "Elm Rice", "Elm Rice", codes: ("ER7", nil), expected: .sameStoreDescription),
-            Pair("full width", "ＭＩＬＫ", "Milk", expected: .sameStoreDescription),
-            Pair("stable code", "Pine MLK 2%", "Pine Milk 2%", codes: ("a1", "A1"), expected: .sameStoreCode),
-            Pair("abbreviation", "Pine MLK 2%", "Pine Milk 2%"),
-            Pair("translation", "枫叶豆乳", "Maple Soy Milk"),
-            Pair("OCR", "Elm R1ce", "Elm Rice"),
-            Pair("different stores", "Oak Oats 1kg", "Oak Oats 1kg", crossStore: true),
-            Pair("local codes", "Elm Rice", "Elm Rice", codes: ("E7", "R3"), crossStore: true),
-            Pair("changed code", "Elm Rice", "Elm Rice", codes: ("E7", "E8")),
-            Pair("variable weight", "Gala Apples 0.74 kg", "Gala Apples 1.12 kg"),
-            Pair("equivalent multipack", "Oak Tea 6x250mL", "Oak Tea 6 PK 250 ML"),
-            Pair("fat variant", "Pine Milk 1%", "Pine Milk 2%", same: false),
-            Pair("different multipack", "Tea 6x250mL", "Tea 12x250mL", same: false),
-            Pair("code reused for size", "Elm Rice 1kg", "Elm Rice 2kg", codes: ("7", "7"),
-                 same: false, expected: .sameStoreCode),
-            Pair("ambiguous label", "Tea", "Tea", codes: ("T1", "T2"), same: false),
-            Pair("unrelated local code", "Rice", "Soap", codes: ("1", "1"), crossStore: true, same: false)
-        ]
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try ReceiptStore(directory: directory, keyProvider: Key())

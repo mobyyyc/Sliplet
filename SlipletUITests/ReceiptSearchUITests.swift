@@ -279,7 +279,7 @@ import Vision
         search("coffee", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "0 receipts"); app.terminate()
     }
     func testSparseHistoryOpensOrganizationPreview() {
-        let app = launch()
+        let app = launch(flags: ["--t05-light", "--p3807-current"])
         search("milk", app: app)
         let match = matches(app).firstMatch
         reveal(match, app: app)
@@ -292,6 +292,10 @@ import Vision
         organize.tap()
         XCTAssertTrue(app.buttons["organizeScope"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["organizeScope"].label.contains("All wallets"), app.buttons["organizeScope"].debugDescription)
+        let find = app.buttons["findPurchaseMatches"]
+        reveal(find, app: app)
+        find.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["purchaseMatchCount"].waitForExistence(timeout: 10))
         app.navigationBars["Organize purchases"].buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Purchase history"].waitForExistence(timeout: 10))
     }

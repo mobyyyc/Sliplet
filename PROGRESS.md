@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-07 · Candidate matching and privacy
+
+[Local matching and optional checks](docs/PHASE38_RECEIPTS.md#p38-07--candidate-matching-and-privacy). On 17 fictional pairs local discovery found 11/12 positives and flagged 0/5 negatives. The standalone Apple probe found 8/12 and flagged 3/5. Run only on request. Validate batch references, recheck the destination, and keep results in the preview. No automatic uploads or merges.
+
+58 unit tests and two UI flows passed on simulator. Separate opt-in Apple probe. No live cloud requests, real receipts or phone tests. P38-08 awaits approval.
+
 ## P38-06 · Organize purchases preview
 
 Purchase overview and sparse History now open the same local scope preview. Default to all saved receipts and the past month. Display exact dates, receipt and item counts, exclusions and local processing. Undated inclusion is explicit and resets on scope change. No AI, upload or link changes in this step.

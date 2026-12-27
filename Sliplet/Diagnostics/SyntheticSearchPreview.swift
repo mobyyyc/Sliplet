@@ -16,6 +16,8 @@ import UIKit
             let value = calendar.date(byAdding: .month, value: -(index / 10), to: base)!
             let parts = calendar.dateComponents([.year, .month, .day], from: value)
             date = index % 37 == 36 ? "" : String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day! - index % 10)
+        } else if ProcessInfo.processInfo.arguments.contains("--p3807-current") {
+            date = ReceiptBrowsingFilter.key(Date())
         } else { date = index % 3 == 2 ? "" : index % 3 == 1 ? "2026-09-14" : "2026-10-08" }
         let footer = ProcessInfo.processInfo.arguments.contains("--search-distinct-purchases")
             ? "FICTIONAL SEARCH TEST \(index + 1) — NOT A PURCHASE"

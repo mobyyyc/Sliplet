@@ -18,7 +18,9 @@ final class ReceiptWorkspace {
               revision.id == saveConfirmationID else { return nil }
         return revision.review == .draft ? "Draft saved" : "Receipt saved"
     }
+    private(set) var purchaseSnapshotVersion = 0
     var receipts: [ReceiptRecord] = [] { didSet {
+        purchaseSnapshotVersion += 1
         if let preparedSearchIndex { searchIndex = preparedSearchIndex; self.preparedSearchIndex = nil }
         else { searchIndex.update(receipts) }
         orderedReceipts = receipts.sorted(by: ReceiptHistory.newestFirst)

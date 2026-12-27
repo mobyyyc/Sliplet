@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 through P38-06 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-07 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -53,6 +53,18 @@ All wallets includes archived records. Current wallet uses its normal membership
 Add Organize purchases to Purchase Overview, with a secondary shortcut from sparse History to the same flow. Never start from import or in the background without a user request. Default to all saved, non-trashed receipts across wallets, deduplicated by receipt ID. Offer current wallet as an explicit alternative. Choose last 7 days, past calendar month or past 6 months as rolling ranges ending today in local time. Display exact dates, receipt and eligible line counts, exclusions and destination before running. Report undated receipts separately with an explicit include option. Flag incomplete drafts, missing evidence, refunds and duplicate scans separately rather than silently treating them as purchases.
 
 ## P38-07 · Candidate matching and privacy
+
+Implemented as a read-only, user-started check. Local matching uses bounded recent examples per key and considers cross-store names. It may miss older candidates. An exclusion on either record blocks a suggestion. Existing approvals require matching evidence and mirrored decisions. No history changes in this step.
+
+| Same 17 fictional pairs | Same products surfaced / 12 | Different products surfaced / 5 |
+| --- | ---: | ---: |
+| History baseline | 4 | 1 |
+| Local shortlist | 11 | 0 |
+| Apple model directly comparing all supplied pairs | 8 | 3 |
+
+The rules recovered seven misses, leaving translation unresolved. These are known development fixtures, with no held-out accuracy estimate. The separate Apple probe took 4.13 seconds on simulator across three batches. It was given all pairs, including the negatives, so this does not measure an end-to-end hybrid. Keep local discovery as the default.
+
+Optional checks cover distinct ambiguous inputs in batches of up to six. Reuse completed checks in memory within one unchanged preview and destination. A changed preview or exit starts fresh. Each cloud run or retry needs confirmation. Obvious sensitive patterns are filtered, but free text can still be sensitive. A cancelled request may already have reached the provider. Only fictional request bodies and response validation were tested for cloud providers.
 
 Start from saved item rows. No repeated whole-image OCR. Normalize names, units and codes locally and shortlist similar rows, including cross-store possibilities. Evaluate the on-device model against this baseline before committing to a provider. A separate optional cloud batch requires explicit disclosure and confirmation of provider, fields, scope and possible charges. Send only necessary item text, product codes, package hints, scoped store aliases and opaque row references. No images, account data, receipt totals or full receipts. No automatic cloud fallback. Validate model-returned references against the snapshot. The model cannot rewrite amounts or create purchases. Chunk by candidate group, show progress, support cancellation and safe restart, invalidate changed evidence, reuse unchanged work.
 

@@ -60,19 +60,29 @@ extension ReceiptAIModel {
     // Both the synthetic check and the approved upload use the same destination.
     func visionRequest(key: String, image: Data, mime: String, prompt: String, tokens: Int,
                        endpoint: ReceiptCustomEndpoint? = nil) throws -> URLRequest {
+        guard provider != .gemini else { throw ReceiptAIError.modelUnavailable }
+        return try contentRequest(key: key, image: image, mime: mime, prompt: prompt, tokens: tokens, endpoint: endpoint)
+    }
+
+    func contentRequest(key: String, image: Data? = nil, mime: String = "image/jpeg", prompt: String,
+                        tokens: Int, endpoint: ReceiptCustomEndpoint? = nil) throws -> URLRequest {
         guard (provider == .custom) == (endpoint != nil) else { throw ReceiptAIError.invalidResponse }
         var request: URLRequest
-        let encoded = image.base64EncodedString()
+        let encoded = image?.base64EncodedString()
         let body: [String: Any]
         switch provider {
-        case .gemini: throw ReceiptAIError.modelUnavailable
+        case .gemini:
+            guard image == nil else { throw ReceiptAIError.invalidResponse }
+            request = URLRequest(url: URL(string: ReceiptCloudConnectionTest.endpoint + rawValue + ":generateContent")!)
+            request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+            body = ["contents": [["role": "user", "parts": [["text": prompt]]]],
+                    "generationConfig": ["responseMimeType": "application/json", "maxOutputTokens": tokens]]
         case .openAI, .custom:
             request = URLRequest(url: endpoint?.url ?? URL(string: "https://api.openai.com/v1/chat/completions")!)
             request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-            let parts: [[String: Any]] = [
-                ["type": "text", "text": prompt],
-                ["type": "image_url", "image_url": ["url": "data:\(mime);base64," + encoded]]
-            ]
+            var parts: [[String: Any]] = [["type": "text", "text": prompt]]
+            if let encoded { parts.append(["type": "image_url", "image_url": ["url": "data:\(mime);base64," + encoded]]) }
+
             var payload: [String: Any] = ["model": identifier(at: endpoint),
                                           "messages": [["role": "user", "content": parts]]]
             if endpoint == nil {
@@ -88,10 +98,9 @@ extension ReceiptAIModel {
             request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
             request.setValue(key, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            let parts: [[String: Any]] = [
-                ["type": "image", "source": ["type": "base64", "media_type": mime, "data": encoded]],
-                ["type": "text", "text": prompt]
-            ]
+            var parts: [[String: Any]] = [["type": "text", "text": prompt]]
+            if let encoded { parts.insert(["type": "image", "source": ["type": "base64", "media_type": mime, "data": encoded]], at: 0) }
+
             body = ["model": rawValue, "max_tokens": tokens, "messages": [["role": "user", "content": parts]]]
         }
         request.httpMethod = "POST"
