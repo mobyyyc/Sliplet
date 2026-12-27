@@ -72,6 +72,9 @@ struct PurchaseHistoryView: View {
                             Label("Other purchases", systemImage: "clock.arrow.circlepath")
                         }
                     }
+                    if entries.count <= 1 {
+                        Section { PurchaseOrganizationLink(workspace: workspace) }
+                    }
                 }
                 .listStyle(.insetGrouped)
                 .listSectionSpacing(18)

@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 through P38-05 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-06 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -45,6 +45,10 @@ Simulator baseline complete. Reproduce with `PurchaseLinkTests.testHistoryDiscov
 - Compare future shortlists on these same pairs before review. Track recovered misses, false suggestions and user-confirmed coverage separately. Keep the original matcher baseline for comparison.
 
 ## P38-06 · Manual AI organization
+
+Implemented as an on-device preview. No model runs, original image reads, uploads or link writes. Open from Purchase overview or History with zero or one other entry. Past month is the default. Calendar windows include today and exclude the corresponding local day one or six months earlier. The weekly option includes today and the preceding six days.
+
+All wallets includes archived records. Current wallet uses its normal membership without temporary filters. Changing scope resets undated inclusion. Only explicitly included undated rows with no other reconciliation issue may enter the preview. Preserve their unconfirmed status in later review. Exclude every copy of repeated image bytes in the selection before classifying refunds and incomplete receipts. Eligible lines require positive amounts and linked original OCR IDs. This cannot detect separate photographs of the same printed receipt.
 
 Add Organize purchases to Purchase Overview, with a secondary shortcut from sparse History to the same flow. Never start from import or in the background without a user request. Default to all saved, non-trashed receipts across wallets, deduplicated by receipt ID. Offer current wallet as an explicit alternative. Choose last 7 days, past calendar month or past 6 months as rolling ranges ending today in local time. Display exact dates, receipt and eligible line counts, exclusions and destination before running. Report undated receipts separately with an explicit include option. Flag incomplete drafts, missing evidence, refunds and duplicate scans separately rather than silently treating them as purchases.
 

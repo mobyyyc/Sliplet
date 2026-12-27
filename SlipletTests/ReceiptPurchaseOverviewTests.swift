@@ -19,6 +19,71 @@ final class ReceiptPurchaseOverviewTests: XCTestCase {
                              organization: ReceiptOrganization(archived: archived))
     }
 
+    func testOrganizationWindowsUseLocalDaysAcrossMonthEndsAndDST() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Toronto"))
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2024-04-01T01:00:00Z"))
+        let month = PurchaseOrganizationPreview.Window(.month, now: now, timeZone: zone)
+        XCTAssertTrue(try month.contains(ReceiptDate(year: 2024, month: 3, day: 31)))
+        XCTAssertTrue(try month.contains(ReceiptDate(year: 2024, month: 3, day: 1)))
+        XCTAssertFalse(try month.contains(ReceiptDate(year: 2024, month: 2, day: 29)))
+        XCTAssertFalse(try month.contains(ReceiptDate(year: 2024, month: 4, day: 1)))
+        let half = PurchaseOrganizationPreview.Window(.halfYear, now: now, timeZone: zone)
+        XCTAssertTrue(try half.contains(ReceiptDate(year: 2023, month: 10, day: 1)))
+        XCTAssertFalse(try half.contains(ReceiptDate(year: 2023, month: 9, day: 30)))
+        let march = try XCTUnwrap(ISO8601DateFormatter().date(from: "2024-03-12T13:00:00Z"))
+        let week = PurchaseOrganizationPreview.Window(.week, now: march, timeZone: zone)
+        XCTAssertTrue(try week.contains(ReceiptDate(year: 2024, month: 3, day: 6)))
+        XCTAssertFalse(try week.contains(ReceiptDate(year: 2024, month: 3, day: 5)))
+        XCTAssertEqual(week.end.timeIntervalSince(week.start), 143 * 3600)
+    }
+
+    func testOrganizationScopeAndEvidence() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-10T12:00:00Z"))
+        let window = PurchaseOrganizationPreview.Window(.week, now: now, timeZone: .gmt)
+        let good = record(100, image: 1, archived: true)
+        let missing = record(100, image: 2, month: nil, review: .draft)
+        var positiveRefund = record(100, image: 3)
+        positiveRefund.positiveRefundConfirmed = true
+        let base = record(100, image: 4)
+        var fields = base.current.fields
+        fields.items[0].sourceLineIDs = []
+        let unlinked = ReceiptRecord(id: base.id, createdAt: now, updatedAt: now, original: base.original,
+                                     asset: base.asset, revisions: [.init(id: UUID(), createdAt: now, fields: fields, review: .finished)])
+        let records = [good, good, missing, positiveRefund, unlinked, record(0, image: 5),
+                       record(100, image: 6), record(100, image: 6), record(-100, image: 7),
+                       record(100, image: 8, review: .draft), record(100, image: 9, month: 9),
+                       record(100, image: 10, month: nil, review: .draft, reconciles: false)]
+        let preview = PurchaseOrganizationPreview(records: records, window: window, includeUndated: false)
+        XCTAssertEqual(preview.selectedReceipts, 8)
+        XCTAssertEqual(preview.eligibleReceipts, 1)
+        XCTAssertEqual(preview.lines, [PurchaseEvidence(record: good, lineID: good.current.fields.items[0].id)])
+        XCTAssertEqual(preview.undated, 2)
+        XCTAssertEqual(preview.drafts, 1)
+        XCTAssertEqual(preview.refunds, 2)
+        XCTAssertEqual(preview.duplicates, 2)
+        XCTAssertEqual(preview.nonPurchases, 1)
+        XCTAssertEqual(preview.missingEvidence, 1)
+        let included = PurchaseOrganizationPreview(records: records, window: window, includeUndated: true)
+        XCTAssertEqual(included.selectedReceipts, 10)
+        XCTAssertEqual(included.undatedEligible, 1)
+        XCTAssertEqual(included.drafts, 2)
+        XCTAssertEqual(included.lines.count, 2)
+        XCTAssertNil(missing.current.fields.purchaseDate)
+    }
+
+    @MainActor func testOrganizationIgnoresTransientFiltersAndDefaultsToAllSaved() {
+        let workspace = ReceiptWorkspace()
+        workspace.active = true
+        var favorite = record(100, image: 1)
+        favorite.organization = .init(starred: true)
+        workspace.receipts = [favorite, record(200, image: 2), record(300, image: 3, archived: true)]
+        workspace.selectWallet(.favorites)
+        workspace.applyBrowseFilters(merchant: .all, month: .value("2025-08"), archived: false)
+        XCTAssertTrue(workspace.walletReceipts.isEmpty)
+        XCTAssertEqual(workspace.organizationRecords(currentWallet: false).count, 3)
+        XCTAssertEqual(workspace.organizationRecords(currentWallet: true).map(\.id), [favorite.id])
+    }
+
     @MainActor
     func testOverviewAndMonthReturnRespectWalletAndFilters() async {
         let workspace = ReceiptWorkspace()

@@ -278,6 +278,24 @@ import Vision
         XCTAssertTrue(app.buttons["receiptSearch"].waitForExistence(timeout: 30)); app.buttons["receiptSearch"].tap()
         search("coffee", app: app); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "0 receipts"); app.terminate()
     }
+    func testSparseHistoryOpensOrganizationPreview() {
+        let app = launch()
+        search("milk", app: app)
+        let match = matches(app).firstMatch
+        reveal(match, app: app)
+        match.tap()
+        let history = app.buttons["searchPurchaseHistory"]
+        reveal(history, app: app)
+        history.tap()
+        let organize = app.buttons["organizePurchases"]
+        reveal(organize, app: app)
+        organize.tap()
+        XCTAssertTrue(app.buttons["organizeScope"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["organizeScope"].label.contains("All wallets"), app.buttons["organizeScope"].debugDescription)
+        app.navigationBars["Organize purchases"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Purchase history"].waitForExistence(timeout: 10))
+    }
+
     func testCaptureDateFindsOnlyUndatedReceipt() {
         let app = launch()
         app.buttons["searchFilters"].tap()

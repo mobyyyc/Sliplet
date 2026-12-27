@@ -95,6 +95,7 @@ private struct AnnualArchivePresentation: ViewModifier {
 }
 
 struct ReceiptPurchaseOverviewView: View {
+    let workspace: ReceiptWorkspace
     @State private var showingArchive = false
     let showWalletMonth: (String) -> Void
     @Bindable var navigation: ReceiptOverviewNavigation
@@ -157,6 +158,7 @@ struct ReceiptPurchaseOverviewView: View {
                         .accessibilityIdentifier("openAnnualArchive")
                 }
             }
+            Section { PurchaseOrganizationLink(workspace: workspace) }
             Section {
                 monthPicker(overview.monthKeys)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))

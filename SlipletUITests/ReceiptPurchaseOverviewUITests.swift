@@ -3,6 +3,41 @@ import XCTest
 @MainActor final class ReceiptPurchaseOverviewUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testOrganizePurchasesPreview() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "wallet", "--p1405-undated"]
+        app.launch()
+        let open = app.buttons["walletPurchaseOverview"]
+        XCTAssertTrue(open.waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 15))
+        open.tap()
+        XCTAssertTrue(app.navigationBars["Date unavailable"].waitForExistence(timeout: 10))
+        app.navigationBars["Date unavailable"].buttons.firstMatch.tap()
+        let link = app.buttons["organizePurchases"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        let period = app.buttons["organizePeriod"]
+        XCTAssertTrue(period.waitForExistence(timeout: 10))
+        XCTAssertTrue(period.label.contains("Past month"), period.debugDescription)
+        period.tap()
+        app.buttons["Last 7 days"].tap()
+        let toggle = app.switches["organizeUndated"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        capture(app, "Organization preview")
+        let scope = app.buttons["organizeScope"]
+        XCTAssertTrue(scope.label.contains("All wallets"), scope.debugDescription)
+        scope.tap()
+        app.buttons["Current wallet"].tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        period.tap()
+        app.buttons["Past 6 months"].tap()
+        XCTAssertTrue(period.label.contains("Past 6 months"), period.debugDescription)
+        app.navigationBars["Organize purchases"].buttons.firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+    }
+
     func testAnnualOverviewLight() {
         checkOverviewCard(dark: false)
     }
