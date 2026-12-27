@@ -15,6 +15,19 @@ import XCTest
     var events: [Event] = []
     var assets: [UUID: Data] = [:]
     var uploads = 0
+    private var removals: [UUID: Data] = [:]
+
+    private func reconcileRemovals(_ store: ReceiptStore) async throws {
+        for marker in try await store.pendingRemovals(scope: scope) where removals[marker.id] == nil {
+            removals[marker.id] = try cipher.seal(JSONEncoder().encode(marker), context: "\(scope)/removed/\(marker.id)")
+        }
+        for (id, blob) in removals {
+            let marker = try JSONDecoder().decode(ReceiptStore.ReplicaRemoval.self,
+                from: cipher.open(blob, context: "\(scope)/removed/\(id)"))
+            guard marker.id == id else { throw ReceiptStoreError.authenticationFailed }
+            try await store.applyRemoval(scope: scope, marker: marker)
+        }
+    }
 
     init(directory: URL) throws {
         self.directory = directory
@@ -33,9 +46,11 @@ import XCTest
     }
 
     func send(_ store: ReceiptStore, stop: Stop? = nil) async throws {
+        if stop == .quota { throw Stop.quota }
+        try await reconcileRemovals(store)
         while let record = try await store.nextReplicaChange(scope: scope) {
             let id = record.id, revision = record.current.id, asset = record.asset.id
-            if stop == .quota { throw Stop.quota }
+            guard removals[id] == nil else { throw ReceiptStoreError.editConflict }
             if assets[asset] == nil {
                 let bytes = try await store.originalImage(receiptID: id, expectedRevision: revision)
                 let file = directory.appendingPathComponent(asset.uuidString)
@@ -60,8 +75,26 @@ import XCTest
         }
     }
 
+    // One agreed generation per exchange. A second writer cannot replace an unseen version.
+    private var linked: (generation: UUID, payload: Data)?
+
+    func publishLinks(_ store: ReceiptStore, replacing generation: UUID? = nil) async throws -> UUID {
+        let data = try await store.replicaLinks(scope: scope)
+        guard linked?.generation == generation else { throw ReceiptStoreError.editConflict }
+        let next = UUID()
+        linked = (next, try cipher.seal(JSONEncoder().encode(data), context: "\(scope)/links/\(next)"))
+        return next
+    }
+
+    func fetchLinks(_ store: ReceiptStore, base: ReceiptStore.ReplicaLinks = .init()) async throws {
+        guard let linked else { return }
+        let decoded = try cipher.open(linked.payload, context: "\(scope)/links/\(linked.generation)")
+        try await store.applyLinks(scope: scope, incoming: JSONDecoder().decode(ReceiptStore.ReplicaLinks.self, from: decoded), base: base)
+    }
+
     func fetch(_ store: ReceiptStore, limit: Int = .max) async throws {
         let cursor = try await store.startOfflineReplica(scope: scope)
+        try await reconcileRemovals(store)
         for (index, event) in events.enumerated().dropFirst(Int(cursor)).prefix(limit) {
             let (record, bytes) = try read(event)
             try await store.receiveReplicaChange(scope: scope, position: Int64(index + 1), record: record, bytes: bytes)
@@ -178,11 +211,17 @@ import XCTest
         }
         let local = try await b.receipt(id: first.id)
         try await zone.send(a)
-        do { try await zone.fetch(b); XCTFail() } catch ReceiptStoreError.editConflict {}
+        try await zone.fetch(b)
+        let reviews = try await b.replicaReviews(scope: zone.scope, id: first.id)
+        let remote = try await a.receipt(id: first.id)
+        XCTAssertEqual(reviews.first?.incoming, remote)
+        XCTAssertEqual(reviews.first?.local, local)
         let cursor = try await b.startOfflineReplica(scope: zone.scope)
         let pending = try await b.nextReplicaChange(scope: zone.scope)
-        XCTAssertEqual(cursor, 1)
-        XCTAssertEqual(pending, local)
+        XCTAssertEqual(cursor, 2)
+        XCTAssertNil(pending)
+        let unchanged = try await b.receipt(id: first.id)
+        XCTAssertEqual(unchanged, local)
     }
 
     func testAtomicRollbackAndRetry() async throws {
@@ -204,6 +243,127 @@ import XCTest
         let reopened = try open(root, 2)
         try await zone.fetch(reopened)
         let restored = try await reopened.receipts()
+        XCTAssertEqual(restored, [record])
+    }
+
+    func testRetirementBeforeReplayAndStaleRestore() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), b = try open(folder(), 2)
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        let record = try await create(a)
+        try await zone.send(a)
+        try await zone.fetch(b)
+        let entry = try await a.moveToTrash(record, permit: ReceiptOperationPermit())
+        try await a.changeTrash(entry, action: .erase, permit: ReceiptOperationPermit())
+        try await zone.send(a)
+        try await zone.fetch(b)
+        let trash = try await b.recentlyDeleted(permit: ReceiptOperationPermit())
+        XCTAssertEqual(trash.map(\.id), [record.id])
+        let retired = try XCTUnwrap(trash.first)
+        do { try await b.changeTrash(retired, action: .restore, permit: ReceiptOperationPermit()); XCTFail() }
+        catch ReceiptStoreError.editConflict {}
+        let fresh = try open(folder(), 3)
+        try await zone.fetch(fresh)
+        let records = try await fresh.receipts()
+        XCTAssertTrue(records.isEmpty)
+        try await zone.send(fresh)
+        XCTAssertEqual(zone.events.count, 1)
+    }
+
+    func testLateEditAndPauseAcrossReopen() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let root = try folder()
+        let a = try open(folder(), 1), b = try open(root, 2)
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        let record = try await create(a)
+        try await zone.send(a)
+        try await zone.fetch(b)
+        do { _ = try await b.startOfflineReplica(scope: "other"); XCTFail() }
+        catch ReceiptStoreError.authenticationFailed {}
+        try await a.delete(id: record.id)
+        try await zone.send(a)
+        let edit = try await b.revise(id: record.id, expectedRevision: record.current.id, fields: record.current.fields)
+        try await b.close()
+        let late = try open(root, 2)
+        do { try await late.resumeReplica(scope: "other"); XCTFail() } catch ReceiptStoreError.authenticationFailed {}
+        do { try await zone.send(late); XCTFail() } catch ReceiptStoreError.authenticationFailed {}
+        try await late.resumeReplica(scope: zone.scope)
+        try await zone.send(late)
+        try await zone.fetch(late)
+        let reviews = try await late.replicaReviews(scope: zone.scope, id: record.id)
+        XCTAssertEqual(reviews.count, 1)
+        XCTAssertEqual(reviews.first?.local, edit)
+        XCTAssertEqual(reviews.first?.removed?.id, record.id)
+        XCTAssertEqual(zone.events.count, 1)
+    }
+
+    func testLinkedDataIsAtomicAndSchedulesStayLocal() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), b = try open(folder(), 2)
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        let fixture = SplitFixture.record(amounts: [101, 200], adjustments: [(.tax, 3)])
+        let purchase = try await a.create(extraction: fixture.original, originalImage: SyntheticFixture.imageData(),
+            mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
+        let plan = SplitFixture.plan(purchase, owners: [[SplitFixture.a], [SplitFixture.b, SplitFixture.c]])
+        let split = try await a.saveSplit(id: purchase.id, expectedRevision: purchase.current.id,
+                                          expectedPlan: nil, plan: plan, finalize: true)
+        let other = SplitFixture.record(amounts: [-100])
+        let image = try XCTUnwrap(Bundle.main.url(forResource: "sample-receipt", withExtension: "png"))
+        let refund = try await a.create(extraction: other.original, originalImage: Data(contentsOf: image),
+            mediaType: "image/png", correction: other.current.fields, review: .sourceReviewed)
+        _ = try await a.saveRefundLink(refund: refund, change: .link(to: split), permit: ReceiptOperationPermit())
+        _ = try await a.changeWalletCollections(.create(id: UUID(), title: "Test", color: .black, receipts: [purchase.id]))
+        _ = try await a.addShoppingPurchase(.init(receiptID: purchase.id, lineID: purchase.current.fields.items[0].id))
+        let deadline = try ReceiptDate(year: 2031, month: 3, day: 8)
+        try await a.setReturnReminder(.init(token: UUID(), returnBy: deadline, notifyAt: .distantFuture), for: purchase.id)
+        try await zone.send(a)
+        let generation = try await zone.publishLinks(a)
+        try await zone.fetch(b, limit: 1)
+        do { try await zone.fetchLinks(b); XCTFail() } catch ReceiptStoreError.editConflict {}
+        try await zone.fetch(b)
+        let expected = try await a.replicaLinks(scope: zone.scope)
+        var corrupt = expected
+        corrupt.details[refund.id]?.refund = ReceiptRefundLink(purchase: refund)
+        do { try await b.applyLinks(scope: zone.scope, incoming: corrupt, base: .init()); XCTFail() }
+        catch ReceiptStoreError.editConflict {}
+        let before = try await b.replicaLinks(scope: zone.scope)
+        XCTAssertTrue(before.details.isEmpty && before.wallets.isEmpty && before.shopping.items.isEmpty)
+        try await zone.fetchLinks(b)
+        try await zone.fetchLinks(b)
+        let copied = try await b.replicaLinks(scope: zone.scope)
+        XCTAssertEqual(copied, expected)
+        let reminders = try await b.returnReminders()
+        XCTAssertEqual(reminders[purchase.id]?.returnBy, deadline)
+        XCTAssertNil(reminders[purchase.id]?.notifyAt)
+        _ = try await b.changeShoppingList(.insert(.init(name: "Local"), at: 0))
+        _ = try await a.changeShoppingList(.insert(.init(name: "Remote"), at: 0))
+        _ = try await zone.publishLinks(a, replacing: generation)
+        do { try await zone.fetchLinks(b, base: copied); XCTFail() } catch ReceiptStoreError.editConflict {}
+        do { _ = try await zone.publishLinks(b, replacing: generation); XCTFail() } catch ReceiptStoreError.editConflict {}
+        let kept = try await b.shoppingList()
+        XCTAssertEqual(kept.items.first?.name, "Local")
+    }
+
+    func testIndependentArchiveStillWorksButDoesNotResurrectRetiredIdentity() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), clean = try open(folder(), 2)
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        let record = try await create(a)
+        let file = try folder().appendingPathComponent("test.slipletbackup")
+        let permit = ReceiptOperationPermit(), password = "fictional-offline-archive"
+        _ = try await a.exportBackup(to: file, password: password, permit: permit)
+        try await a.delete(id: record.id)
+        let prepared = try await ReceiptBackupPreparation.prepare(url: file, password: password, permit: permit)
+        let blocked = try await a.previewBackup(prepared, permit: permit)
+        XCTAssertEqual(blocked.conflicts, 1)
+        XCTAssertEqual(blocked.added, 0)
+        _ = try await a.mergeBackup(prepared, expected: blocked, permit: permit)
+        let active = try await a.receipts()
+        XCTAssertTrue(active.isEmpty)
+        let separate = try await ReceiptBackupPreparation.prepare(url: file, password: password, permit: permit)
+        let preview = try await clean.previewBackup(separate, permit: permit)
+        _ = try await clean.mergeBackup(separate, expected: preview, permit: permit)
+        let restored = try await clean.receipts()
         XCTAssertEqual(restored, [record])
     }
 }

@@ -936,40 +936,48 @@ actor ReceiptStore {
 
     func moveToTrash(_ records: [ReceiptRecord], now: Date = .now, permit: ReceiptOperationPermit) throws -> [DeletedReceipt] {
         try database.transaction(permit: permit) {
-            var wallets = try walletCollections()
-            let previous = wallets
-            let reminders = try returnReminders()
-            var entries = [DeletedReceipt]()
-            for expected in records {
-                try permit.check()
-                let id = expected.id
-                guard let record = try load(id), record == expected else { throw ReceiptStoreError.editConflict }
-                var assignments = [UUID: Bool]()
-                for i in wallets.indices {
-                    if wallets[i].receipts.contains(id) { assignments[wallets[i].id] = true }
-                    if wallets[i].excludedReceipts?.contains(id) == true { assignments[wallets[i].id] = false }
-                    wallets[i].forgetReceipt(id)
-                }
-                let reminder = reminders[id]
-                if reminder != nil { try writeReturnReminder(nil, for: id) }
-                let fields = record.current.fields
-                let entry = DeletedReceipt(id: id, token: UUID(), expires: now.addingTimeInterval(30 * 86400),
-                                           merchant: fields.merchant, purchaseDate: fields.purchaseDate, total: fields.total,
-                                           assignments: assignments, reminder: reminder)
-                let name = "trash/" + id.uuidString
-                let sealed = try cipher.seal(JSONEncoder().encode(entry), context: "Sliplet/v1/" + name)
-                try database.run("INSERT INTO metadata(name,value) VALUES (?,?)", [.text(name), .blob(sealed)])
-                #if DEBUG
-                try fault?(.afterDelete)
-                #endif
-                entries.append(entry)
-            }
-            if wallets != previous { try writeWalletCollections(wallets) }
-            return entries
+            try trashInsideTransaction(records, now: now, permit: permit)
         }
     }
 
+    private func trashInsideTransaction(_ records: [ReceiptRecord], now: Date,
+                                        permit: ReceiptOperationPermit) throws -> [DeletedReceipt] {
+        var wallets = try walletCollections()
+        let previous = wallets
+        let reminders = try returnReminders()
+        var entries = [DeletedReceipt]()
+        for expected in records {
+            try permit.check()
+            let id = expected.id
+            guard let record = try load(id), record == expected else { throw ReceiptStoreError.editConflict }
+            var assignments = [UUID: Bool]()
+            for i in wallets.indices {
+                if wallets[i].receipts.contains(id) { assignments[wallets[i].id] = true }
+                if wallets[i].excludedReceipts?.contains(id) == true { assignments[wallets[i].id] = false }
+                wallets[i].forgetReceipt(id)
+            }
+            let reminder = reminders[id]
+            if reminder != nil { try writeReturnReminder(nil, for: id) }
+            let fields = record.current.fields
+            let entry = DeletedReceipt(id: id, token: UUID(), expires: now.addingTimeInterval(30 * 86400),
+                                       merchant: fields.merchant, purchaseDate: fields.purchaseDate, total: fields.total,
+                                       assignments: assignments, reminder: reminder)
+            let name = "trash/" + id.uuidString
+            let sealed = try cipher.seal(JSONEncoder().encode(entry), context: "Sliplet/v1/" + name)
+            try database.run("INSERT INTO metadata(name,value) VALUES (?,?)", [.text(name), .blob(sealed)])
+            #if DEBUG
+            try fault?(.afterDelete)
+            #endif
+            entries.append(entry)
+        }
+        if wallets != previous { try writeWalletCollections(wallets) }
+        return entries
+    }
+
     private func eraseTrashed(_ id: UUID) throws {
+        #if DEBUG
+        try markReplicaDeletion(id)
+        #endif
         try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
         try database.run("DELETE FROM metadata WHERE name IN (?,?)",
                          [.text("trash/" + id.uuidString), .text(Self.savedEditPrefix + id.uuidString)])
@@ -997,6 +1005,9 @@ actor ReceiptStore {
             case .erase:
                 try eraseTrashed(id)
             case .restore:
+                #if DEBUG
+                if try hasReplica(), try deletion(id) != nil { throw ReceiptStoreError.editConflict }
+                #endif
                 guard entry.expires > now, let record = try load(id, includingDeleted: true) else { throw ReceiptStoreError.notFound }
                 try Self.verifyAsset(record, db: database, cipher: cipher)
                 var wallets = try walletCollections()
@@ -1022,6 +1033,9 @@ actor ReceiptStore {
         try database.transaction(permit: permit) {
             try permit?.check()
             try database.run("DELETE FROM metadata WHERE name = ?", [.text("trash/" + id.uuidString)])
+            #if DEBUG
+            try markReplicaDeletion(id)
+            #endif
             _ = try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.returnReminderPrefix + id.uuidString)])
@@ -1042,6 +1056,9 @@ actor ReceiptStore {
     /// Explicit in-store local purge. Key is retained; no implicit recovery/reset is performed.
     func purgeAllReceipts() throws {
         try database.transaction {
+            #if DEBUG
+            if try hasReplica() { throw ReceiptStoreError.editConflict }
+            #endif
             try database.run("DELETE FROM receipts")
             try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.savedEditPrefix + "*")])
             try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.returnReminderPrefix + "*")])
@@ -1369,6 +1386,15 @@ actor ReceiptStore {
                   let payloadRow = try staged.run("SELECT payload FROM receipts WHERE id = ?", [.text(text)]).first,
                   case .blob(let payload) = payloadRow[0] else { throw ReceiptBackupError.invalidArchive }
             let incoming = try Self.decode(payload, id: id, cipher: stagingCipher)
+            #if DEBUG
+            if try hasReplica(), try deletion(id) != nil {
+                skipped += 1
+                conflicts += 1
+                returns.removeValue(forKey: id)
+                unrelatedReceiptIDs.insert(id)
+                continue
+            }
+            #endif
             if let existing = try load(id, includingDeleted: true) {
                 // Respect local edits, including a reminder explicitly removed after export.
                 returns.removeValue(forKey: id)
@@ -1440,6 +1466,9 @@ actor ReceiptStore {
                     try autoreleasepool {
                         try permit.check()
                         guard case .text(let text) = row[0], let id = UUID(uuidString: text) else { throw ReceiptBackupError.invalidArchive }
+                        #if DEBUG
+                        if try hasReplica(), try deletion(id) != nil { return }
+                        #endif
                         if try load(id, includingDeleted: true) != nil { return }
                         guard let payloadRow = try staged.run("SELECT payload FROM receipts WHERE id = ?", [.text(text)]).first,
                               case .blob(let payload) = payloadRow[0] else { throw ReceiptBackupError.invalidArchive }
@@ -1478,12 +1507,27 @@ actor ReceiptStore {
 // a transport from the store. An unacknowledged row represents the full revision chain.
 extension ReceiptStore {
     func startOfflineReplica(scope: String) throws -> Int64 {
+        do { return try enrollOrContinue(scope: scope) }
+        catch ReceiptStoreError.authenticationFailed {
+            try pauseReplica()
+            throw ReceiptStoreError.authenticationFailed
+        }
+    }
+
+    private func enrollOrContinue(scope: String) throws -> Int64 {
         try database.transaction {
-            try database.run("CREATE TABLE IF NOT EXISTS replica_state (slot INTEGER PRIMARY KEY CHECK(slot=1), binding BLOB, position INTEGER NOT NULL)")
+            try database.run("CREATE TABLE IF NOT EXISTS replica_state (slot INTEGER PRIMARY KEY CHECK(slot=1), binding BLOB, position INTEGER NOT NULL, enabled INTEGER DEFAULT 1)")
             if try database.integer("SELECT count(*) FROM replica_state") == 0 {
                 let binding = try cipher.seal(Data(scope.utf8), context: "replica/binding/v1")
-                try database.run("INSERT INTO replica_state VALUES(1,?,0)", [.blob(binding)])
+                try database.run("INSERT INTO replica_state VALUES(1,?,0,1)", [.blob(binding)])
                 try database.run("CREATE TABLE replica_pending (id TEXT PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE)")
+                try database.run("CREATE TABLE replica_removed (id TEXT PRIMARY KEY, marker BLOB NOT NULL, pending INTEGER NOT NULL)")
+                try database.run("CREATE TABLE replica_review (id TEXT, position INTEGER, payload BLOB NOT NULL, PRIMARY KEY(id,position))")
+                try database.run("""
+                    CREATE TRIGGER replica_no_resurrection BEFORE INSERT ON receipts
+                    WHEN EXISTS(SELECT 1 FROM replica_removed WHERE id=NEW.id)
+                    BEGIN SELECT RAISE(ABORT,'retired identity'); END
+                    """)
                 for event in ["INSERT", "UPDATE"] {
                     try database.run("""
                         CREATE TRIGGER replica_\(event) AFTER \(event) ON receipts
@@ -1497,7 +1541,7 @@ extension ReceiptStore {
     }
 
     private func replicaPosition(_ scope: String) throws -> Int64 {
-        guard let row = try database.run("SELECT binding,position FROM replica_state WHERE slot=1").first,
+        guard let row = try database.run("SELECT binding,position FROM replica_state WHERE slot=1 AND enabled=1").first,
               case .blob(let binding) = row[0], case .integer(let position) = row[1],
               try cipher.open(binding, context: "replica/binding/v1") == Data(scope.utf8)
         else { throw ReceiptStoreError.authenticationFailed }
@@ -1508,7 +1552,9 @@ extension ReceiptStore {
         try database.transaction {
             _ = try replicaPosition(scope)
             guard let row = try database.run("""
-                SELECT p.id FROM replica_pending p JOIN active_receipts r ON r.id=p.id ORDER BY p.rowid LIMIT 1
+                SELECT p.id FROM replica_pending p JOIN active_receipts r ON r.id=p.id
+                WHERE p.id NOT IN (SELECT id FROM replica_removed) AND p.id NOT IN (SELECT id FROM replica_review)
+                ORDER BY p.rowid LIMIT 1
                 """).first else { return nil }
             guard case .text(let raw) = row[0], let id = UUID(uuidString: raw),
                   let record = try load(id) else { throw ReceiptStoreError.corruptStore }
@@ -1534,19 +1580,27 @@ extension ReceiptStore {
                   record.purchaseLinks == nil, record.refundLink == nil, record.positiveRefundConfirmed == nil
             else { throw ReceiptStoreError.editConflict }
             try Self.validateBackupEntry(record, bytes: bytes)
-            if let local = try load(record.id, includingDeleted: true) {
-                guard try load(record.id) != nil, local.asset == record.asset, local.original == record.original,
-                      local.createdAt == record.createdAt else { throw ReceiptStoreError.editConflict }
+            let local = try load(record.id, includingDeleted: true)
+            if let removed = try deletion(record.id) {
+                if !removed.covers(record) {
+                    try saveReview(.init(local: local, incoming: record, removed: removed), position: position)
+                }
+            } else if let local {
                 try Self.verifyAsset(local, db: database, cipher: cipher)
+                guard local.asset == record.asset, local.original == record.original, local.createdAt == record.createdAt
+                else { throw ReceiptStoreError.editConflict }
                 if !local.revisions.starts(with: record.revisions) {
-                    guard record.revisions.starts(with: local.revisions), local.splitPlan == nil,
-                          local.purchaseLinks == nil, local.refundLink == nil,
-                          local.positiveRefundConfirmed == nil, try savedEdit(for: record.id) == nil
-                    else { throw ReceiptStoreError.editConflict }
-                    var merged = record
-                    merged.organization = local.organization
-                    try database.run("UPDATE receipts SET payload=?, updated_at=? WHERE id=?",
-                        [.blob(try encode(merged)), .integer(try Self.milliseconds(merged.updatedAt)), .text(merged.id.uuidString)])
+                    if try load(record.id) != nil, record.revisions.starts(with: local.revisions),
+                       local.splitPlan == nil, local.purchaseLinks == nil, local.refundLink == nil,
+                       local.positiveRefundConfirmed == nil, try savedEdit(for: record.id) == nil,
+                       try !needsReview(record.id) {
+                        var merged = record
+                        merged.organization = local.organization
+                        try database.run("UPDATE receipts SET payload=?, updated_at=? WHERE id=?",
+                            [.blob(try encode(merged)), .integer(try Self.milliseconds(merged.updatedAt)), .text(merged.id.uuidString)])
+                    } else {
+                        try saveReview(.init(local: local, incoming: record, removed: nil), position: position)
+                    }
                 }
             } else {
                 try insertBackupEntry(record, bytes: bytes)
@@ -1556,6 +1610,211 @@ extension ReceiptStore {
             }
             try fault?(.beforeCommit)
             try database.run("UPDATE replica_state SET position=? WHERE slot=1", [.integer(position)])
+        }
+    }
+
+    struct ReplicaRemoval: Codable, Sendable, Equatable {
+        let id, asset: UUID
+        let history: [UUID]
+
+        func covers(_ record: ReceiptRecord) -> Bool {
+            id == record.id && asset == record.asset.id && history.starts(with: record.revisions.map(\.id))
+        }
+    }
+
+    struct ReplicaReview: Codable, Sendable {
+        let local, incoming: ReceiptRecord?
+        let removed: ReplicaRemoval?
+    }
+
+    private func hasReplica() throws -> Bool {
+        try database.integer("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='replica_removed'") == 1
+    }
+
+    func pauseReplica() throws {
+        try database.run("UPDATE replica_state SET enabled=0")
+    }
+
+    func resumeReplica(scope: String) throws {
+        try database.transaction {
+            try database.run("UPDATE replica_state SET enabled=1")
+            _ = try replicaPosition(scope)
+        }
+    }
+
+    private func needsReview(_ id: UUID) throws -> Bool {
+        try !database.run("SELECT 1 FROM replica_review WHERE id=? LIMIT 1", [.text(id.uuidString)]).isEmpty
+    }
+
+    private func saveReview(_ review: ReplicaReview, position: Int64) throws {
+        guard let id = review.incoming?.id ?? review.removed?.id else { throw ReceiptStoreError.corruptStore }
+        let payload = try cipher.seal(JSONEncoder().encode(review), context: "review/v1/\(id)/\(position)")
+        try database.run("INSERT OR IGNORE INTO replica_review VALUES(?,?,?)",
+                         [.text(id.uuidString), .integer(position), .blob(payload)])
+    }
+
+    func replicaReviews(scope: String, id: UUID) throws -> [ReplicaReview] {
+        _ = try replicaPosition(scope)
+        return try database.run("SELECT position,payload FROM replica_review WHERE id=? ORDER BY position",
+                                [.text(id.uuidString)]).map { row in
+            guard case .integer(let position) = row[0], case .blob(let data) = row[1] else { throw ReceiptStoreError.corruptStore }
+            return try JSONDecoder().decode(ReplicaReview.self, from: cipher.open(data, context: "review/v1/\(id)/\(position)"))
+        }
+    }
+
+    private func deletion(_ id: UUID) throws -> ReplicaRemoval? {
+        guard let row = try database.run("SELECT marker FROM replica_removed WHERE id=?", [.text(id.uuidString)]).first else { return nil }
+        guard case .blob(let data) = row[0] else { throw ReceiptStoreError.corruptStore }
+        return try JSONDecoder().decode(ReplicaRemoval.self, from: cipher.open(data, context: "removed/v1/\(id)"))
+    }
+
+    private func retire(_ marker: ReplicaRemoval, pending: Bool) throws {
+        let data = try cipher.seal(JSONEncoder().encode(marker), context: "removed/v1/\(marker.id)")
+        try database.run("INSERT INTO replica_removed VALUES(?,?,?)",
+                         [.text(marker.id.uuidString), .blob(data), .integer(pending ? 1 : 0)])
+    }
+
+    private func markReplicaDeletion(_ id: UUID) throws {
+        guard try hasReplica(), try deletion(id) == nil, let record = try load(id, includingDeleted: true) else { return }
+        try retire(.init(id: id, asset: record.asset.id, history: record.revisions.map(\.id)), pending: true)
+    }
+
+    func pendingRemovals(scope: String) throws -> [ReplicaRemoval] {
+        _ = try replicaPosition(scope)
+        return try database.run("SELECT id FROM replica_removed WHERE pending=1").map { row in
+            guard case .text(let text) = row[0], let id = UUID(uuidString: text),
+                  let marker = try deletion(id) else { throw ReceiptStoreError.corruptStore }
+            return marker
+        }
+    }
+
+    // Fetch the permanent retirement set before any record replay, even for a fresh replica.
+    func applyRemoval(scope: String, marker: ReplicaRemoval) throws {
+        try database.transaction {
+            _ = try replicaPosition(scope)
+            let id = marker.id
+            if try deletion(id) != nil {
+                try database.run("UPDATE replica_removed SET pending=0 WHERE id=?", [.text(id.uuidString)])
+                return
+            }
+            try retire(marker, pending: false)
+            guard let local = try load(id, includingDeleted: true) else { return }
+            if try !marker.covers(local) || savedEdit(for: id) != nil || needsReview(id) {
+                try saveReview(.init(local: local, incoming: nil, removed: marker), position: 0)
+            } else if try load(id) != nil {
+                _ = try trashInsideTransaction([local], now: .now, permit: ReceiptOperationPermit())
+            }
+        }
+    }
+
+    // Compare the last agreed snapshot before replacing any linked state. Device notification
+    // tokens and schedules never enter this representation.
+    struct ReplicaLinks: Codable, Equatable, Sendable {
+        struct Anchor: Codable, Equatable, Sendable {
+            let asset, revision: UUID
+            let digest: Data
+        }
+        struct Details: Codable, Equatable, Sendable {
+            var split: ReceiptSplitPlan?
+            var refund: ReceiptRefundLink?
+            var confirmed: Bool?
+            var deadline: ReceiptDate?
+            var handled: Date?
+        }
+        var anchors: [UUID: Anchor] = [:]
+        var details: [UUID: Details] = [:]
+        var wallets: [ReceiptWalletCollection] = []
+        var shopping = ShoppingList()
+    }
+
+    private func linkedSnapshot() throws -> ReplicaLinks {
+        var result = ReplicaLinks()
+        result.wallets = try walletCollections()
+        result.shopping = try shoppingList()
+        let reminders = try returnReminders()
+        for row in try database.run("SELECT id FROM active_receipts") {
+            guard case .text(let raw) = row[0], let id = UUID(uuidString: raw),
+                  let record = try load(id), try !needsReview(id), try deletion(id) == nil
+            else { throw ReceiptStoreError.editConflict }
+            result.anchors[id] = .init(asset: record.asset.id, revision: record.current.id, digest: record.asset.sha256)
+            let detail = ReplicaLinks.Details(split: record.splitPlan, refund: record.refundLink,
+                confirmed: record.positiveRefundConfirmed, deadline: reminders[id]?.returnBy, handled: reminders[id]?.handledAt)
+            if detail != .init() { result.details[id] = detail }
+        }
+        return result
+    }
+
+    func replicaLinks(scope: String) throws -> ReplicaLinks {
+        try database.transaction {
+            _ = try replicaPosition(scope)
+            return try linkedSnapshot()
+        }
+    }
+
+    func applyLinks(scope: String, incoming: ReplicaLinks, base: ReplicaLinks) throws {
+        try database.transaction {
+            _ = try replicaPosition(scope)
+            let local = try linkedSnapshot()
+            if local == incoming { return }
+            guard local.anchors == incoming.anchors, local.details == base.details,
+                  local.wallets == base.wallets, local.shopping == base.shopping,
+                  incoming.shopping.isValid, Set(incoming.details.keys).isSubset(of: local.anchors.keys)
+            else { throw ReceiptStoreError.editConflict }
+            var checked = [ReceiptWalletCollection]()
+            for wallet in incoming.wallets {
+                let exclusions = wallet.excludedReceipts ?? []
+                guard wallet.receipts.isDisjoint(with: exclusions),
+                      wallet.receipts.union(exclusions).isSubset(of: local.anchors.keys)
+                else { throw ReceiptStoreError.editConflict }
+                try ReceiptWalletCollectionChange.create(id: wallet.id, title: wallet.title, color: wallet.color,
+                    receipts: wallet.receipts, rule: wallet.rule).apply(to: &checked)
+            }
+            for item in incoming.shopping.items {
+                if let purchase = item.purchase {
+                    guard let owner = try load(purchase.receiptID),
+                          owner.current.fields.items.contains(where: { $0.id == purchase.lineID })
+                    else { throw ReceiptStoreError.editConflict }
+                }
+            }
+            let reminders = try returnReminders()
+            for id in Set(local.details.keys).union(incoming.details.keys) {
+                guard var record = try load(id) else { throw ReceiptStoreError.editConflict }
+                let detail = incoming.details[id] ?? .init()
+                record.splitPlan = detail.split
+                record.refundLink = detail.refund
+                record.positiveRefundConfirmed = detail.confirmed
+                if let plan = detail.split {
+                    let items = Set(record.current.fields.items.map(\.id))
+                    guard Set(plan.assignments.keys).isSubset(of: items),
+                          Set(plan.policies.map(\.id)).isSubset(of: record.current.fields.adjustments.map(\.id)),
+                          plan.policies.allSatisfy({ $0.target != .selectedPurchases || Set($0.selectedIDs).isSubset(of: items) })
+                    else { throw ReceiptStoreError.editConflict }
+                    if let finalized = plan.finalizedRevision {
+                        guard finalized == record.current.id else { throw ReceiptStoreError.editConflict }
+                        _ = try ReceiptSplitEngine.compute(record, plan: plan)
+                    }
+                }
+                if let link = detail.refund {
+                    guard var purchase = try load(link.purchaseID), link.matches(purchase) else { throw ReceiptStoreError.editConflict }
+                    purchase.refundLink = incoming.details[purchase.id]?.refund
+                    purchase.positiveRefundConfirmed = incoming.details[purchase.id]?.confirmed
+                    guard ReceiptRefundLink.canLink(record, to: purchase) else { throw ReceiptStoreError.editConflict }
+                }
+                if detail != local.details[id] {
+                    try database.run("UPDATE receipts SET payload=? WHERE id=?", [.blob(try encode(record)), .text(id.uuidString)])
+                    if let date = detail.deadline {
+                        let old = reminders[id]
+                        let retain = old?.returnBy == date && old?.handledAt == detail.handled
+                        try writeReturnReminder(.init(token: retain ? (old?.token ?? UUID()) : UUID(), returnBy: date,
+                            notifyAt: retain ? old?.notifyAt : nil, handledAt: detail.handled), for: id)
+                    } else {
+                        guard detail.handled == nil else { throw ReceiptStoreError.editConflict }
+                        try writeReturnReminder(nil, for: id)
+                    }
+                }
+            }
+            try writeWalletCollections(incoming.wallets)
+            try writeShoppingList(incoming.shopping)
         }
     }
 }

@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-06 · Offline conflicts, deletion and linked records
+
+iPhone 15 Pro Simulator passed 8 replica, 2 recovery and 36 backup tests. Covered divergent histories, retirement before replay, late editing, pause across restart, independent archive recovery and transactional linked data. [Offline scope and remaining gates](docs/PHASE41_DATA_SAFETY.md#p41-06--conflicts-deletion-and-linked-data). No live account or device use. P41-07 pending approval.
+
 ## P41-05 · Incremental replay, offline prototype
 
 Two disposable stores with separate keys exercised initial merge, offline edits, stale acknowledgments, close/reopen, rollback, duplicate delivery, corruption, simulated quota and storage failures, a padded 16 MiB image and conflicting revisions. iPhone 15 Pro Simulator passed 4 replay, 2 recovery and 36 backup tests. No live transport, device install or production enrollment. [Limitations](docs/PHASE41_DATA_SAFETY.md#p41-05--incremental-sync-with-offline-replay). P41-06 pending approval.
