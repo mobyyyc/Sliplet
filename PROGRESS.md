@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-04 · Private sync feasibility
+
+[Recovery decision](docs/P41_04_PRIVATE_SYNC.md). Fresh-reader decryption and rejection checks passed with fictional data in memory. iPhone 15 Pro Simulator passed 2 recovery and 36 backup tests. No app or entitlement changes. Live sync stays blocked pending provisioning, review and full enrollment drill. P41-05 may proceed offline after approval.
+
 ## P41-03A · Storage management
 
 Settings → Storage measures local data and device free space. Largest Receipts supports opening a receipt and moving a confirmed batch to Recently Deleted. Cleanup is limited to inactive, marked staging directories from earlier sessions. Changed files are skipped and usage is measured again.

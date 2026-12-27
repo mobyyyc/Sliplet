@@ -1,6 +1,6 @@
 # Phase 41 · Data safety and sync
 
-P41-01 through P41-03A implemented. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
+P41-01 through P41-04 complete. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
 
 ## Starting point
 
@@ -44,6 +44,8 @@ Largest Receipts sorts originals by file size and opens the selected receipt. Se
 Clear Temporary Files appears only for eligible data. Only previous-session backup and reimbursement staging folders with the expected two UUIDs, untouched for 24 hours, qualify. Skip links, unknown and current-session paths. Recheck the identity, size and modification time immediately before removal. Report skipped folders and remeasure rather than reporting predicted savings. Do not clear waiting imports or exported copies. Unmarked legacy directories are outside this manual cleanup.
 
 ### P41-04 · Private sync feasibility and recovery decision
+
+[Decision and remaining gates](P41_04_PRIVATE_SYNC.md) · Local prototype only. Keep real sync disabled.
 
 Evaluate a private CloudKit database with [CKSyncEngine](https://developer.apple.com/documentation/cloudkit/cksyncengine). Use a local fake transport first. Keep the database key device-only. Document payload and metadata exposure, independent recovery or device enrollment, key loss, revocation and account switching. Require a reviewed recovery design and a new-device decryption drill before enabling real writes. No credentials, raw database files, notifications, temporary imports or diagnostic exports in sync. Keep manual backup independent. If provisioning or recovery is unresolved, keep sync disabled and report the gap.
 
