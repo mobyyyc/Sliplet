@@ -348,10 +348,10 @@ struct ReceiptHome: View {
                 Text("A saved receipt has the same store, date, total and receipt lines. If these are separate purchases, you can keep both.")
             }
         }
-        .alert("Delete this receipt?", isPresented: $delete) {
-            Button("Delete receipt and original", role: .destructive) { if let deleteTarget { workspace.deleteReceipt(deleteTarget) }; deleteTarget = nil }
+        .alert("Move to Recently Deleted?", isPresented: $delete) {
+            Button("Move to Recently Deleted", role: .destructive) { if let deleteTarget { workspace.deleteReceipt(deleteTarget) }; deleteTarget = nil }
             Button("Cancel", role: .cancel) { deleteTarget = nil }
-        } message: { Text("This removes all revisions and the original from this app. Copies in Photos or Files remain there.") }
+        } message: { Text("You can recover this receipt and its original in Settings for 30 days. New backups won’t include them.") }
         .sheet(item: $workspace.detailLine) { line in
             ReceiptFocusedCorrectionView(workspace: workspace, check: line.check, detailLine: line)
         }

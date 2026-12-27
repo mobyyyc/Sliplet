@@ -80,6 +80,11 @@ actor ReceiptStore {
             guard check.count == 1,
                   case .text("ok") = check[0][0],
                   try db.run("PRAGMA foreign_key_check").isEmpty else { throw ReceiptStoreError.corruptStore }
+            // Only this connection needs the view. Existing stores require no migration.
+            try db.run("""
+                CREATE TEMP VIEW active_receipts AS SELECT * FROM main.receipts r
+                WHERE NOT EXISTS (SELECT 1 FROM main.metadata m WHERE m.name = 'trash/' || r.id)
+                """)
             return (db, cipher)
         } catch {
             try? db.close()
@@ -203,8 +208,9 @@ actor ReceiptStore {
         return try cipher.open(data, context: ReceiptStoreCipher.assetContext(record.asset.id, owner: record.id))
     }
 
-    private func load(_ id: UUID) throws -> ReceiptRecord? {
-        let rows = try database.run("SELECT payload FROM receipts WHERE id = ?", [.text(id.uuidString)])
+    private func load(_ id: UUID, includingDeleted: Bool = false) throws -> ReceiptRecord? {
+        let table = includingDeleted ? "receipts" : "active_receipts"
+        let rows = try database.run("SELECT payload FROM \(table) WHERE id = ?", [.text(id.uuidString)])
         guard let row = rows.first else { return nil }
         guard case .blob(let data) = row[0] else { throw ReceiptStoreError.corruptStore }
         return try Self.decode(data, id: id, cipher: cipher)
@@ -222,7 +228,7 @@ actor ReceiptStore {
     /// Decrypted snapshots for later local history/search. No plaintext index is created here.
     func receipts() throws -> [ReceiptRecord] {
         try database.transaction {
-            try database.run("SELECT id, payload FROM receipts ORDER BY updated_at DESC, id").map { row in
+            try database.run("SELECT id, payload FROM active_receipts ORDER BY updated_at DESC, id").map { row in
                 guard case .text(let text) = row[0], let id = UUID(uuidString: text),
                       case .blob(let data) = row[1] else { throw ReceiptStoreError.corruptStore }
                 let record = try Self.decode(data, id: id, cipher: cipher)
@@ -685,10 +691,11 @@ actor ReceiptStore {
     }
 
     private func checkIsNotOriginalPurchase(_ record: ReceiptRecord, permit: ReceiptOperationPermit) throws {
+        // A recoverable refund must not become a refund of another refund on restore.
         for row in try database.run("SELECT id FROM receipts WHERE id <> ?", [.text(record.id.uuidString)]) {
             try permit.check()
             guard case .text(let text) = row[0], let id = UUID(uuidString: text) else { throw ReceiptStoreError.corruptStore }
-            if try load(id)?.refundLink?.matches(record) == true {
+            if try load(id, includingDeleted: true)?.refundLink?.matches(record) == true {
                 throw ReceiptRefundLinkError.isOriginalPurchase
             }
         }
@@ -849,7 +856,7 @@ actor ReceiptStore {
         try database.transaction(permit: permit) {
             for id in change.referencedReceipts {
                 try permit?.check()
-                let rows = try database.run("SELECT 1 FROM receipts WHERE id = ?", [.text(id.uuidString)])
+                let rows = try database.run("SELECT 1 FROM active_receipts WHERE id = ?", [.text(id.uuidString)])
                 guard !rows.isEmpty else { throw ReceiptStoreError.notFound }
             }
             var wallets = try walletCollections()
@@ -874,10 +881,109 @@ actor ReceiptStore {
 
     /// Hard local user deletion, never a sync tombstone. Cascade removes the owned original asset.
     /// Idempotent so retrying after interrupted UI feedback is safe.
+    struct DeletedReceipt: Identifiable, Codable, Equatable, Sendable {
+        let id: UUID
+        let token: UUID
+        let expires: Date
+        let merchant: String?
+        let purchaseDate: ReceiptDate?
+        let total: ReceiptMoney?
+        let assignments: [UUID: Bool]
+        let reminder: ReceiptReturnReminder?
+    }
+
+    private func trashEntries() throws -> [DeletedReceipt] {
+        try database.run("SELECT name, value FROM metadata WHERE name GLOB 'trash/*'").map { row in
+            guard case .text(let name) = row[0], case .blob(let sealed) = row[1] else { throw ReceiptStoreError.corruptStore }
+            let bytes = try cipher.open(sealed, context: "Sliplet/v1/" + name)
+            let entry = try JSONDecoder().decode(DeletedReceipt.self, from: bytes)
+            guard name == "trash/" + entry.id.uuidString else { throw ReceiptStoreError.corruptStore }
+            return entry
+        }
+    }
+
+    @discardableResult
+    func moveToTrash(_ expected: ReceiptRecord, now: Date = .now, permit: ReceiptOperationPermit) throws -> DeletedReceipt {
+        try database.transaction(permit: permit) {
+            let id = expected.id
+            guard let record = try load(id), record == expected else { throw ReceiptStoreError.editConflict }
+            var wallets = try walletCollections()
+            var assignments = [UUID: Bool]()
+            for i in wallets.indices {
+                if wallets[i].receipts.contains(id) { assignments[wallets[i].id] = true }
+                if wallets[i].excludedReceipts?.contains(id) == true { assignments[wallets[i].id] = false }
+                wallets[i].forgetReceipt(id)
+            }
+            if !assignments.isEmpty { try writeWalletCollections(wallets) }
+            let reminder = try returnReminders()[id]
+            if reminder != nil { try writeReturnReminder(nil, for: id) }
+            let fields = record.current.fields
+            let entry = DeletedReceipt(id: id, token: UUID(), expires: now.addingTimeInterval(30 * 86400),
+                                       merchant: fields.merchant, purchaseDate: fields.purchaseDate, total: fields.total,
+                                       assignments: assignments, reminder: reminder)
+            let name = "trash/" + id.uuidString
+            let sealed = try cipher.seal(JSONEncoder().encode(entry), context: "Sliplet/v1/" + name)
+            try database.run("INSERT INTO metadata(name,value) VALUES (?,?)", [.text(name), .blob(sealed)])
+            #if DEBUG
+            try fault?(.afterDelete)
+            #endif
+            return entry
+        }
+    }
+
+    private func eraseTrashed(_ id: UUID) throws {
+        try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
+        try database.run("DELETE FROM metadata WHERE name IN (?,?)",
+                         [.text("trash/" + id.uuidString), .text(Self.savedEditPrefix + id.uuidString)])
+    }
+
+    func recentlyDeleted(now: Date = .now, permit: ReceiptOperationPermit) throws -> [DeletedReceipt] {
+        try database.transaction(permit: permit) {
+            let entries = try trashEntries()
+            for entry in entries where entry.expires <= now {
+                try permit.check()
+                try eraseTrashed(entry.id)
+            }
+            return entries.filter { $0.expires > now }.sorted { $0.expires > $1.expires }
+        }
+    }
+
+    enum TrashAction: Sendable { case restore, erase }
+    func changeTrash(_ expected: DeletedReceipt, action: TrashAction, now: Date = .now,
+                     permit: ReceiptOperationPermit) throws {
+        try database.transaction(permit: permit) {
+            guard let entry = try trashEntries().first(where: { $0.token == expected.token && $0.id == expected.id })
+            else { throw ReceiptStoreError.editConflict }
+            let id = entry.id
+            switch action {
+            case .erase:
+                try eraseTrashed(id)
+            case .restore:
+                guard entry.expires > now, let record = try load(id, includingDeleted: true) else { throw ReceiptStoreError.notFound }
+                try Self.verifyAsset(record, db: database, cipher: cipher)
+                var wallets = try walletCollections()
+                let old = wallets
+                for i in wallets.indices {
+                    if let include = entry.assignments[wallets[i].id] { wallets[i].assign([id], include: include) }
+                }
+                if wallets != old { try writeWalletCollections(wallets) }
+                if let reminder = entry.reminder {
+                    try writeReturnReminder(.init(token: UUID(), returnBy: reminder.returnBy,
+                                                  notifyAt: nil, handledAt: reminder.handledAt), for: id)
+                }
+                try database.run("DELETE FROM metadata WHERE name = ?", [.text("trash/" + id.uuidString)])
+            }
+            #if DEBUG
+            try fault?(.beforeCommit)
+            #endif
+        }
+    }
+
     func delete(id: UUID, permit: ReceiptOperationPermit? = nil) throws {
         try permit?.check()
         try database.transaction(permit: permit) {
             try permit?.check()
+            try database.run("DELETE FROM metadata WHERE name = ?", [.text("trash/" + id.uuidString)])
             _ = try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.returnReminderPrefix + id.uuidString)])
@@ -901,7 +1007,7 @@ actor ReceiptStore {
             try database.run("DELETE FROM receipts")
             try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.savedEditPrefix + "*")])
             try database.run("DELETE FROM metadata WHERE name GLOB ?", [.text(Self.returnReminderPrefix + "*")])
-            try database.run("DELETE FROM metadata WHERE name = 'wallet-collections'")
+            try database.run("DELETE FROM metadata WHERE name = 'wallet-collections' OR name GLOB 'trash/*'")
         }
     }
 
@@ -935,7 +1041,7 @@ actor ReceiptStore {
         guard !FileManager.default.fileExists(atPath: url.path) else { throw ReceiptBackupError.unavailable }
         do {
             try database.transaction(permit: permit) {
-                let rows = try database.run("SELECT id FROM receipts ORDER BY updated_at DESC, id")
+                let rows = try database.run("SELECT id FROM active_receipts ORDER BY updated_at DESC, id")
                 let writer = try ReceiptBackupArchive.Writer(url: url, password: password)
                 let manifest = EvaluationManifest(format: "sliplet-evaluation-v1", count: rows.count)
                 try writer.write(JSONEncoder().encode(manifest), maximum: 1024, permit: permit)
@@ -961,7 +1067,7 @@ actor ReceiptStore {
     // prefixes, in stable order. Original assets are immutable and owned by the record.
     private func backupRevision() throws -> Data {
         let rows = try database.run("""
-            SELECT id, substr(payload,1,12) FROM receipts
+            SELECT id, substr(payload,1,12) FROM active_receipts
             UNION ALL
             SELECT name, substr(value,1,12) FROM metadata
             WHERE name IN ('wallet-settings','shopping-list','wallet-collections')
@@ -987,7 +1093,7 @@ actor ReceiptStore {
         try database.transaction {
             let history = try backupHistory()
             let changed = try history.map { $0.snapshot.revision != (try backupRevision()) } ?? false
-            let edits = try database.integer("SELECT count(*) FROM metadata WHERE name GLOB 'receipt-edit/*'")
+            let edits = try database.integer("SELECT count(*) FROM active_receipts WHERE 'receipt-edit/' || id IN (SELECT name FROM metadata)")
             return BackupStatus(history: history, changed: changed, unfinishedEdits: Int(edits))
         }
     }
@@ -1021,7 +1127,7 @@ actor ReceiptStore {
         guard !FileManager.default.fileExists(atPath: url.path) else { throw ReceiptBackupError.unavailable }
         do {
             return try database.transaction(permit: permit) {
-                let count = try database.integer("SELECT count(*) FROM receipts")
+                let count = try database.integer("SELECT count(*) FROM active_receipts")
                 guard count <= ReceiptBackupArchive.maximumReceipts else { throw ReceiptBackupError.limit }
                 let list = try shoppingList()
                 let wallets = try walletCollections()
@@ -1038,7 +1144,7 @@ actor ReceiptStore {
                 try writer.write(JSONEncoder().encode(manifest), maximum: 16_384, permit: permit)
                 // Query identities only. Never load every encrypted image into memory at once.
                 progress?.update(.encrypting, 0, of: Int(count))
-                for (index, row) in try database.run("SELECT id FROM receipts ORDER BY id").enumerated() {
+                for (index, row) in try database.run("SELECT id FROM active_receipts ORDER BY id").enumerated() {
                     try autoreleasepool {
                         try permit.check()
                         guard case .text(let text) = row[0], let id = UUID(uuidString: text), let record = try load(id) else {
@@ -1212,6 +1318,7 @@ actor ReceiptStore {
     private func backupMergePlan(_ prepared: ReceiptPreparedBackup, staged: ReceiptSQLiteDatabase,
                                  stagingCipher: ReceiptStoreCipher, permit: ReceiptOperationPermit)
         throws -> (preview: ReceiptBackupPreview, shoppingList: ShoppingList?, wallets: [ReceiptWalletCollection]?) {
+        let deletedIDs = Set(try trashEntries().map(\.id))
         let rows = try staged.run("SELECT id FROM receipts ORDER BY id")
         guard rows.count == prepared.manifest.receiptCount else { throw ReceiptBackupError.invalidArchive }
         var added = 0, skipped = 0, conflicts = 0
@@ -1224,12 +1331,12 @@ actor ReceiptStore {
                   let payloadRow = try staged.run("SELECT payload FROM receipts WHERE id = ?", [.text(text)]).first,
                   case .blob(let payload) = payloadRow[0] else { throw ReceiptBackupError.invalidArchive }
             let incoming = try Self.decode(payload, id: id, cipher: stagingCipher)
-            if let existing = try load(id) {
+            if let existing = try load(id, includingDeleted: true) {
                 // Respect local edits, including a reminder explicitly removed after export.
                 returns.removeValue(forKey: id)
                 skipped += 1
                 if incoming != existing { conflicts += 1 }
-                if incoming.asset != existing.asset { unrelatedReceiptIDs.insert(id) }
+                if incoming.asset != existing.asset || deletedIDs.contains(id) { unrelatedReceiptIDs.insert(id) }
             } else {
                 guard try database.run("SELECT id FROM assets WHERE id = ?", [.text(incoming.asset.id.uuidString)]).isEmpty else {
                     throw ReceiptBackupError.assetCollision
@@ -1295,7 +1402,7 @@ actor ReceiptStore {
                     try autoreleasepool {
                         try permit.check()
                         guard case .text(let text) = row[0], let id = UUID(uuidString: text) else { throw ReceiptBackupError.invalidArchive }
-                        if try load(id) != nil { return }
+                        if try load(id, includingDeleted: true) != nil { return }
                         guard let payloadRow = try staged.run("SELECT payload FROM receipts WHERE id = ?", [.text(text)]).first,
                               case .blob(let payload) = payloadRow[0] else { throw ReceiptBackupError.invalidArchive }
                         let record = try Self.decode(payload, id: id, cipher: stagingCipher)

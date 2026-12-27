@@ -190,6 +190,12 @@ import CryptoKit
         let linked = try await source.saveRefundLink(refund: refund, change: .link(to: purchase), permit: permit)
         XCTAssertEqual(linked.refundLink, .init(purchase: purchase))
         XCTAssertEqual(linked.revisions, refund.revisions)
+        let deleted = try await source.moveToTrash(purchase, permit: permit)
+        try await source.changeTrash(deleted, action: .restore, permit: permit)
+        let recoveredPurchase = try await source.receipt(id: purchase.id)
+        let restoredRefund = try await source.receipt(id: linked.id)
+        XCTAssertEqual(recoveredPurchase, purchase)
+        XCTAssertEqual(restoredRefund, linked)
         XCTAssertEqual(ReceiptRefundLink.totalRefunded([linked], for: purchase)?.minorUnits, 450)
         do {
             _ = try await source.saveRefundLink(refund: linked, change: .link(to: duplicatePurchase), permit: permit)
@@ -541,6 +547,98 @@ import CryptoKit
         let checkpoint = try await target.readPendingImport().0
         XCTAssertEqual(checkpoint, separate)
         try await target.close()
+    }
+
+    func testTrashPreservesSplitOverridesAndOriginalButStaysOutOfBackup() async throws {
+        let source = try store(), permit = ReceiptOperationPermit()
+        let saved = try await record(source, finalized: true)
+        let included = UUID(), excluded = UUID()
+        _ = try await source.changeWalletCollections(.create(id: included, title: "Include", color: .black, receipts: [saved.id]))
+        _ = try await source.changeWalletCollections(.create(id: excluded, title: "Exclude", color: .ivory, receipts: []))
+        let wallets = try await source.changeWalletCollections(.assign(receipts: [saved.id], changes: [excluded: false]))
+        let date = try ReceiptDate(year: 2031, month: 3, day: 8)
+        try await source.setReturnReminder(.init(token: UUID(), returnBy: date, notifyAt: .distantFuture), for: saved.id)
+        let old = try await prepare(backup(source))
+        let entry = try await source.moveToTrash(saved, permit: permit)
+        let hidden = try await source.receipt(id: saved.id)
+        XCTAssertNil(hidden)
+        do { _ = try await source.originalImage(receiptID: saved.id); XCTFail("Hidden original accessible") }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .notFound) }
+        let current = try await prepare(backup(source))
+        XCTAssertEqual(current.manifest.receiptCount, 0)
+        XCTAssertNil(current.manifest.returnCount)
+        let preview = try await source.previewBackup(old, permit: permit)
+        XCTAssertEqual(preview.skipped, 1)
+        _ = try await source.mergeBackup(old, expected: preview, permit: permit)
+        let active = try await source.receipts()
+        XCTAssertTrue(active.isEmpty)
+        let folder = await source.directory
+        try await source.close()
+        let reopened = try ReceiptStore(directory: folder, keyProvider: ReceiptBackupTemporaryKey(bytes: Data(repeating: 0x41, count: 32)))
+        let trash = try await reopened.recentlyDeleted(permit: permit)
+        XCTAssertEqual(trash, [entry])
+        try await reopened.changeTrash(entry, action: .restore, permit: permit)
+        let recovered = try await reopened.receipt(id: saved.id)
+        let image = try await reopened.originalImage(receiptID: saved.id)
+        let restoredWallets = try await reopened.walletCollections()
+        let reminders = try await reopened.returnReminders()
+        XCTAssertEqual(recovered, saved)
+        XCTAssertEqual(image, try SyntheticFixture.imageData())
+        XCTAssertEqual(restoredWallets, wallets)
+        XCTAssertEqual(reminders[saved.id]?.returnBy, date)
+        XCTAssertNil(reminders[saved.id]?.notifyAt)
+        try await reopened.close()
+    }
+
+    func testTrashExpiryStaleEraseAndPurge() async throws {
+        let source = try store(), permit = ReceiptOperationPermit()
+        let first = try await record(source), second = try await record(source)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let previous = try await source.moveToTrash(first, now: start, permit: permit)
+        try await source.changeTrash(previous, action: .restore, now: start, permit: permit)
+        let entry = try await source.moveToTrash(first, now: start, permit: permit)
+        do { try await source.changeTrash(previous, action: .erase, permit: permit); XCTFail("Stale erase") }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .editConflict) }
+        let expiry = start.addingTimeInterval(30 * 86_400)
+        let remaining = try await source.recentlyDeleted(now: expiry.addingTimeInterval(-1), permit: permit)
+        XCTAssertEqual(remaining, [entry])
+        do { try await source.changeTrash(entry, action: .restore, now: expiry, permit: permit); XCTFail("Expired restore") }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .notFound) }
+        let cleared = try await source.recentlyDeleted(now: expiry, permit: permit)
+        XCTAssertTrue(cleared.isEmpty)
+        let other = try await source.receipts()
+        XCTAssertEqual(other, [second])
+        let secondEntry = try await source.moveToTrash(second, permit: permit)
+        try await source.changeTrash(secondEntry, action: .erase, permit: permit)
+        let folder = await source.directory
+        try await source.close()
+        let db = try ReceiptSQLiteDatabase(url: folder.appendingPathComponent("receipts.sqlite"), create: false)
+        XCTAssertEqual(try db.integer("SELECT count(*) FROM assets"), 0)
+        XCTAssertEqual(try db.integer("SELECT count(*) FROM receipts"), 0)
+        XCTAssertEqual(try db.integer("SELECT count(*) FROM metadata WHERE name GLOB 'trash/*'"), 0)
+        try db.close()
+    }
+
+    func testTrashRollbackAndFullErase() async throws {
+        let source = try store(), permit = ReceiptOperationPermit()
+        let saved = try await record(source)
+        let folder = await source.directory
+        try await source.close()
+        let key = ReceiptBackupTemporaryKey(bytes: Data(repeating: 0x41, count: 32))
+        let failing = try ReceiptStore(directory: folder, keyProvider: key) { point in
+            if point == .afterDelete { throw ReceiptStoreError.injectedFailure }
+        }
+        do { try await failing.moveToTrash(saved, permit: permit); XCTFail("Failed move committed") }
+        catch { XCTAssertEqual(error as? ReceiptStoreError, .injectedFailure) }
+        let kept = try await failing.receipt(id: saved.id)
+        XCTAssertEqual(kept, saved)
+        try await failing.close()
+        let reopened = try ReceiptStore(directory: folder, keyProvider: key)
+        try await reopened.moveToTrash(saved, permit: permit)
+        try await reopened.purgeAllReceipts()
+        let remaining = try await reopened.recentlyDeleted(permit: permit)
+        XCTAssertTrue(remaining.isEmpty)
+        try await reopened.close()
     }
 
     func testMixedRecoveryAcrossKeysAndReplayOfOlderBackup() async throws {

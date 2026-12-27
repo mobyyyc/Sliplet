@@ -104,15 +104,20 @@ struct ReceiptBackupView: View {
                     if mode == .export && !workspace.backupBusy {
                         let waiting = workspace.sharedReceiptIDs.count + (workspace.hasPendingImport ? 1 : 0)
                         let edits = workspace.backupStatus?.unfinishedEdits ?? 0
-                        if waiting + edits > 0 || workspace.sharedReceiptError != nil || workspace.backupStatusFailed {
+                        if waiting + edits + workspace.recentlyDeleted.count > 0 || workspace.sharedReceiptError != nil || workspace.backupStatusFailed {
                             Section("Not included") {
+                                if !workspace.recentlyDeleted.isEmpty {
+                                    Text("Recently Deleted: \(workspace.recentlyDeleted.count). Restore these receipts first to include them.")
+                                }
                                 if waiting > 0 { Text("Pending imports: \(waiting)") }
                                 if edits > 0 { Text("Unfinished edits: \(edits)") }
                                 if workspace.sharedReceiptError != nil || workspace.backupStatusFailed {
                                     Text("Some unfinished work could not be counted.")
                                 }
-                                Text("Return to Wallet to review pending items and save drafts before exporting.")
-                                    .foregroundStyle(.secondary)
+                                if waiting + edits > 0 {
+                                    Text("Return to Wallet to review pending items and save drafts before exporting.")
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

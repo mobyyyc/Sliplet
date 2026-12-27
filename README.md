@@ -8,6 +8,7 @@ Sliplet is a native iOS receipt wallet. Import receipts, check each line against
 - Set return reminders from receipt options, then find all deadlines and linked refund amounts in the wallet overview.
 - Mark a return as handled to stop its notifications and keep it in the **Handled** section.
 - Open **Refunds** on a purchase to link finished refund receipts in the same currency and see the refunded total. Choose **Positive totals** when a refund is printed without a minus sign.
+- Recover a deleted receipt in Settings → Recently Deleted within 30 days. New backups omit deleted receipts. Restore them first to include them.
 - Protect the app with Face ID and export password-encrypted backups from Settings. In Encrypted backups, check the last export or use Verify backup to check a file without restoring it.
 
 ## Run on iOS

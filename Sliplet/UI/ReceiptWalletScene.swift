@@ -1735,6 +1735,64 @@ struct ReceiptPreviewPaper: View, Equatable {
     }
 }
 
+private struct RecentlyDeletedView: View {
+    let workspace: ReceiptWorkspace
+    @State private var deletion: ReceiptStore.DeletedReceipt?
+
+    var body: some View {
+        List {
+            if let error = workspace.trashError {
+                Section {
+                    Text(error)
+                    Button("Try again") { Task { await workspace.refreshTrash() } }
+                }
+            }
+            if workspace.recentlyDeleted.isEmpty && workspace.trashError == nil {
+                ContentUnavailableView("No recently deleted receipts", systemImage: "trash",
+                    description: Text("Receipts you delete stay here for 30 days."))
+                    .listRowBackground(Color.clear)
+            } else if !workspace.recentlyDeleted.isEmpty {
+                Section {
+                    ForEach(workspace.recentlyDeleted) { entry in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(entry.merchant ?? "Receipt").font(.headline)
+                            Text([PurchasePresentation.date(entry.purchaseDate), entry.total.map(PurchasePresentation.price)]
+                                .compactMap { $0 }.joined(separator: " · "))
+                            Text("Expires \(entry.expires.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            HStack {
+                                Button("Restore") {
+                                    Task { await workspace.changeTrash(entry, action: .restore) }
+                                }.accessibilityIdentifier("restoreDeletedReceipt")
+                                Spacer()
+                                Button("Delete permanently", role: .destructive) { deletion = entry }
+                                    .accessibilityIdentifier("eraseDeletedReceipt")
+                            }
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                        }.padding(.vertical, 4)
+                    }
+                } footer: {
+                    Text("Receipts stay on this device for 30 days and are excluded from new backups. Restoring keeps return dates with notifications off.")
+                }
+            }
+        }
+        .navigationTitle("Recently Deleted")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await workspace.refreshTrash() }
+        .alert("Permanently delete this receipt?", isPresented: Binding(
+            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+        ), presenting: deletion) { entry in
+            Button("Delete permanently", role: .destructive) {
+                Task { await workspace.changeTrash(entry, action: .erase) }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: { entry in
+            Text("This removes \(entry.merchant ?? "the receipt"), its original and all edits from Sliplet. This can’t be undone. Existing backups and external copies are unchanged.")
+        }
+    }
+}
+
 struct ReceiptWalletSettingsView: View {
     @Bindable var workspace: ReceiptWorkspace
     @Binding var hapticFeedbackEnabled: Bool
@@ -1780,6 +1838,17 @@ struct ReceiptWalletSettingsView: View {
                     } label: {
                         Label("Encrypted backups", systemImage: "lock.doc").labelStyle(SlipSettingsLabel())
                     }.accessibilityIdentifier("backupSettings")
+                    NavigationLink {
+                        RecentlyDeletedView(workspace: workspace)
+                    } label: {
+                        HStack {
+                            Label("Recently Deleted", systemImage: "trash").labelStyle(SlipSettingsLabel())
+                            Spacer()
+                            if workspace.trashError == nil {
+                                Text(workspace.recentlyDeleted.count, format: .number).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.accessibilityIdentifier("recentlyDeleted")
                 }
                 Section("About") {
                     Button("Wallet information", systemImage: "info.circle") { information = true }

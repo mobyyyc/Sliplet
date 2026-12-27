@@ -1,6 +1,6 @@
 # Phase 41 · Data safety and sync
 
-P41-01 and P41-02 implemented. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
+P41-01 through P41-03 implemented. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
 
 ## Starting point
 
@@ -29,7 +29,11 @@ Fix confirmed coverage gaps or show exclusions before export. Persist only a suc
 
 ### P41-03 · Recover accidental deletions
 
-Propose 30 days in Recently Deleted for ordinary receipt deletion. Preserve originals and references, exclude deleted items from totals and search, and support restore. Test linked refunds, splits and wallet membership. Keep explicit permanent deletion and whole-library erase separate. Explain the limits of removing data from independent exported files. Confirm retention policy before migration. Rollback or failed migration must preserve the existing store.
+Ordinary deletion moves a receipt to Settings → Recently Deleted for 30 × 24 hours. The list shows the merchant, date, amount and exact expiry. Restore rejects expired records even if the list was left open. Cleanup runs when the protected store is activated and on entry to Recently Deleted. Early permanent deletion requires separate confirmation. Whole-library purge clears the bin. Previously deleted receipts cannot be recovered by this change.
+
+The original and history remain encrypted in place. An encrypted metadata entry preserves the deletion token, deadline, return state and explicit wallet assignments. A connection-local SQLite view omits these records from the active wallet, search, totals, evaluation and new manual backups. No file conversion or schema rewrite is required. Older builds do not know the filter and must not be used to manage this store while it contains deleted receipts.
+
+Restoration verifies the original and reconnects existing wallets by ID, including rule exceptions. It preserves split and refund evidence. Return dates come back with notifications off. Old backups skip IDs still in the bin. Independent copies in Photos, Files or prior exports are unchanged. Permanent deletion removes the local record and cascading original, not external copies or independently saved shopping entries. SQLite may reuse freed pages.
 
 ### P41-03A · Storage usage and management
 

@@ -159,7 +159,7 @@ import XCTest
         XCTAssertTrue(options.waitForExistence(timeout: 10))
         options.tap()
         app.buttons["delete"].tap()
-        app.buttons["Delete receipt and original"].tap()
+        app.buttons["Move to Recently Deleted"].tap()
         XCTAssertTrue(searchResult.waitForNonExistence(timeout: 10))
         app.navigationBars["Search"].buttons.firstMatch.tap()
         let open = app.buttons["openShoppingList"]

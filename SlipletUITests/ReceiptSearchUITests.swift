@@ -272,7 +272,7 @@ import Vision
         reveal(matches(app).firstMatch, app: app); matches(app).firstMatch.tap(); app.buttons["receiptOptions"].tap(); app.buttons["Unarchive receipt"].tap()
         XCTAssertTrue(app.staticTexts["searchResultCount"].waitForExistence(timeout: 10)); reveal(matches(app).firstMatch, app: app); matches(app).firstMatch.tap()
         app.buttons["receiptOptions"].tap(); app.buttons["delete"].tap(); app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["edit"].exists); app.buttons["receiptOptions"].tap(); app.buttons["delete"].tap(); app.buttons["Delete receipt and original"].tap()
+        XCTAssertTrue(app.buttons["edit"].exists); app.buttons["receiptOptions"].tap(); app.buttons["delete"].tap(); app.buttons["Move to Recently Deleted"].tap()
         XCTAssertTrue(app.staticTexts["searchResultCount"].waitForExistence(timeout: 10)); XCTAssertEqual(app.staticTexts["searchResultCount"].label, "0 receipts")
         app.terminate(); app.launchArguments = ["--t05-synthetic-preview", "resume", "--t05-light"]; app.launch()
         XCTAssertTrue(app.buttons["receiptSearch"].waitForExistence(timeout: 30)); app.buttons["receiptSearch"].tap()

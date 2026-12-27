@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-03 · Recently Deleted
+
+Settings → Recently Deleted restores the original, history, split, linked refunds, surviving wallet overrides and return dates for 30 days. Notifications stay off. New archives omit trashed records. Prior backups cannot silently revive an ID in the bin. Separate permanent deletion, expiry cleanup and whole-library purge remove local originals.
+
+Simulator checks with fictional data: 131 targeted unit tests passed, one physical file-protection test skipped. Coverage includes exact expiry, stale deletion tokens, rollback, reopen, backup replay and asset removal. A UI workflow passed deletion, permanent deletion cancellation and restoration from 2 to 3 saved receipts. Unsigned Release build passed. Xcode reported a simulator diagnostics collection issue after tests. No physical device installation or testing.
+
 ## P41-02 · Backup history and verification
 
 Settings → Encrypted backups shows the last confirmed Files export, changes since that snapshot and verification time for the same archive. Export lists pending work outside the archive. Verify backup uses the full isolated staging path without offering a merge. No archive format change or password retention.

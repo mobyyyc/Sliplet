@@ -272,6 +272,8 @@ final class ReceiptWorkspace {
     var backupPreview: ReceiptBackupPreview?
     var backupExportURL: URL?
     var backupMessage: String?
+    private(set) var recentlyDeleted: [ReceiptStore.DeletedReceipt] = []
+    private(set) var trashError: String?
     private(set) var backupStatus: BackupStatus?
     private(set) var backupStatusFailed = false
     @ObservationIgnored private var pendingBackupSnapshot: BackupSnapshot?
@@ -351,6 +353,10 @@ final class ReceiptWorkspace {
                 let opened = try ReceiptStore(directory: directory, keyProvider: self.keyProvider ?? KeychainReceiptStoreKey())
                 guard self.isCurrent(session) else { try? await opened.close(); return }
                 self.store = opened
+                let trash = try? await opened.recentlyDeleted(permit: lease)
+                guard self.isCurrent(session) else { return }
+                self.recentlyDeleted = trash ?? []
+                self.trashError = trash == nil ? "Couldn’t load Recently Deleted." : nil
                 let records = try await opened.receipts()
                 let settings = try await opened.walletSettings()
                 let wallets = try await opened.walletCollections()
@@ -395,6 +401,7 @@ final class ReceiptWorkspace {
     }
     /// Synchronous revocation precedes any actor hop. Queued writes fail or roll back before commit.
     func suspend() {
+        recentlyDeleted = []; trashError = nil
         backupStatus = nil; backupStatusFailed = false
         stopQuickRead()
         flushImportCheckpoint()
@@ -1791,6 +1798,40 @@ final class ReceiptWorkspace {
         open(record)
     }
 
+    func refreshTrash() async {
+        guard active, !privacyCovered, !saving, let store else { return }
+        let session = sessionID
+        let entries = try? await store.recentlyDeleted(permit: permit)
+        guard isCurrent(session), !saving else { return }
+        if let entries { recentlyDeleted = entries; trashError = nil }
+        else { trashError = "Couldn’t load Recently Deleted." }
+    }
+
+    func changeTrash(_ entry: ReceiptStore.DeletedReceipt, action: ReceiptStore.TrashAction) async {
+        guard active, !privacyCovered, !saving, let store else { return }
+        let session = sessionID, lease = permit
+        saving = true; trashError = nil
+        var committed = false
+        defer { if sessionID == session { saving = false } }
+        do {
+            try await store.changeTrash(entry, action: action, permit: lease)
+            committed = true
+            guard isCurrent(session) else { return }
+            recentlyDeleted.removeAll { $0.token == entry.token }
+            if action == .restore {
+                let wallets = try await store.walletCollections()
+                let reminders = try await store.returnReminders()
+                let records = try await store.receipts()
+                guard isCurrent(session) else { return }
+                customWallets = wallets; returnReminders = reminders; receipts = records
+                notice = nil
+            }
+        } catch {
+            guard isCurrent(session) else { return }
+            trashError = committed ? "Receipt restored. Reopen Sliplet to refresh the wallet." : Self.storageMessage(error)
+        }
+    }
+
     func deleteSelected() { if let selected { deleteReceipt(selected) } }
     func deleteReceipt(_ record: ReceiptRecord) {
         guard active, !saving, let store else { return }
@@ -1800,11 +1841,11 @@ final class ReceiptWorkspace {
         task = Task { [weak self] in
             var committed = false
             do {
-                try await store.delete(id: selected.id, permit: lease)
+                let entry = try await store.moveToTrash(selected, permit: lease)
                 committed = true
                 try lease.check()
                 guard let self, self.isCurrent(session) else { return }
-                // Forget deleted evidence as soon as DELETE commits, independently of list refresh.
+                self.recentlyDeleted.insert(entry, at: 0)
                 self.resetSavedEdit()
                 self.selected = nil; self.image = nil; self.extraction = nil; self.draft = ReceiptReviewDraft()
                 self.readerInput = nil; self.readerRevisionID = nil
@@ -1814,7 +1855,7 @@ final class ReceiptWorkspace {
                 if self.returnReminders?.removeValue(forKey: selected.id) != nil {
                     self.reconcileReturnNotifications()
                 }
-                self.notice = "Receipt and original deleted from this app."
+                self.notice = "Moved to Recently Deleted for 30 days."
                 let records = try await self.refreshedList(store)
                 guard self.isCurrent(session) else { return }
                 self.saving = false; self.receipts = records
@@ -1822,7 +1863,7 @@ final class ReceiptWorkspace {
             catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false
-                if committed { self.notice = "Receipt deleted, but the wallet could not refresh. Reopen the wallet to try again." }
+                if committed { self.notice = "Receipt moved to Recently Deleted, but the wallet could not refresh. Reopen the wallet to try again." }
                 else { self.errorMessage = Self.storageMessage(error); if self.flow == .wallet { self.notice = self.errorMessage } }
             }
         }
