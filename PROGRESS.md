@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-05 · History discovery baseline
+
+[17 fictional pairs and failure analysis](docs/PHASE38_RECEIPTS.md#p38-05--diagnose-missing-history-entries). Discovery surfaced 4 of 12 same products and 1 of 5 distinct products. All 12 approved pairs resolved both ways after explicit simulated decisions. No production behavior changed. Simulator ran 12 purchase link and 6 price tests, 17 passed and the private price test skipped for absent validated input. P38-06 awaits approval.
+
 ## P38-04 · Find and show the original
 
 The search result original button opens the existing evidence viewer with matched line IDs, without opening detail or replacing import state. Multi-select hides it. Capture date (undated) filters missing purchase dates by Sliplet extraction time, without changing purchase fields or wallet rules.

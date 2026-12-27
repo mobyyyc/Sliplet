@@ -50,6 +50,127 @@ import XCTest
                                      b, line: b.current.fields.items[0].id)
     }
 
+    // Freeze discovery separately from identity. Each case is an independent pair
+    // of fictional purchases. A shared code is not ground truth for a shared pack.
+    func testHistoryDiscoveryBaseline() async throws {
+        struct Pair {
+            let scenario: String
+            let left: String
+            let right: String
+            let codes: (String?, String?)
+            let crossStore: Bool
+            let same: Bool
+            let expected: PurchaseLinkEngine.Reason?
+
+            init(_ scenario: String, _ left: String, _ right: String,
+                 codes: (String?, String?) = (nil, nil), crossStore: Bool = false,
+                 same: Bool = true, expected: PurchaseLinkEngine.Reason? = nil) {
+                self.scenario = scenario
+                self.left = left
+                self.right = right
+                self.codes = codes
+                self.crossStore = crossStore
+                self.same = same
+                self.expected = expected
+            }
+        }
+        let cases = [
+            Pair("case and spaces", "Oak Oats 1kg", "OAK   OATS 1KG", expected: .sameStoreDescription),
+            Pair("one code missing", "Elm Rice", "Elm Rice", codes: ("ER7", nil), expected: .sameStoreDescription),
+            Pair("full width", "ＭＩＬＫ", "Milk", expected: .sameStoreDescription),
+            Pair("stable code", "Pine MLK 2%", "Pine Milk 2%", codes: ("a1", "A1"), expected: .sameStoreCode),
+            Pair("abbreviation", "Pine MLK 2%", "Pine Milk 2%"),
+            Pair("translation", "枫叶豆乳", "Maple Soy Milk"),
+            Pair("OCR", "Elm R1ce", "Elm Rice"),
+            Pair("different stores", "Oak Oats 1kg", "Oak Oats 1kg", crossStore: true),
+            Pair("local codes", "Elm Rice", "Elm Rice", codes: ("E7", "R3"), crossStore: true),
+            Pair("changed code", "Elm Rice", "Elm Rice", codes: ("E7", "E8")),
+            Pair("variable weight", "Gala Apples 0.74 kg", "Gala Apples 1.12 kg"),
+            Pair("equivalent multipack", "Oak Tea 6x250mL", "Oak Tea 6 PK 250 ML"),
+            Pair("fat variant", "Pine Milk 1%", "Pine Milk 2%", same: false),
+            Pair("different multipack", "Tea 6x250mL", "Tea 12x250mL", same: false),
+            Pair("code reused for size", "Elm Rice 1kg", "Elm Rice 2kg", codes: ("7", "7"),
+                 same: false, expected: .sameStoreCode),
+            Pair("ambiguous label", "Tea", "Tea", codes: ("T1", "T2"), same: false),
+            Pair("unrelated local code", "Rice", "Soap", codes: ("1", "1"), crossStore: true, same: false)
+        ]
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        var hits = 0, misses = 0, falseHits = 0, excluded = 0, confirmed = 0
+        for (index, fixture) in cases.enumerated() {
+            let a = try await create(store, marker: UInt8(2 * index), code: fixture.codes.0, name: fixture.left)
+            let b = try await create(store, marker: UInt8(2 * index + 1),
+                                     merchant: fixture.crossStore ? "OTHER STORE" : "FICTIONAL STORE",
+                                     code: fixture.codes.1, name: fixture.right)
+            let origin = PurchaseEndpoint(receiptID: a.id, lineID: a.current.fields.items[0].id)
+            let peer = PurchaseEndpoint(receiptID: b.id, lineID: b.current.fields.items[0].id)
+            let reason = candidate(a, b)
+            XCTAssertEqual(reason, fixture.expected, fixture.scenario)
+            XCTAssertEqual(candidate(b, a), reason, fixture.scenario)
+            XCTAssertNil(decision([a, b]), fixture.scenario)
+            let visible = PurchaseHistoryEntry.entries(for: origin, in: [a, b]).contains { $0.id == peer }
+            XCTAssertEqual(visible, reason != nil, fixture.scenario)
+            switch (fixture.same, visible) {
+            case (true, true): hits += 1
+            case (true, false): misses += 1
+            case (false, true): falseHits += 1
+            case (false, false): excluded += 1
+            }
+
+            // Simulate an explicit decision, including pairs discovery cannot find.
+            let verdict: PurchaseLinkDecision.Verdict = fixture.same ? .sameProduct : .differentProduct
+            let pair = try await save(store, a, b, verdict: verdict, pack: .unknown)
+            XCTAssertNil(candidate(pair[0], pair[1]), fixture.scenario)
+            XCTAssertEqual(decision(pair)?.verdict, verdict, fixture.scenario)
+            XCTAssertNil(decision(pair)?.priceEvidence)
+            let linked = PurchaseHistoryEntry.entries(for: origin, in: pair).contains { $0.id == peer }
+            XCTAssertEqual(linked, fixture.same, fixture.scenario)
+            XCTAssertEqual(PurchaseHistoryEntry.entries(for: peer, in: pair).contains { $0.id == origin },
+                           fixture.same, fixture.scenario)
+            if linked { confirmed += 1 }
+        }
+        print("P38-05 pairs=\(cases.count) TP=\(hits) FN=\(misses) FP=\(falseHits) TN=\(excluded) explicitSameVisible=\(confirmed)")
+        try await store.close()
+    }
+
+    func testHistoryRejectsDuplicateScansAndStaleManualEvidence() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        let a = try await create(store, marker: 1)
+        let origin = PurchaseEndpoint(receiptID: a.id, lineID: a.current.fields.items[0].id)
+        let duplicate = try await create(store, marker: 1)
+        let refund = try await create(store, marker: 2, amount: -500)
+        for invalid in [duplicate, refund] {
+            XCTAssertTrue(PurchaseHistoryEntry.entries(for: origin, in: [a, invalid]).isEmpty)
+            do {
+                _ = try await save(store, a, invalid)
+                XCTFail("Ineligible purchase was linked")
+            } catch ReceiptValidationError.invalidEvidence {}
+        }
+
+        let b = try await create(store, marker: 3, merchant: "OTHER STORE")
+        let pair = try await save(store, a, b, pack: .unknown)
+        XCTAssertTrue(PurchaseHistoryEntry.entries(for: origin, in: [pair[0], b]).isEmpty)
+        var fields = b.current.fields
+        fields.items[0].description = "Different purchase"
+        let edited = try await store.revise(id: b.id, expectedRevision: b.current.id, fields: fields)
+        XCTAssertNil(decision([pair[0], edited]))
+        XCTAssertTrue(PurchaseHistoryEntry.entries(for: origin, in: [pair[0], edited]).isEmpty)
+
+        let c = try await create(store, marker: 4)
+        let rejected = try await save(store, pair[0], c, verdict: .differentProduct, pack: .unknown)
+        var corrected = c.current.fields
+        corrected.purchaseDate = nil
+        let changed = try await store.revise(id: c.id, expectedRevision: c.current.id, fields: corrected)
+        XCTAssertNil(decision([rejected[0], changed]))
+        XCTAssertNotNil(candidate(rejected[0], changed), "The raw matcher sees a matching code again")
+        XCTAssertTrue(PurchaseHistoryEntry.entries(for: origin, in: [rejected[0], changed]).isEmpty,
+                      "History must still honor an explicit exclusion after a revision")
+        try await store.close()
+    }
+
     func testDiscoveryNeverConfirmsIdentityOrEquatesAmounts() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -231,7 +352,9 @@ import XCTest
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try ReceiptStore(directory: directory, keyProvider: Key())
-        let a = try await create(store, marker: 1), b = try await create(store, marker: 2)
+        let a = try await create(store, marker: 1)
+        let b = try await create(store, marker: 2, merchant: "OTHER STORE", code: "OTHER-1")
+        XCTAssertNil(candidate(a, b))
         try await store.close()
         let workspace = ReceiptWorkspace(directory: directory, keyProvider: Key())
         workspace.activate(protectedDataAvailable: true)

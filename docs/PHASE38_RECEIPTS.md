@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 through P38-04 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-05 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -30,7 +30,19 @@ Preserve existing search, match context, wallet scope, filters and return positi
 
 ## P38-05 · Diagnose missing History entries
 
-Build a fictional regression set for abbreviations, multilingual names, OCR differences, different stores, store-specific codes, variants, weighted goods, multipacks and duplicate scans. Measure current suggestions separately from confirmed links. Existing PurchaseLinkEngine requires distinct receipts and images and positive amounts. Discovery uses the same normalized merchant and matching codes if both present, otherwise exact normalized descriptions. Respect prior different-product decisions and current evidence checks. Preserve a manual link path for misses.
+Simulator baseline complete. Reproduce with `PurchaseLinkTests.testHistoryDiscoveryBaseline`. Each fictional pair uses two saved receipts and checks the targeted line in both directions. Package changes count as distinct in this fixture. The cases deliberately stress known boundaries and cannot estimate production accuracy.
+
+| Before user decisions | Shown in History | Missing from History |
+| --- | ---: | ---: |
+| Same product | 4 | 8 |
+| Different product or pack | 1 | 4 |
+
+- The four hits cover whitespace and case, compatible full-width text, a missing code with an exact name and a stable code despite abbreviation.
+- Eight misses cover abbreviation without codes, translation, OCR substitution, cross-store name, cross-store local codes, a changed code, variable weight in the description and equivalent multipack notation.
+- A reused store code surfaced a different size. Variant, different pack count, conflicting codes and unrelated cross-store codes stayed apart. History currently presents suggestions and confirmed links together.
+- Before review there were zero confirmed pairs. Simulating explicit decisions through the store made all 12 approved pairs visible both ways and suppressed all five rejected pairs. These decisions used known labels and supplied no price evidence. The workspace accepts a cross-store pair even with conflicting codes. History currently offers no general picker for a missed pair. Keep manual selection in P38-09 independent of AI and price comparison.
+- Separate guards cover identical image bytes, refunds, one-sided and stale approvals. A revision can make a rejected pair eligible in the raw matcher again. History checks both records for prior exclusions. Apply this check before P38-07 shortlisting and again before P38-08 commits. Current image equality does not detect independent photos of one receipt.
+- Compare future shortlists on these same pairs before review. Track recovered misses, false suggestions and user-confirmed coverage separately. Keep the original matcher baseline for comparison.
 
 ## P38-06 · Manual AI organization
 
