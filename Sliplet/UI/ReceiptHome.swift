@@ -1026,7 +1026,6 @@ struct ReceiptHome: View {
     }
 
     private struct ReviewAction {
-        let title: String
         let id: String
         let value: String
         let perform: () -> Void
@@ -1036,22 +1035,22 @@ struct ReceiptHome: View {
         let count = workspace.reviewInboxCount
         guard count > 0 else { return nil }
         if count > 1 {
-            return ReviewAction(title: "To review", id: "reviewInbox", value: "\(count) receipts") {
+            return ReviewAction(id: "reviewInbox", value: "\(count) receipts") {
                 showingSharedReceipts = true
             }
         }
         if workspace.hasPendingImport {
-            return ReviewAction(title: workspace.pendingImportTitle, id: "resumePendingImport", value: "") {
+            return ReviewAction(id: "resumePendingImport", value: workspace.pendingImportTitle) {
                 workspace.resumePendingImport()
             }
         }
         if let id = workspace.sharedReceiptIDs.first {
-            return ReviewAction(title: "Review receipt", id: "reviewNextSharedReceipt", value: "1 receipt waiting") {
+            return ReviewAction(id: "reviewNextSharedReceipt", value: "1 receipt waiting") {
                 workspace.reviewSharedReceipt(id)
             }
         }
         guard let id = workspace.activeSavedDrafts.first?.id else { return nil }
-        return ReviewAction(title: "Resume draft", id: "savedDraftShortcut", value: "1 saved draft") {
+        return ReviewAction(id: "savedDraftShortcut", value: "1 saved draft") {
             workspace.resumeSavedDraft(id)
         }
     }
@@ -1084,37 +1083,51 @@ struct ReceiptHome: View {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
-                if let action = reviewAction {
-                    Button(action: action.perform) {
-                        HStack(spacing: 8) {
-                            if !typeSize.isAccessibilitySize {
-                                Image(systemName: count > 1 ? "tray" : workspace.quickRead == .queued ? "text.viewfinder" : "doc.viewfinder")
-                                    .accessibilityHidden(true)
+                // Equal side columns keep capture stationary as the inbox changes.
+                Color.clear.frame(height: 64).overlay(alignment: .trailing) {
+                    if let action = reviewAction {
+                        Button(action: action.perform) {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) {
+                                    Text("To review")
+                                    reviewCount(count)
+                                }
+                                .fixedSize()
+                                HStack(spacing: 6) {
+                                    Image(systemName: "tray")
+                                    reviewCount(count)
+                                }
+                                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                                .fixedSize()
                             }
-                            Text(action.title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
-                            if count > 1 {
-                                Text(count, format: .number).monospacedDigit()
-                                    .contentTransition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .identity : .numericText())
-                            }
+                            .font(.subheadline.weight(.semibold))
                         }
+                        .buttonStyle(ReceiptSecondaryStyle())
+                        .accessibilityLabel("To review")
+                        .accessibilityValue(action.value)
+                        .accessibilityHint(count > 1 ? "Choose an item from all wallets." : "Continue this item.")
+                        .accessibilityIdentifier(action.id)
                     }
-                    .buttonStyle(ReceiptProminentStyle())
-                    .accessibilityLabel(action.title)
-                    .accessibilityValue(action.value)
-                    .accessibilityIdentifier(action.id)
-                }
-                if pending || (count == 1 && waiting == 1) {
-                    importTaskOptions(continuing: pending)
                 }
                 Button { openCamera(replacing: false) } label: {
                     Image(systemName: "plus").font(.title.weight(.bold))
-                }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: count == 0 ? 64 : 48))
+                }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
                     .accessibilityLabel("Import receipt")
                     .accessibilityHint("Opens the camera with options for Photos and Files.")
                     .accessibilityIdentifier("import")
+                Color.clear.frame(height: 64).overlay(alignment: .leading) {
+                    if pending || (count == 1 && waiting == 1) {
+                        importTaskOptions(continuing: pending)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func reviewCount(_ count: Int) -> some View {
+        Text(count, format: .number).monospacedDigit()
+            .contentTransition(ReceiptAccessibility.reduceMotion(reduceMotion) ? .identity : .numericText())
     }
 
     @ViewBuilder private func bottomActions(for screenFlow: ReceiptWorkspace.Flow) -> some View {
@@ -1544,7 +1557,7 @@ struct WalletInformationView: View {
                 }
                 Section {
                     SlipSettingsRow(title: "Unfinished work", symbol: "doc.text",
-                                    detail: "Resume a receipt in your wallet. If several are waiting, tap To review to choose one.")
+                                    detail: "Tap To review to continue an import or edit a saved draft from any wallet.")
                 }
                 #if DEBUG
                 if !SyntheticNativePreview.enabled {

@@ -84,7 +84,7 @@ struct ReceiptSharedInboxView: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(workspace.pendingImportTitle).font(.headline)
-                                Text(workspace.quickRead == .queued ? "Saved on this iPhone. Tap to edit the photo instead." : workspace.sharedReceiptIDs.isEmpty ? "Pick up where you left off." : "Finish this import to start a waiting receipt.")
+                                Text(workspace.quickRead == .queued ? "Photo kept on this iPhone. Review it before saving." : workspace.sharedReceiptIDs.isEmpty ? "Continue to review and save." : "Save or discard this import to review waiting receipts.")
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
@@ -109,8 +109,8 @@ struct ReceiptSharedInboxView: View {
                     Text(workspace.sharedReceiptIDs.count == 1 ? "1 receipt waiting" : "\(workspace.sharedReceiptIDs.count) receipts waiting")
                 }
             }
-            if workspace.savedDraftShortcutCount > 0 {
-                Section("Saved drafts") {
+            if !workspace.activeSavedDrafts.isEmpty {
+                Section {
                     ForEach(workspace.activeSavedDrafts) { record in
                         Button { openDraft(record.id) } label: {
                             HStack {
@@ -123,6 +123,10 @@ struct ReceiptSharedInboxView: View {
                         .buttonStyle(ReceiptRowPressStyle())
                         .accessibilityIdentifier("savedDraft-" + record.id.uuidString)
                     }
+                } header: {
+                    Text("Saved drafts")
+                } footer: {
+                    Text("Already saved across your wallets. Tap a draft to continue editing.")
                 }
             }
         }
@@ -154,6 +158,9 @@ struct ReceiptSharedInboxView: View {
                         Label("Next to review", systemImage: "arrow.right.circle").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     } else {
                         Text("Receipt \(number)").font(.body)
+                        if inProgress {
+                            Label("Preview only", systemImage: "eye").font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Spacer(minLength: 8)

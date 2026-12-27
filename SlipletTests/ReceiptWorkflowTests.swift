@@ -256,6 +256,27 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(input.reconciliation.firstTarget)
     }
 
+    @MainActor func testReviewInboxKeepsSavedDraftAcrossFilters() async throws {
+        let dir = directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try ReceiptStore(directory: dir, keyProvider: Key())
+        let extraction = try ReceiptParser.extraction(OCRResult(lines: lines("TEST SHOP\nAPPLE 12.34\nTOTAL 12.34"), revision: 3))
+        let draft = try await store.create(extraction: extraction, originalImage: SyntheticFixture.imageData(), mediaType: "image/png")
+        try await store.close()
+        let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
+        model.activate(protectedDataAvailable: true)
+        defer { model.suspend() }
+        try await wait { model.availability == .ready }
+        XCTAssertEqual(model.reviewInboxCount, 1)
+        model.includeArchived = true
+        XCTAssertTrue(model.hasBrowseFilters)
+        XCTAssertEqual(model.reviewInboxCount, 1)
+        model.resumeSavedDraft(draft.id)
+        try await wait { model.flow == .review }
+        XCTAssertEqual(model.selected?.id, draft.id)
+        XCTAssertTrue(model.includeArchived)
+    }
+
     func testCurrencyUnknownEditableDraftRoundTripAndAtomicCorrection() async throws {
         let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
         let store = try ReceiptStore(directory: dir, keyProvider: Key())

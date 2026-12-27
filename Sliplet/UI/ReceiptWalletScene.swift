@@ -284,8 +284,10 @@ struct ReceiptWalletScene: View {
                                                 Text("Add receipts from search or a receipt’s options.")
                                             } else if workspace.hasBrowseFilters {
                                                 Text("Try changing or clearing your filters.")
-                                            } else if workspace.hasPendingImport {
-                                                Text("Tap Continue import to pick up where you left off.")
+                                            } else if workspace.hasPendingImport && workspace.quickRead == .queued {
+                                                Text("Reading on device. Review the photo before saving.")
+                                            } else if workspace.reviewInboxCount > 0 {
+                                                Text("Tap To review to continue.")
                                             } else {
                                                 Text("Tap + to import a receipt.")
                                             }

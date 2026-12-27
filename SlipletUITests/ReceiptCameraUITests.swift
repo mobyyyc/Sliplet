@@ -48,7 +48,14 @@ import XCTest
         follow("back", to: add)
         let paper = app.buttons["receipt-0"]
         XCTAssertTrue(paper.waitForExistence(timeout: 10))
+        let draft = app.buttons["savedDraftShortcut"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertEqual(draft.label, "To review")
+        XCTAssertEqual(draft.value as? String, "1 saved draft")
         let saved = add.frame
+        XCTAssertEqual(saved.midX, initial.midX, accuracy: 1)
+        XCTAssertEqual(saved.midY, initial.midY, accuracy: 1)
+        XCTAssertEqual(saved.width, initial.width, accuracy: 1)
         print("P38-01 add center delta \(Int(saved.midX - initial.midX))pt width \(Int(initial.width)) to \(Int(saved.width))pt")
         capture("02-wallet-with-draft", app: app)
         follow("import", to: shutter)
@@ -62,6 +69,10 @@ import XCTest
         let inbox = app.buttons["reviewInbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 10))
         XCTAssertTrue(paper.exists)
+        XCTAssertEqual(inbox.label, "To review")
+        XCTAssertEqual(inbox.value as? String, "2 receipts")
+        XCTAssertEqual(add.frame.midX, initial.midX, accuracy: 1)
+        XCTAssertFalse(inbox.frame.intersects(add.frame))
         inbox.tap()
         XCTAssertTrue(app.buttons["resumeImportFromSharedInbox"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'savedDraft-'")).count, 1)
@@ -178,7 +189,7 @@ import XCTest
         app.buttons["cameraShutter"].tap()
         let pending = app.buttons["resumePendingImport"]
         XCTAssertTrue(pending.waitForExistence(timeout: 10))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Review receipt"), object: pending)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Review receipt"), object: pending)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 25), .completed)
         XCTAssertFalse(app.buttons["sendReceiptAI"].exists)
         pending.tap()

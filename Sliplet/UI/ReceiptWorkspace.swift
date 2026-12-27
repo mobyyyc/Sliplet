@@ -43,9 +43,9 @@ final class ReceiptWorkspace {
     @ObservationIgnored private var preparedSearchIndex: ReceiptSearchIndex?
     private(set) var orderedReceipts: [ReceiptRecord] = []
     private(set) var activeSavedDrafts: [ReceiptRecord] = []
-    var savedDraftShortcutCount: Int { hasBrowseFilters ? 0 : activeSavedDrafts.count }
+    // The review inbox spans all wallets, independently of browsing filters.
     var reviewInboxCount: Int {
-        (hasPendingImport ? 1 : 0) + sharedReceiptIDs.count + savedDraftShortcutCount
+        (hasPendingImport ? 1 : 0) + sharedReceiptIDs.count + activeSavedDrafts.count
     }
     private struct SavedDraftNavigation {
         let walletFocus: ReceiptWalletFocus?
@@ -1380,7 +1380,7 @@ final class ReceiptWorkspace {
     }
 
     func resumeSavedDraft(_ id: UUID) {
-        guard flow == .wallet, active, !privacyCovered, !saving, savedDraftShortcutCount > 0,
+        guard flow == .wallet, active, !privacyCovered, !saving,
               let record = activeSavedDrafts.first(where: { $0.id == id }) else { return }
         open(record, match: nil, resumeReview: true)
     }

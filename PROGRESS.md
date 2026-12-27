@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-02 · One place for unfinished work
+
+To review shows a count across wallets and filters. One item resumes directly, multiple items open a list distinguishing paused imports, waiting photos and saved drafts. The camera stays centered at 64 pt. Import and discard behavior unchanged.
+
+39 workflow tests and 6 UI tests passed on simulator with fictional data, including mixed states, full queue and large type. One fixture timed out opening the photo and passed on rerun. A simctl diagnostics warning appeared after tests. No physical device validation. P38-03 awaits approval.
+
 ## P38-01 · Baseline and import regression checks
 
 [Simulator audit](docs/P38_01_BASELINE.md). 11 UI tests passed including the new first draft and repeated shutter path. No app behavior changes. Human comprehension and physical camera timing remain unmeasured. P38-02 awaits approval.

@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 simulator audit complete. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 and P38-02 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -11,6 +11,8 @@ Treat different phones as a separate continuity requirement. The product history
 Observe first use, retrieval and a second capture with work pending. Use fictional receipts, record taps, wrong turns, delays and whether testers know what has been saved. Cover the current Check photo, reader choice, per-image upload consent, review, draft, Finish, Quick capture, Photos, Files, cancellation and interruption paths. No new auto-save, mandatory onboarding or change to capture defaults.
 
 ## P38-02 · One place for unfinished work
+
+Implemented with a fixed 64 pt camera button and a filter-independent inbox. Large text can use a tray symbol with the count.
 
 Keep a single stable To review entry with a count when needed. Separate waiting imports, interrupted work and saved drafts using short status text and a clear next action. One tap resumes a single item. Multiple items open a compact list. Preserve the current recovery, discard confirmation and original retention rules. Never count one item twice or describe an import checkpoint as saved. Keep the camera accessible.
 
