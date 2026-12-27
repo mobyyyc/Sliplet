@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 and P38-02 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-03 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -17,6 +17,8 @@ Implemented with a fixed 64 pt camera button and a filter-independent inbox. Lar
 Keep a single stable To review entry with a count when needed. Separate waiting imports, interrupted work and saved drafts using short status text and a clear next action. One tap resumes a single item. Multiple items open a compact list. Preserve the current recovery, discard confirmation and original retention rules. Never count one item twice or describe an import checkpoint as saved. Keep the camera accessible.
 
 ## P38-03 · First use and save feedback
+
+The empty wallet explains the camera, Photos and Files in one line of guidance. A committed revision briefly changes the detail title to Draft saved or Receipt saved. The existing paper lift eases into place after import. Physical feedback still needs device verification.
 
 Use one contextual hint in the empty wallet. Improve the existing confirmed save transition with a subtle paper movement and one haptic. Distinguish saved draft, finished and queued states. Never signal success before persistence. Keep secondary tools in context. Check interruption, reduced motion and large text. No extra step in the import flow.
 

@@ -563,11 +563,19 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         try await wait { model.flow == .detail && !model.saving }
         let saved = try XCTUnwrap(model.selected)
         XCTAssertEqual(model.postSaveQueueCount, 2)
+        XCTAssertEqual(model.saveConfirmationTitle, "Draft saved")
+        XCTAssertNil(model.notice, "The save confirmation must not persist in Settings")
+        model.privacyCovered = true
+        model.privacyCovered = false
+        XCTAssertNil(model.saveConfirmationTitle)
+        XCTAssertEqual(model.completionFeedback, 1)
 
         model.reviewSharedReceipt(last)
         XCTAssertEqual(model.selected?.id, saved.id, "The detail shortcut must target the first waiting photo")
         model.reviewNextAfterSaving()
         try await wait { model.flow == .preparingUpload }
+        XCTAssertNil(model.saveConfirmationTitle)
+        XCTAssertEqual(model.completionFeedback, 1)
         XCTAssertEqual(model.image?.bytes, next)
         XCTAssertEqual(model.sharedReceiptIDs, [last])
         XCTAssertEqual(try inbox.pendingIDs(), [last])
@@ -938,6 +946,8 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.draft = draft(); model.save(asDraft: false); model.suspend()
         model.activate(protectedDataAvailable: true); try await wait { model.availability == .ready }
         XCTAssertEqual(model.flow, .wallet); XCTAssertNil(model.image); XCTAssertNil(model.selected); XCTAssertFalse(model.saving)
+        XCTAssertNil(model.saveConfirmationTitle)
+        XCTAssertEqual(model.completionFeedback, 0)
         XCTAssertLessThanOrEqual(model.receipts.count, 1) // An explicit committed save may survive; a queued one is revoked.
         model.suspend()
     }
@@ -1000,6 +1010,7 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.draft = draft(); model.failNextListRefresh = true; model.save(asDraft: false)
         try await wait { model.flow == .detail && !model.saving }
         let committedID = try XCTUnwrap(model.selected?.id)
+        XCTAssertEqual(model.saveConfirmationTitle, "Receipt saved")
         XCTAssertEqual(model.completionFeedback, 1)
         XCTAssertNotNil(model.errorMessage)
         XCTAssertEqual(model.receipts.map(\.id), [committedID], "A committed receipt is reopenable even before a successful list refresh")
@@ -1019,6 +1030,7 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         model.edit(); model.save(asDraft: false)
         try await wait { model.flow == .detail && !model.saving }
         XCTAssertEqual(model.completionFeedback, 3)
+        XCTAssertNil(model.saveConfirmationTitle, "Unchanged Finish must not replay a save")
         model.failNextListRefresh = true; model.deleteSelected()
         try await wait { model.flow == .wallet && !model.saving }
         XCTAssertNil(model.selected); XCTAssertNil(model.image); XCTAssertNil(model.extraction)

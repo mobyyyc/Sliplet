@@ -289,7 +289,7 @@ struct ReceiptWalletScene: View {
                                             } else if workspace.reviewInboxCount > 0 {
                                                 Text("Tap To review to continue.")
                                             } else {
-                                                Text("Tap + to import a receipt.")
+                                                Text("Tap + to scan a receipt or choose one from Photos or Files.")
                                             }
                                         }.font(.subheadline).foregroundStyle(.secondary)
                                         if workspace.hasBrowseFilters { Button("Clear filters", action: workspace.resetBrowseFilters).buttonStyle(ReceiptSecondaryStyle()) }
@@ -930,7 +930,10 @@ struct ReceiptWalletScene: View {
                            showingReader: selectedID != nil && workspace.flow == .detail,
                            editLine: { workspace.openDetailLine($0) }, editNote: editNote, editTags: editTags) {
             guard selectedID == record.id, presented?.id == record.id, !expanded else { return }
-            withAnimation(paperMotion, completionCriteria: .removed) { expanded = true } completion: {
+            // Keep the existing paper and its return pose. Ease into place after a commit.
+            let savingPaper = !reduceMotion && workspace.saveConfirmationID == current.current.id
+            let opening = savingPaper ? Animation.timingCurve(0.22, 0.72, 0.28, 1, duration: 0.36) : paperMotion
+            withAnimation(opening, completionCriteria: .removed) { expanded = true } completion: {
                 if expanded && selectedID == record.id { readerSettled = true }
             }
         }.id(record.id)

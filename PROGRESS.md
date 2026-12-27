@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-03 · First use and save feedback
+
+One empty-wallet hint covers scan, Photos and Files. The detail title confirms a committed draft or finished receipt for 2.5 seconds. Leaving detail or covering private content clears it. Both commits share the existing soft haptic. The paper lift uses a shorter ease-out for new saves unless Reduce Motion is active. No capture or review steps changed.
+
+39 workflow and 5 UI tests passed on simulator across targeted runs. Covered interruption, queued capture, first draft, large type, reduced motion and finishing a reopened draft. A 19 pt return-position mismatch passed the original tolerance after retaining the wallet inset during draft editing. Some runs emitted a simctl diagnostics warning after tests. Physical haptics and first-use comprehension remain unverified. P38-04 awaits approval.
+
 ## P38-02 · One place for unfinished work
 
 To review shows a count across wallets and filters. One item resumes directly, multiple items open a list distinguishing paused imports, waiting photos and saved drafts. The camera stays centered at 64 pt. Import and discard behavior unchanged.

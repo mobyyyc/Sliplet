@@ -26,6 +26,7 @@ import XCTest
         app.launch()
         let add = app.buttons["import"]
         XCTAssertTrue(add.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Tap + to scan a receipt or choose one from Photos or Files."].exists)
         let initial = add.frame
         capture("01-empty-wallet", app: app)
 
@@ -45,6 +46,8 @@ import XCTest
         follow("readLocal", to: app.buttons["saveDraft"])
         let detail = app.descendants(matching: .any)["detailScreen"].firstMatch
         follow("saveDraft", to: detail)
+        XCTAssertTrue(app.navigationBars["Draft saved"].exists)
+        XCTAssertTrue(app.navigationBars["Receipt"].waitForExistence(timeout: 5))
         follow("back", to: add)
         let paper = app.buttons["receipt-0"]
         XCTAssertTrue(paper.waitForExistence(timeout: 10))
@@ -189,6 +192,7 @@ import XCTest
         app.buttons["cameraShutter"].tap()
         let pending = app.buttons["resumePendingImport"]
         XCTAssertTrue(pending.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Draft saved"].exists)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Review receipt"), object: pending)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 25), .completed)
         XCTAssertFalse(app.buttons["sendReceiptAI"].exists)

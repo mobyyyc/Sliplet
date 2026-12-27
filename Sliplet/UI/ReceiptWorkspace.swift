@@ -9,7 +9,15 @@ final class ReceiptWorkspace {
     enum Availability: Equatable { case closed, opening, ready, failed(String) }
     enum Flow: Equatable { case wallet, loading, preparingUpload, reading, review, detail, failed }
     var availability: Availability = .closed
-    var flow: Flow = .wallet
+    var flow: Flow = .wallet {
+        didSet { if flow != .detail { saveConfirmationID = nil } }
+    }
+    var saveConfirmationID: UUID?
+    var saveConfirmationTitle: String? {
+        guard flow == .detail, !privacyCovered, let revision = selected?.current,
+              revision.id == saveConfirmationID else { return nil }
+        return revision.review == .draft ? "Draft saved" : "Receipt saved"
+    }
     var receipts: [ReceiptRecord] = [] { didSet {
         if let preparedSearchIndex { searchIndex = preparedSearchIndex; self.preparedSearchIndex = nil }
         else { searchIndex.update(receipts) }
@@ -291,7 +299,9 @@ final class ReceiptWorkspace {
     @ObservationIgnored private var backupPermit: ReceiptOperationPermit?
     @ObservationIgnored private var backupExportDirectory: URL?
     var sessionID = UUID()
-    var privacyCovered = false
+    var privacyCovered = false {
+        didSet { if privacyCovered { saveConfirmationID = nil } }
+    }
     var collection = "All receipts" { didSet { if collection != oldValue { refreshBrowsing(resetAnchor: true) } } }
     var walletSettings = ReceiptWalletSettings()
     var merchantFilter: ReceiptHistoryChoice = .all { didSet { if merchantFilter != oldValue { refreshBrowsing(resetAnchor: true) } } }
@@ -1672,7 +1682,8 @@ final class ReceiptWorkspace {
                 self.savedDraftNavigation?.returnsFromReviewToWallet = false
                 if resolvingEdit != nil { self.resetSavedEdit() }
                 self.flow = .detail; self.draft = ReceiptReviewDraft()
-                if !asDraft { self.completionFeedback &+= 1 }
+                self.saveConfirmationID = self.privacyCovered ? nil : saved.current.id
+                self.completionFeedback &+= 1
                 if let index = self.receipts.firstIndex(where: { $0.id == saved.id }) { self.receipts[index] = saved }
                 else {
                     self.receipts.append(saved)
@@ -1689,7 +1700,7 @@ final class ReceiptWorkspace {
                 guard self.isCurrent(session) else { return }
                 self.receipts = records
                 self.saving = false; self.flow = .detail
-                self.notice = asDraft ? "Draft saved. It still needs review." : nil
+                self.notice = nil
                 ReceiptImportTiming.end(.saveWalletRefresh, since: refreshStarted)
             } catch is CancellationError { }
             catch {

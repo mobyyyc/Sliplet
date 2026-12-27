@@ -752,6 +752,7 @@ extension ReceiptUploadUITests {
         XCTAssertTrue(cancelCorrection.waitForNonExistence(timeout: 10))
         XCTAssertTrue(finish.isEnabled)
         finish.tap()
+        XCTAssertTrue(app.navigationBars["Receipt saved"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.images["receiptReviewedMark"].waitForExistence(timeout: 15))
         let edit = app.buttons["edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10))

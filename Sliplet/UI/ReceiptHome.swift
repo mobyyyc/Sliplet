@@ -540,6 +540,11 @@ struct ReceiptHome: View {
             returnReminderRoute.pending = nil
             workspace.openReturnReminder(token)
         }
+        .task(id: workspace.saveConfirmationID) {
+            guard let id = workspace.saveConfirmationID else { return }
+            do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
+            if workspace.saveConfirmationID == id { workspace.saveConfirmationID = nil }
+        }
         .onChange(of: workspace.flow) { _, flow in
             if flow != .wallet {
                 searchFocused = false
@@ -1204,7 +1209,7 @@ struct ReceiptHome: View {
         switch screenFlow {
         case .wallet: ""
         case .review: "Review receipt"
-        case .detail: "Receipt"
+        case .detail: workspace.saveConfirmationTitle ?? "Receipt"
         case .failed: "Import needs attention"
         case .loading, .preparingUpload, .reading: "Import receipt"
         }
@@ -1472,7 +1477,9 @@ struct ReceiptHome: View {
         } else {
             walletPage
                 .safeAreaBar(edge: .bottom, spacing: 0) {
-                    if workspace.flow == .wallet || workspace.searching {
+                    // The draft editor covers this wallet. Retain its inset so the stack
+                    // does not reflow when returning from an edit.
+                    if workspace.flow == .wallet || workspace.searching || workspace.openedFromSavedDraftShortcut {
                         bottomActions(for: .wallet).modifier(ReceiptActionBarLayout())
                     }
                 }

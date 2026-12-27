@@ -60,11 +60,11 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
 ## Phase 38 · Everyday receipts and product history
 
-[Product plan](docs/PHASE38_RECEIPTS.md). Keep the existing import flow. P38-03 awaits approval.
+[Product plan](docs/PHASE38_RECEIPTS.md). Keep the existing import flow. P38-04 awaits approval.
 
 - P38-01 · [Simulator baseline and import regression checks complete](docs/P38_01_BASELINE.md).
 - P38-02 · One place for unfinished work (simulator complete)
-- P38-03 · First use and save feedback
+- P38-03 · First use and save feedback (simulator complete)
 - P38-04 · Find and show the original
 - P38-05 · Diagnose missing History entries
 - P38-06 · Manual AI organization
