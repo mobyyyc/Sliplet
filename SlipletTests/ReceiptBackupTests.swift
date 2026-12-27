@@ -827,6 +827,93 @@ import CryptoKit
         XCTAssertFalse(ReceiptCompletion.isComplete(try XCTUnwrap(loaded)))
         try await source.close(); try await target.close()
     }
+    func testExportSnapshotDetectsChangesBeforeFilesCallbackAndAfterReopen() async throws {
+        let folder = try directory()
+        let key = ReceiptBackupTemporaryKey(bytes: Data(repeating: 0x95, count: 32))
+        let source = try ReceiptStore(directory: folder, keyProvider: key)
+        let draft = try await record(source)
+        let older = try await backup(source)
+        let file = try directory().appendingPathComponent("current.slipletbackup")
+        let snapshot = try await source.exportBackup(to: file, password: password, permit: ReceiptOperationPermit())
+        let generated = try await source.backupStatus()
+        XCTAssertNil(generated.history)
+        _ = try await source.organize(id: draft.id, expectedRevision: draft.current.id, action: .star)
+        let exportedAt = Date()
+        try await source.recordBackupExport(snapshot, at: exportedAt)
+        let changed = try await source.backupStatus()
+        XCTAssertTrue(changed.changed)
+        let prior = try await prepare(older)
+        let priorResult = try await source.recordVerification(prior, permit: ReceiptOperationPermit())
+        XCTAssertTrue(priorResult.contains("Older"))
+        let before = try await source.backupStatus()
+        XCTAssertNil(before.history?.verifiedAt)
+        let valid = try await prepare(file)
+        let cancelled = ReceiptOperationPermit()
+        cancelled.revoke()
+        do { _ = try await source.recordVerification(valid, permit: cancelled); XCTFail("Cancelled verification recorded") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        let afterCancel = try await source.backupStatus()
+        XCTAssertEqual(before, afterCancel)
+        _ = try await source.recordVerification(valid, permit: ReceiptOperationPermit())
+        try await source.close()
+        let reopened = try ReceiptStore(directory: folder, keyProvider: key)
+        let status = try await reopened.backupStatus()
+        XCTAssertEqual(status.history?.exportedAt, exportedAt)
+        XCTAssertNotNil(status.history?.verifiedAt)
+        XCTAssertTrue(status.changed)
+        let fresh = try directory().appendingPathComponent("fresh.slipletbackup")
+        let next = try await reopened.exportBackup(to: fresh, password: password, permit: ReceiptOperationPermit())
+        try await reopened.recordBackupExport(next, at: Date())
+        let reset = try await reopened.backupStatus()
+        XCTAssertFalse(reset.changed)
+        XCTAssertNil(reset.history?.verifiedAt)
+        _ = try await reopened.changeShoppingList(.insert(.init(name: "Local"), at: 0))
+        let shopping = try await reopened.backupStatus()
+        XCTAssertTrue(shopping.changed)
+        try await reopened.close()
+    }
+
+    func testFilesCancellationAndVerificationNeverRestoreRecords() async throws {
+        let workspace = ReceiptWorkspace(directory: try directory(), keyProvider: ReceiptBackupTemporaryKey(bytes: Data(repeating: 0x96, count: 32)))
+        workspace.activate(protectedDataAvailable: true)
+        defer { workspace.suspend() }
+        for _ in 0..<200 where workspace.availability != .ready { try await Task.sleep(for: .milliseconds(20)) }
+        for saved in [false, true] {
+            workspace.beginBackupExport(password: password)
+            for _ in 0..<300 where workspace.backupBusy { try await Task.sleep(for: .milliseconds(20)) }
+            let generated = try XCTUnwrap(workspace.backupExportURL)
+            let selected = try directory().appendingPathComponent("chosen.slipletbackup")
+            if saved { try FileManager.default.copyItem(at: generated, to: selected) }
+            workspace.finishBackupExport(saved: saved)
+            for _ in 0..<100 where saved && workspace.backupStatus?.history == nil { try await Task.sleep(for: .milliseconds(20)) }
+            await workspace.refreshBackupStatus()
+            XCTAssertEqual(workspace.backupStatus?.history != nil, saved)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: generated.path))
+            guard saved else { continue }
+            workspace.prepareBackupRestore(url: selected, password: password, verifyOnly: true)
+            for _ in 0..<300 where workspace.backupBusy { try await Task.sleep(for: .milliseconds(20)) }
+            await workspace.refreshBackupStatus()
+            XCTAssertNotNil(workspace.backupStatus?.history?.verifiedAt)
+            XCTAssertFalse(workspace.backupStatus?.changed ?? true)
+        }
+        let other = try store()
+        _ = try await record(other)
+        let foreign = try await backup(other)
+        try await other.close()
+        let original = workspace.backupStatus
+        for supplied in ["incorrect-fictional-password", password] {
+            workspace.prepareBackupRestore(url: foreign, password: supplied, verifyOnly: true)
+            for _ in 0..<300 where workspace.backupBusy { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(workspace.backupMessage?.contains("Backup verified"), supplied == password)
+            XCTAssertNil(workspace.backupPreview)
+            workspace.confirmBackupRestore()
+            XCTAssertFalse(workspace.saving)
+            XCTAssertTrue(workspace.receipts.isEmpty)
+            await workspace.refreshBackupStatus()
+            XCTAssertEqual(workspace.backupStatus, original)
+        }
+    }
+
     func testWorkspaceConfirmedRestoreCancellationReleasesSavingAndRefreshesWallet() async throws {
         let source = try store(); _ = try await record(source)
         let archive = try await backup(source), url = try directory()

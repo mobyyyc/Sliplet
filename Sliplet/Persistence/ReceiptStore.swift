@@ -957,11 +957,70 @@ actor ReceiptStore {
     }
     #endif
 
-    func exportBackup(to url: URL, password: String, permit: ReceiptOperationPermit, progress: ReceiptBackupProgress? = nil) throws {
+    // Each encrypted row starts with a fresh nonce on every write. Read only those
+    // prefixes, in stable order. Original assets are immutable and owned by the record.
+    private func backupRevision() throws -> Data {
+        let rows = try database.run("""
+            SELECT id, substr(payload,1,12) FROM receipts
+            UNION ALL
+            SELECT name, substr(value,1,12) FROM metadata
+            WHERE name IN ('wallet-settings','shopping-list','wallet-collections')
+               OR name GLOB 'receipt-return/*'
+            ORDER BY 1
+            """)
+        var hash = SHA256()
+        for row in rows {
+            guard case .text(let id) = row[0], case .blob(let nonce) = row[1] else { throw ReceiptStoreError.corruptStore }
+            hash.update(data: Data(id.utf8))
+            hash.update(data: nonce)
+        }
+        return Data(hash.finalize())
+    }
+
+    private func backupHistory() throws -> BackupHistory? {
+        guard let row = try database.run("SELECT value FROM metadata WHERE name = 'backup-history'").first else { return nil }
+        guard case .blob(let bytes) = row[0] else { throw ReceiptStoreError.corruptStore }
+        return try JSONDecoder().decode(BackupHistory.self, from: cipher.open(bytes, context: "Sliplet/backup-history/v1"))
+    }
+
+    func backupStatus() throws -> BackupStatus {
+        try database.transaction {
+            let history = try backupHistory()
+            let changed = try history.map { $0.snapshot.revision != (try backupRevision()) } ?? false
+            let edits = try database.integer("SELECT count(*) FROM metadata WHERE name GLOB 'receipt-edit/*'")
+            return BackupStatus(history: history, changed: changed, unfinishedEdits: Int(edits))
+        }
+    }
+
+    private func writeBackupHistory(_ history: BackupHistory) throws {
+        let data = try cipher.seal(JSONEncoder().encode(history), context: "Sliplet/backup-history/v1")
+        try database.run("INSERT OR REPLACE INTO metadata(name,value) VALUES ('backup-history',?)", [.blob(data)])
+    }
+
+    func recordBackupExport(_ snapshot: BackupSnapshot, at date: Date) throws {
+        try writeBackupHistory(BackupHistory(snapshot: snapshot, exportedAt: date))
+    }
+
+    func recordVerification(_ prepared: ReceiptPreparedBackup, permit: ReceiptOperationPermit) throws -> String {
+        try database.transaction(permit: permit) {
+            try permit.check()
+            guard var history = try backupHistory() else { return "No export recorded on this device." }
+            guard history.snapshot.archiveID == prepared.archiveID else {
+                return prepared.manifest.createdAt < history.snapshot.createdAt
+                    ? "Older than the latest export." : "Different from the latest export."
+            }
+            history.verifiedAt = Date()
+            try writeBackupHistory(history)
+            return "Matches the latest export."
+        }
+    }
+
+    @discardableResult
+    func exportBackup(to url: URL, password: String, permit: ReceiptOperationPermit, progress: ReceiptBackupProgress? = nil) throws -> BackupSnapshot {
         try permit.check()
         guard !FileManager.default.fileExists(atPath: url.path) else { throw ReceiptBackupError.unavailable }
         do {
-            try database.transaction(permit: permit) {
+            return try database.transaction(permit: permit) {
                 let count = try database.integer("SELECT count(*) FROM receipts")
                 guard count <= ReceiptBackupArchive.maximumReceipts else { throw ReceiptBackupError.limit }
                 let list = try shoppingList()
@@ -1003,6 +1062,7 @@ actor ReceiptStore {
                     try writer.write(JSONEncoder().encode(returns), maximum: Self.maximumRecordBytes, permit: permit)
                 }
                 try writer.finish()
+                return BackupSnapshot(archiveID: writer.archiveID, revision: try backupRevision(), createdAt: manifest.createdAt)
             }
         } catch { try? FileManager.default.removeItem(at: url); throw error }
     }
@@ -1047,10 +1107,11 @@ actor ReceiptStore {
     }
 
     /// Import into a task-owned empty encrypted store. The caller closes it before preview/merge.
-    func stageBackup(from url: URL, password: String, permit: ReceiptOperationPermit, progress: ReceiptBackupProgress? = nil) throws -> ReceiptBackupManifest {
+    func stageBackup(from url: URL, password: String, permit: ReceiptOperationPermit, progress: ReceiptBackupProgress? = nil) throws -> (ReceiptBackupManifest, Data) {
         try permit.check()
         guard try database.integer("SELECT count(*) FROM receipts") == 0 else { throw ReceiptBackupError.invalidArchive }
         let reader = try ReceiptBackupArchive.Reader(url: url, password: password)
+        let archiveID = reader.archiveID
         let manifest: ReceiptBackupManifest
         do { manifest = try JSONDecoder().decode(ReceiptBackupManifest.self, from: reader.read(maximum: 16_384, permit: permit)) }
         catch let error as ReceiptBackupError { throw error }
@@ -1129,7 +1190,7 @@ actor ReceiptStore {
             try database.run("INSERT INTO metadata(name, value) VALUES ('wallet-settings', ?)", [.blob(payload)])
             try permit.check()
         }
-        return manifest
+        return (manifest, archiveID)
     }
     private func insertBackupEntry(_ record: ReceiptRecord, bytes: Data) throws {
         try database.run("INSERT INTO receipts (id, payload, updated_at) VALUES (?, ?, ?)",

@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-02 · Backup history and verification
+
+Settings → Encrypted backups shows the last confirmed Files export, changes since that snapshot and verification time for the same archive. Export lists pending work outside the archive. Verify backup uses the full isolated staging path without offering a merge. No archive format change or password retention.
+
+33 simulator backup tests passed, including before-save changes, relaunch, cancellation, foreign archives, wrong passwords and the existing >256 MiB test. Four UI checks passed across runs for verification without restore, cancellation, password cleanup on background and a local Files save with last export and duplicate preview. The picker test excludes the underlying wallet heading when locating the Sliplet folder. Unsigned Release build passed. No physical iPhone or remote storage provider tested.
+
 ## P41-01 · Recovery audit
 
 [Coverage and drill results](docs/P41_01_RECOVERY.md). All 31 ReceiptBackupTests passed in Simulator with fictional data, including three new drills. Mixed restore preserved both receipts and their originals. Replay added no duplicates and a prior snapshot did not overwrite a correction. Injected ENOSPC and cancellation rolled back on an occupied store. Pending intake and waiting photos are outside the archive. No runtime or schema changes. Physical storage pressure and device migration remain untested.

@@ -1,6 +1,6 @@
 # Phase 41 · Data safety and sync
 
-Planning only. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
+P41-01 and P41-02 implemented. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
 
 ## Starting point
 
@@ -19,6 +19,13 @@ Create a coverage matrix from store, export and restore code. Classify originals
 ### P41-02 · Backup status and verification
 
 Fix confirmed coverage gaps or show exclusions before export. Persist only a successful Files handoff and the snapshot revision it represents. Never advance on generation, cancellation or failure. Reopen a user-selected archive with its password, validate the complete contents without committing, and distinguish an older file from the latest snapshot. No saved password. Exercise relaunch, intervening edits, large files and background cleanup.
+
+#### Delivered in Settings → Encrypted backups
+
+- Last export and verification dates belong to this installation. Files must report a successful save. The app retains no password, external path or permission to monitor the file. Prior exports remain usable but have no recorded date until a new save.
+- The encrypted local history stores a fingerprint of the randomized archive header and an export-time revision of the saved records, shopping list, wallet settings, collections and return metadata. Original assets are immutable. Change detection reads the identifiers and short encrypted row prefixes within the export transaction. It conservatively flags a rewrite even when the resulting values are identical. It does not re-read originals or claim the file is still available.
+- Verify backup runs the full reader and isolated staging checks, including original digests and the end of the stream. No restore preview or merge is enabled. Only the matching export receives a verification timestamp. A different valid file displays its own creation date and count. Relative age uses the archive creation clock.
+- Export warns about local pending work and interrupted edits. Saved drafts are included. Destination settings remain local and return notifications stay off. No archive format change. See [coverage](P41_01_RECOVERY.md).
 
 ### P41-03 · Recover accidental deletions
 

@@ -1776,7 +1776,7 @@ struct ReceiptWalletSettingsView: View {
                 Section("Privacy & data") {
                     ReceiptAppLockControls()
                     NavigationLink {
-                        ReceiptBackupSettingsView(mode: $backupMode)
+                        ReceiptBackupSettingsView(workspace: workspace, mode: $backupMode)
                     } label: {
                         Label("Encrypted backups", systemImage: "lock.doc").labelStyle(SlipSettingsLabel())
                     }.accessibilityIdentifier("backupSettings")

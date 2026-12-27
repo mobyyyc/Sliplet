@@ -34,6 +34,20 @@ import XCTest
     private func capture(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
+    func testVerifyArchiveWithoutRestore() {
+        let app = launch()
+        app.buttons["verifyBackup"].tap()
+        XCTAssertTrue(app.navigationBars["Verify backup"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.secureTextFields["backupPasswordConfirmation"].exists)
+        app.buttons["useFictionalBackup"].tap()
+        let message = app.staticTexts["backupMessage"]
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        XCTAssertTrue(message.label.contains("Backup verified"))
+        XCTAssertFalse(app.buttons["confirmBackupRestore"].exists)
+        app.buttons["closeBackup"].tap()
+        closeSettings(app)
+    }
+
     func testPasswordConfirmationExportPickerCancelAndUsableWallet() {
         let app = launch(); app.buttons["exportBackup"].tap()
         let choose = app.buttons["chooseBackupDestination"]
@@ -139,11 +153,15 @@ import XCTest
         app.buttons["chooseBackupDestination"].tap()
         let save = app.buttons["DOCPicker.actionButton"]
         XCTAssertTrue(save.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["On My iPhone"].exists)
+        // Files may reopen the local Sliplet folder from the PDF import tests.
+        let localFolder = app.staticTexts["P29 Scanned Receipt"].firstMatch
+        let inSliplet = localFolder.exists || app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "P29 Scanned Receipt")).firstMatch.exists
+        XCTAssertTrue(app.staticTexts["On My iPhone"].exists || inSliplet)
         XCTAssertTrue(save.isEnabled)
         let name = "P205-fictional-" + String(UUID().uuidString.prefix(8))
         let filename = app.textFields["DOCPicker.filenameTextField"]
-        XCTAssertTrue(filename.exists)
+        XCTAssertTrue(filename.waitForExistence(timeout: 8))
         let old = filename.value as? String ?? "Sliplet-backup"
         filename.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         filename.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + name)
@@ -153,6 +171,7 @@ import XCTest
         XCTAssertTrue(message.waitForExistence(timeout: 15)); XCTAssertTrue(message.label.contains("Encrypted backup saved"))
         app.buttons["closeBackup"].tap()
         XCTAssertTrue(app.buttons["closeBackup"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Last export"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["restoreBackup"].isHittable); app.buttons["restoreBackup"].tap()
         XCTAssertTrue(app.buttons["chooseBackupFile"].waitForExistence(timeout: 10))
         type(app.secureTextFields["backupPassword"], "fictional-backup-password")
@@ -163,6 +182,14 @@ import XCTest
         if !file.waitForExistence(timeout: 3) {
             let location = app.staticTexts["On My iPhone"]
             XCTAssertTrue(location.waitForExistence(timeout: 10)); location.tap()
+            if inSliplet && !file.waitForExistence(timeout: 2) {
+                // The wallet underneath the picker also has a Sliplet heading.
+                let folder = app.staticTexts.matching(NSPredicate(
+                    format: "label == %@ AND identifier != %@", "Sliplet", "walletHeading"
+                )).firstMatch
+                XCTAssertTrue(folder.waitForExistence(timeout: 5))
+                folder.tap()
+            }
         }
         XCTAssertTrue(file.waitForExistence(timeout: 15)); capture(app, "fictional-explicit-local-backup-selection")
         file.tap()

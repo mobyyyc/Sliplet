@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 import UIKit
 
 enum ReceiptBackupMode: String, Identifiable {
-    case export, restore
+    case export, restore, verify
+    var writesFile: Bool { self == .export || isEvaluation }
     #if DEBUG || SLIPLET_EVALUATION
     case evaluation
     #endif
@@ -17,15 +18,40 @@ enum ReceiptBackupMode: String, Identifiable {
     }
 }
 struct ReceiptBackupSettingsView: View {
+    let workspace: ReceiptWorkspace
     @Binding var mode: ReceiptBackupMode?
 
     var body: some View {
         Form {
             Section {
+                if let status = workspace.backupStatus {
+                    if let history = status.history {
+                        LabeledContent("Last export", value: history.exportedAt.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent("Verified", value: history.verifiedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Not yet")
+                        if status.changed {
+                            Label("Changes since export", systemImage: "clock.arrow.circlepath")
+                                .accessibilityIdentifier("backupChanges")
+                        }
+                    } else {
+                        Text("No export recorded on this device").foregroundStyle(.secondary)
+                    }
+                } else if workspace.backupStatusFailed {
+                    Text("Backup history unavailable")
+                } else {
+                    ProgressView("Checking backup history…")
+                }
+            } footer: {
+                Text("These dates describe the last export. A file can be moved or deleted in Files.")
+            }
+            Section {
                 Button { mode = .export } label: {
                     SlipSettingsRow(title: "Export backup", symbol: "square.and.arrow.up",
                                     detail: "Save a password-protected copy to Files.")
                 }.accessibilityIdentifier("exportBackup")
+                Button { mode = .verify } label: {
+                    SlipSettingsRow(title: "Verify backup", symbol: "checkmark.shield",
+                                    detail: "Check a file without restoring it.")
+                }.accessibilityIdentifier("verifyBackup")
                 Button { mode = .restore } label: {
                     SlipSettingsRow(title: "Restore from backup", symbol: "square.and.arrow.down",
                                     detail: "Preview missing data and add it without replacing existing records.")
@@ -42,6 +68,7 @@ struct ReceiptBackupSettingsView: View {
             }
             #endif
         }
+        .task(id: mode) { if mode == nil { await workspace.refreshBackupStatus() } }
         .navigationTitle("Encrypted backups")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -60,7 +87,7 @@ struct ReceiptBackupView: View {
     private var passwordFeedback: String? {
         if !password.isEmpty && password.count < 12 { return "Use at least 12 characters." }
         if password.utf8.count > 1_024 { return "This password is too long. Use a shorter password." }
-        if mode != .restore && !confirmation.isEmpty && password != confirmation { return "Passwords don’t match." }
+        if mode.writesFile && !confirmation.isEmpty && password != confirmation { return "Passwords don’t match." }
         return nil
     }
     var body: some View {
@@ -73,6 +100,21 @@ struct ReceiptBackupView: View {
                 } else {
                     if !workspace.backupBusy, let message = localMessage ?? workspace.backupMessage {
                         Section { Text(message).accessibilityIdentifier("backupMessage") }
+                    }
+                    if mode == .export && !workspace.backupBusy {
+                        let waiting = workspace.sharedReceiptIDs.count + (workspace.hasPendingImport ? 1 : 0)
+                        let edits = workspace.backupStatus?.unfinishedEdits ?? 0
+                        if waiting + edits > 0 || workspace.sharedReceiptError != nil || workspace.backupStatusFailed {
+                            Section("Not included") {
+                                if waiting > 0 { Text("Pending imports: \(waiting)") }
+                                if edits > 0 { Text("Unfinished edits: \(edits)") }
+                                if workspace.sharedReceiptError != nil || workspace.backupStatusFailed {
+                                    Text("Some unfinished work could not be counted.")
+                                }
+                                Text("Return to Wallet to review pending items and save drafts before exporting.")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                     if workspace.backupBusy {
                         Section {
@@ -120,9 +162,9 @@ struct ReceiptBackupView: View {
                         }
                     } else {
                         Section {
-                            SecureField("Backup password", text: $password).textContentType(mode != .restore ? .newPassword : .password)
+                            SecureField("Backup password", text: $password).textContentType(mode.writesFile ? .newPassword : .password)
                                 .accessibilityIdentifier("backupPassword")
-                            if mode != .restore {
+                            if mode.writesFile {
                                 SecureField("Confirm password", text: $confirmation).textContentType(.newPassword)
                                     .accessibilityIdentifier("backupPasswordConfirmation")
                             }
@@ -131,17 +173,17 @@ struct ReceiptBackupView: View {
                                     .font(.footnote).foregroundStyle(.secondary)
                                     .accessibilityIdentifier("backupPasswordFeedback")
                             }
-                        } header: { Text(mode != .restore ? "Choose a backup password" : "Enter the backup password") } footer: {
+                        } header: { Text(mode.writesFile ? "Choose a backup password" : "Enter the backup password") } footer: {
                             Text("Use at least 12 characters. Keep the password separately: a forgotten backup password cannot be recovered. Sliplet does not save it.")
                         }
                         Section {
                             #if DEBUG
-                            if mode == .restore && SyntheticNativePreview.enabled && ProcessInfo.processInfo.arguments.contains("--p205-backup-fixture") {
-                                Button("Use fictional test file") { workspace.prepareFictionalBackupForNativeCheck() }
+                            if !mode.writesFile && SyntheticNativePreview.enabled && ProcessInfo.processInfo.arguments.contains("--p205-backup-fixture") {
+                                Button("Use fictional test file") { workspace.prepareFictionalBackupForNativeCheck(verifyOnly: mode == .verify) }
                                     .accessibilityIdentifier("useFictionalBackup")
                             }
                             #endif
-                            if mode != .restore {
+                            if mode.writesFile {
                                 Button("Choose where to save") {
                                     workspace.beginBackupExport(password: password, mode: mode); clearPasswords()
                                 }.buttonStyle(ReceiptProminentStyle())
@@ -156,16 +198,19 @@ struct ReceiptBackupView: View {
                         } footer: {
                             if mode.isEvaluation {
                                 Text("Encrypted .slipleteval file for local testing. Includes every original, current receipt fields and review status, including drafts. No edit history or wallet settings. This is not a backup.")
+                            } else if mode == .verify {
+                                Text("Checks the full archive and its originals. No receipts will be added or changed.")
                             } else {
-                                Text(mode != .restore ? "Includes receipts and originals, edits, review notes, stars, archive and split choices, return dates and handled status, custom wallets and their rules and assignments, wallet preferences, and your Shopping List. Sliplet encrypts the file before saving to Files." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
+                                Text(mode.writesFile ? "Includes saved receipts and drafts, originals, edits, splits, return dates, custom wallets and your Shopping List. Pending imports and unfinished edits stay here. Restore keeps local preferences and leaves return notifications off." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
                             }
                         }
                     }
                 }
             }
+            .task { if mode == .export { await workspace.refreshBackupStatus() } }
             .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle(alignment: .center))
             .slipEditorScrolling()
-            .navigationTitle(mode.isEvaluation ? "Recognition data" : mode != .restore ? "Export backup" : "Restore backup").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(mode.isEvaluation ? "Recognition data" : mode.writesFile ? "Export backup" : mode == .verify ? "Verify backup" : "Restore backup").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
                 Button("Close") { clearPasswords(); workspace.cancelBackup(); dismiss() }.accessibilityIdentifier("closeBackup")
             } }
@@ -178,7 +223,7 @@ struct ReceiptBackupView: View {
                     switch result {
                     case .success(let files):
                         guard files.count == 1, let file = files.first else { localMessage = "Choose one backup file."; return }
-                        localMessage = nil; workspace.prepareBackupRestore(url: file, password: selectedPassword)
+                        localMessage = nil; workspace.prepareBackupRestore(url: file, password: selectedPassword, verifyOnly: mode == .verify)
                     case .failure:
                         localMessage = "File selection cancelled or unavailable. Your wallet has not changed."
                     }

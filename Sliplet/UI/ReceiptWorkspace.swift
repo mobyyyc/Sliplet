@@ -272,6 +272,18 @@ final class ReceiptWorkspace {
     var backupPreview: ReceiptBackupPreview?
     var backupExportURL: URL?
     var backupMessage: String?
+    private(set) var backupStatus: BackupStatus?
+    private(set) var backupStatusFailed = false
+    @ObservationIgnored private var pendingBackupSnapshot: BackupSnapshot?
+
+    func refreshBackupStatus() async {
+        guard let store, active else { return }
+        let session = sessionID
+        let status = try? await store.backupStatus()
+        guard isCurrent(session) else { return }
+        backupStatus = status
+        backupStatusFailed = status == nil
+    }
     @ObservationIgnored private var preparedBackup: ReceiptPreparedBackup?
     @ObservationIgnored private var backupTask: Task<Void, Never>?
     @ObservationIgnored private var backupPermit: ReceiptOperationPermit?
@@ -383,6 +395,7 @@ final class ReceiptWorkspace {
     }
     /// Synchronous revocation precedes any actor hop. Queued writes fail or roll back before commit.
     func suspend() {
+        backupStatus = nil; backupStatusFailed = false
         stopQuickRead()
         flushImportCheckpoint()
         flushSavedEditCheckpoint()
@@ -1986,7 +1999,7 @@ final class ReceiptWorkspace {
         let restoring = preparedBackup != nil && backupBusy
         if restoring { saving = false }
         backupPermit?.revoke(); backupTask?.cancel(); backupTask = nil; backupPermit = nil
-        preparedBackup = nil; backupPreview = nil; backupExportURL = nil
+        preparedBackup = nil; backupPreview = nil; backupExportURL = nil; pendingBackupSnapshot = nil
         if let directory = backupExportDirectory { try? FileManager.default.removeItem(at: directory) }
         backupExportDirectory = nil; backupBusy = false; backupMessage = nil
         // A revoke may follow an already completed commit. Refresh after the actor finishes rather
@@ -2010,15 +2023,17 @@ final class ReceiptWorkspace {
             do {
                 let directory = try ReceiptBackupArchive.temporaryDirectory(); outputDirectory = directory
                 let url = directory.appendingPathComponent(mode.isEvaluation ? "Sliplet-recognition.slipleteval" : "Sliplet-backup.slipletbackup")
+                var snapshot: BackupSnapshot?
                 switch mode {
                 #if DEBUG || SLIPLET_EVALUATION
                 case .evaluation: try await store.exportEvaluation(to: url, password: password, permit: lease)
                 #endif
-                case .export: try await store.exportBackup(to: url, password: password, permit: lease, progress: progress)
-                case .restore: throw ReceiptBackupError.unsupported
+                case .export: snapshot = try await store.exportBackup(to: url, password: password, permit: lease, progress: progress)
+                case .restore, .verify: throw ReceiptBackupError.unsupported
                 }
                 try lease.check()
                 guard let self, self.isCurrent(session) else { try? FileManager.default.removeItem(at: directory); return }
+                self.pendingBackupSnapshot = snapshot
                 self.backupExportDirectory = directory; self.backupExportURL = url; self.backupBusy = false
             } catch {
                 if let outputDirectory { try? FileManager.default.removeItem(at: outputDirectory) }
@@ -2053,9 +2068,25 @@ final class ReceiptWorkspace {
             backupMessage = saved ? "Recognition data saved. Keep its password separately." : "Export cancelled."
             return
         }
-        cancelBackup(); backupMessage = saved ? "Encrypted backup saved. Keep its password separately." : "Export cancelled. No backup was saved by Sliplet."
+        let snapshot = pendingBackupSnapshot
+        cancelBackup()
+        guard saved, let snapshot, let store, active else {
+            backupMessage = "Export cancelled. No backup was saved by Sliplet."
+            return
+        }
+        let session = sessionID, date = Date()
+        backupMessage = "Encrypted backup saved. Keep its password separately."
+        Task { [weak self] in
+            do { try await store.recordBackupExport(snapshot, at: date) }
+            catch {
+                guard let self, self.isCurrent(session) else { return }
+                self.backupMessage = "Backup saved, but the export date could not be recorded."
+            }
+            guard let self, self.isCurrent(session) else { return }
+            await self.refreshBackupStatus()
+        }
     }
-    func prepareBackupRestore(url: URL, password: String) {
+    func prepareBackupRestore(url: URL, password: String, verifyOnly: Bool = false) {
         guard active, availability == .ready, !privacyCovered, !saving, !backupBusy, let store else { return }
         cancelBackup()
         let lease = ReceiptOperationPermit(), session = sessionID
@@ -2068,6 +2099,15 @@ final class ReceiptWorkspace {
         backupTask = Task { [weak self] in
             do {
                 let prepared = try await withTaskCancellationHandler { try await work.value } onCancel: { lease.revoke(); work.cancel() }
+                if verifyOnly {
+                    let match = try await store.recordVerification(prepared, permit: lease)
+                    guard let self, self.isCurrent(session), self.backupPermit === lease else { return }
+                    let info = prepared.manifest
+                    self.backupMessage = "Backup verified. \(info.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(info.receiptCount) receipts. \(match) No data restored."
+                    self.backupBusy = false
+                    await self.refreshBackupStatus()
+                    return
+                }
                 progress.update(.comparing)
                 let preview = try await store.previewBackup(prepared, permit: lease)
                 try lease.check()
@@ -2156,7 +2196,7 @@ final class ReceiptWorkspace {
     #if DEBUG
     /// DEBUG-only selected-file fixture, available solely after a synthetic-preview launch.
     /// Prepares one new receipt, a conflicting version, and a wallet with a manual exception.
-    func prepareFictionalBackupForNativeCheck() {
+    func prepareFictionalBackupForNativeCheck(verifyOnly: Bool = false) {
         guard SyntheticNativePreview.enabled, ProcessInfo.processInfo.arguments.contains("--p205-backup-fixture"),
               active, !saving, !backupBusy, let store, let existing = receipts.first else { return }
         cancelBackup()
@@ -2201,7 +2241,7 @@ final class ReceiptWorkspace {
                 try writer.finish(); try lease.check()
                 guard let self, self.isCurrent(session), self.backupPermit === lease else { try? FileManager.default.removeItem(at: root); return }
                 self.backupBusy = false
-                self.prepareBackupRestore(url: url, password: "fictional-backup-password")
+                self.prepareBackupRestore(url: url, password: "fictional-backup-password", verifyOnly: verifyOnly)
                 self.backupExportDirectory = root // Keep the encrypted fixture until this backup session closes.
             } catch {
                 if let directory { try? FileManager.default.removeItem(at: directory) }

@@ -48,6 +48,24 @@ enum ReceiptBackupError: Error, Equatable, LocalizedError {
     }
 }
 
+struct BackupSnapshot: Codable, Equatable, Sendable {
+    let archiveID: Data
+    let revision: Data
+    let createdAt: Date
+}
+
+struct BackupHistory: Codable, Equatable, Sendable {
+    let snapshot: BackupSnapshot
+    let exportedAt: Date
+    var verifiedAt: Date?
+}
+
+struct BackupStatus: Equatable, Sendable {
+    let history: BackupHistory?
+    let changed: Bool
+    let unfinishedEdits: Int
+}
+
 struct ReceiptBackupManifest: Codable, Sendable {
     let version: Int
     let storeSchema: Int64
@@ -96,7 +114,9 @@ final class ReceiptPreparedBackup: @unchecked Sendable {
     let directory: URL
     let key: Data
     let manifest: ReceiptBackupManifest
-    init(directory: URL, key: Data, manifest: ReceiptBackupManifest) {
+    let archiveID: Data
+    init(directory: URL, key: Data, manifest: ReceiptBackupManifest, archiveID: Data) {
+        self.archiveID = archiveID
         self.directory = directory; self.key = key; self.manifest = manifest
     }
     deinit { try? FileManager.default.removeItem(at: directory) }
@@ -152,6 +172,7 @@ enum ReceiptBackupArchive {
     final class Writer {
         private let handle: FileHandle
         private let header: Data
+        var archiveID: Data { Data(SHA256.hash(data: header)) }
         private let key: SymmetricKey
         private var index: UInt64 = 0
         private var written = headerBytes
@@ -180,6 +201,7 @@ enum ReceiptBackupArchive {
     final class Reader {
         private let handle: FileHandle
         private let header: Data
+        var archiveID: Data { Data(SHA256.hash(data: header)) }
         private let key: SymmetricKey
         private var index: UInt64 = 0
         private var readCount = headerBytes
@@ -277,11 +299,11 @@ enum ReceiptBackupPreparation {
         progress?.update(.checking)
         let key = try ReceiptBackupArchive.randomKey()
         let store = try ReceiptStore(directory: directory, keyProvider: ReceiptBackupTemporaryKey(bytes: key))
-        let manifest: ReceiptBackupManifest
-        do { manifest = try await store.stageBackup(from: input, password: password, permit: permit, progress: progress); try await store.close() }
+        let staged: (ReceiptBackupManifest, Data)
+        do { staged = try await store.stageBackup(from: input, password: password, permit: permit, progress: progress); try await store.close() }
         catch { try? await store.close(); throw error }
         try FileManager.default.removeItem(at: input)
         try permit.check(); keep = true
-        return ReceiptPreparedBackup(directory: directory, key: key, manifest: manifest)
+        return ReceiptPreparedBackup(directory: directory, key: key, manifest: staged.0, archiveID: staged.1)
     }
 }
