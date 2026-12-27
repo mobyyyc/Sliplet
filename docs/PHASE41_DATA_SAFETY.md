@@ -1,6 +1,6 @@
 # Phase 41 · Data safety and sync
 
-P41-01 through P41-04 complete. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
+P41-01 through P41-05 complete. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
 
 ## Starting point
 
@@ -51,7 +51,11 @@ Evaluate a private CloudKit database with [CKSyncEngine](https://developer.apple
 
 ### P41-05 · Incremental sync with offline replay
 
-Start with saved receipts, revisions and originals. Record changes transactionally, use stable IDs and deduplicate assets. Stage large originals, check integrity and publish only complete records. Persist engine state per account. Retry interrupted uploads without duplicates. Test two stores editing offline, process termination, low storage, quota, duplicate events and interrupted initial merge. Local edits remain usable. Never imply instant delivery.
+Completed offline only. Explicit enrollment in disposable debug stores creates SQLite triggers and seeds existing active receipts in one transaction. Pending IDs coalesce edits into complete revision histories. A receipt stays pending until its current revision is acknowledged. Imports advance the cursor in the same transaction as the data. A store binds to one account, library and generation and rejects a different scope. Divergent histories pause replay.
+
+OfflineReplicaTests models a remote zone with encrypted events keyed by receipt and revision, plus encrypted assets reused by stable asset ID across revisions. The fake checks staged bytes before publishing. It retains the server in memory across client reopen. This tests neither bounded-memory streaming nor actual OS termination. Disk and quota limits are injected. Real sync, deletion propagation, linked data and account migration remain disabled. Do not use this prototype with user stores.
+
+Original criteria — Start with saved receipts, revisions and originals. Record changes transactionally, use stable IDs and deduplicate assets. Stage large originals, check integrity and publish only complete records. Persist engine state per account. Retry interrupted uploads without duplicates. Test two stores editing offline, process termination, low storage, quota, duplicate events and interrupted initial merge. Local edits remain usable. Never imply instant delivery.
 
 ### P41-06 · Conflicts, deletion and linked data
 

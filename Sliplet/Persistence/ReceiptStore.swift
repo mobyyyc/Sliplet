@@ -1472,3 +1472,91 @@ actor ReceiptStore {
 
     func close() throws { try database.close() }
 }
+
+#if DEBUG
+// Only explicitly enrolled, disposable test databases get these triggers. Never start
+// a transport from the store. An unacknowledged row represents the full revision chain.
+extension ReceiptStore {
+    func startOfflineReplica(scope: String) throws -> Int64 {
+        try database.transaction {
+            try database.run("CREATE TABLE IF NOT EXISTS replica_state (slot INTEGER PRIMARY KEY CHECK(slot=1), binding BLOB, position INTEGER NOT NULL)")
+            if try database.integer("SELECT count(*) FROM replica_state") == 0 {
+                let binding = try cipher.seal(Data(scope.utf8), context: "replica/binding/v1")
+                try database.run("INSERT INTO replica_state VALUES(1,?,0)", [.blob(binding)])
+                try database.run("CREATE TABLE replica_pending (id TEXT PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE)")
+                for event in ["INSERT", "UPDATE"] {
+                    try database.run("""
+                        CREATE TRIGGER replica_\(event) AFTER \(event) ON receipts
+                        BEGIN INSERT OR IGNORE INTO replica_pending VALUES(NEW.id); END
+                        """)
+                }
+                try database.run("INSERT INTO replica_pending SELECT id FROM active_receipts")
+            }
+            return try replicaPosition(scope)
+        }
+    }
+
+    private func replicaPosition(_ scope: String) throws -> Int64 {
+        guard let row = try database.run("SELECT binding,position FROM replica_state WHERE slot=1").first,
+              case .blob(let binding) = row[0], case .integer(let position) = row[1],
+              try cipher.open(binding, context: "replica/binding/v1") == Data(scope.utf8)
+        else { throw ReceiptStoreError.authenticationFailed }
+        return position
+    }
+
+    func nextReplicaChange(scope: String) throws -> ReceiptRecord? {
+        try database.transaction {
+            _ = try replicaPosition(scope)
+            guard let row = try database.run("""
+                SELECT p.id FROM replica_pending p JOIN active_receipts r ON r.id=p.id ORDER BY p.rowid LIMIT 1
+                """).first else { return nil }
+            guard case .text(let raw) = row[0], let id = UUID(uuidString: raw),
+                  let record = try load(id) else { throw ReceiptStoreError.corruptStore }
+            return ReceiptRecord(id: id, createdAt: record.createdAt, updatedAt: record.updatedAt,
+                                 original: record.original, asset: record.asset, revisions: record.revisions)
+        }
+    }
+
+    func acknowledgeReplicaChange(scope: String, id: UUID, revision: UUID) throws {
+        try database.transaction {
+            _ = try replicaPosition(scope)
+            if try load(id)?.current.id == revision {
+                try database.run("DELETE FROM replica_pending WHERE id=?", [.text(id.uuidString)])
+            }
+        }
+    }
+
+    func receiveReplicaChange(scope: String, position: Int64, record: ReceiptRecord, bytes: Data) throws {
+        try database.transaction {
+            let previous = try replicaPosition(scope)
+            guard position > previous else { return }
+            guard position == previous + 1, record.organization == nil, record.splitPlan == nil,
+                  record.purchaseLinks == nil, record.refundLink == nil, record.positiveRefundConfirmed == nil
+            else { throw ReceiptStoreError.editConflict }
+            try Self.validateBackupEntry(record, bytes: bytes)
+            if let local = try load(record.id, includingDeleted: true) {
+                guard try load(record.id) != nil, local.asset == record.asset, local.original == record.original,
+                      local.createdAt == record.createdAt else { throw ReceiptStoreError.editConflict }
+                try Self.verifyAsset(local, db: database, cipher: cipher)
+                if !local.revisions.starts(with: record.revisions) {
+                    guard record.revisions.starts(with: local.revisions), local.splitPlan == nil,
+                          local.purchaseLinks == nil, local.refundLink == nil,
+                          local.positiveRefundConfirmed == nil, try savedEdit(for: record.id) == nil
+                    else { throw ReceiptStoreError.editConflict }
+                    var merged = record
+                    merged.organization = local.organization
+                    try database.run("UPDATE receipts SET payload=?, updated_at=? WHERE id=?",
+                        [.blob(try encode(merged)), .integer(try Self.milliseconds(merged.updatedAt)), .text(merged.id.uuidString)])
+                }
+            } else {
+                try insertBackupEntry(record, bytes: bytes)
+            }
+            if try load(record.id)?.current.id == record.current.id {
+                try database.run("DELETE FROM replica_pending WHERE id=?", [.text(record.id.uuidString)])
+            }
+            try fault?(.beforeCommit)
+            try database.run("UPDATE replica_state SET position=? WHERE slot=1", [.integer(position)])
+        }
+    }
+}
+#endif

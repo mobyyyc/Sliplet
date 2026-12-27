@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-05 · Incremental replay, offline prototype
+
+Two disposable stores with separate keys exercised initial merge, offline edits, stale acknowledgments, close/reopen, rollback, duplicate delivery, corruption, simulated quota and storage failures, a padded 16 MiB image and conflicting revisions. iPhone 15 Pro Simulator passed 4 replay, 2 recovery and 36 backup tests. No live transport, device install or production enrollment. [Limitations](docs/PHASE41_DATA_SAFETY.md#p41-05--incremental-sync-with-offline-replay). P41-06 pending approval.
+
 ## P41-04 · Private sync feasibility
 
 [Recovery decision](docs/P41_04_PRIVATE_SYNC.md). Fresh-reader decryption and rejection checks passed with fictional data in memory. iPhone 15 Pro Simulator passed 2 recovery and 36 backup tests. No app or entitlement changes. Live sync stays blocked pending provisioning, review and full enrollment drill. P41-05 may proceed offline after approval.
