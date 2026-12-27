@@ -22,8 +22,11 @@ final class ReceiptReimbursementArchive: Sendable {
         try permit.check()
         guard !report.rows.isEmpty else { throw ReceiptStoreError.notFound }
         let manager = FileManager.default
-        removeExpiredExports(in: manager.temporaryDirectory)
-        let directory = manager.temporaryDirectory.appendingPathComponent(directoryPrefix + UUID().uuidString, isDirectory: true)
+        removeExpiredExports(in: manager.temporaryDirectory) // Older single-UUID folders only.
+        if let expired = try? ReceiptTemporaryFiles.scan().candidates.filter({ $0.url.lastPathComponent.hasPrefix(directoryPrefix) }) {
+            _ = try? ReceiptTemporaryFiles.clear(expired, permit: permit)
+        }
+        let directory = ReceiptTemporaryFiles.directory(prefix: directoryPrefix)
         let contents = directory.appendingPathComponent("Sliplet Reimbursement", isDirectory: true)
         let originals = contents.appendingPathComponent("Receipts", isDirectory: true)
         let date = DateFormatter()

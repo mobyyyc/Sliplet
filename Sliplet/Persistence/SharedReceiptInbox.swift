@@ -29,6 +29,16 @@ struct SharedReceiptInbox: Sendable {
         }
     }
 
+    func allocatedBytes() throws -> Int64 {
+        try withLock(cleanAbandoned: false) { directory in
+            try pendingFiles(in: directory).reduce(Int64(0)) { total, file in
+                let values = try file.url.resourceValues(forKeys: [.fileAllocatedSizeKey, .isSymbolicLinkKey])
+                guard values.isSymbolicLink != true, let bytes = values.fileAllocatedSize else { throw Failure.unavailable }
+                return total + Int64(bytes)
+            }
+        }
+    }
+
     func pendingIDs() throws -> [UUID] {
         try withLock { try pendingFiles(in: $0).map(\.id) }
     }
@@ -260,7 +270,7 @@ struct SharedReceiptInbox: Sendable {
         return files.sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
     }
 
-    private func withLock<T>(_ work: (URL) throws -> T) throws -> T {
+    private func withLock<T>(cleanAbandoned: Bool = true, _ work: (URL) throws -> T) throws -> T {
         guard var directory else { throw Failure.unavailable }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup != true {
@@ -278,7 +288,7 @@ struct SharedReceiptInbox: Sendable {
         defer { flock(lock, LOCK_UN) }
         // A killed writer can leave unpublished data. It cannot be a pending receipt.
         let abandoned = directory.appendingPathComponent(".incoming")
-        if FileManager.default.fileExists(atPath: abandoned.path) {
+        if cleanAbandoned && FileManager.default.fileExists(atPath: abandoned.path) {
             try FileManager.default.removeItem(at: abandoned)
         }
         return try work(directory)

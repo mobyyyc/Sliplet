@@ -47,12 +47,12 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
 ## Phase 41 · Data safety and sync
 
-[Plan and acceptance criteria](docs/PHASE41_DATA_SAFETY.md). Prioritized before Phase 38. P41-01 through P41-03 complete. P41-03A next.
+[Plan and acceptance criteria](docs/PHASE41_DATA_SAFETY.md). Prioritized before Phase 38. P41-01 through P41-03A complete. P41-04 next.
 
 - P41-01 · Complete. [Recovery audit and cross-key restore drill](docs/P41_01_RECOVERY.md).
 - P41-02 · Complete. [Backup status and archive verification](docs/PHASE41_DATA_SAFETY.md#p41-02--backup-status-and-verification).
 - P41-03 · Complete. [Recently Deleted and 30-day recovery](docs/PHASE41_DATA_SAFETY.md#p41-03--recover-accidental-deletions).
-- P41-03A · Local storage breakdown, largest receipts and safe cleanup.
+- P41-03A · Complete. [Local storage, largest receipts and safe cleanup](docs/PHASE41_DATA_SAFETY.md#p41-03a--storage-usage-and-management).
 - P41-04 · Private sync feasibility and key recovery decision.
 - P41-05 · Incremental sync and offline replay.
 - P41-06 · Conflict resolution, deletions and linked records.

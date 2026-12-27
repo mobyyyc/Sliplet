@@ -1735,7 +1735,7 @@ struct ReceiptPreviewPaper: View, Equatable {
     }
 }
 
-private struct RecentlyDeletedView: View {
+struct RecentlyDeletedView: View {
     let workspace: ReceiptWorkspace
     @State private var deletion: ReceiptStore.DeletedReceipt?
 
@@ -1849,6 +1849,14 @@ struct ReceiptWalletSettingsView: View {
                             }
                         }
                     }.accessibilityIdentifier("recentlyDeleted")
+                    NavigationLink {
+                        ReceiptStorageView(workspace: workspace) { record in
+                            dismiss()
+                            workspace.open(record)
+                        }
+                    } label: {
+                        Label("Storage", systemImage: "internaldrive").labelStyle(SlipSettingsLabel())
+                    }.accessibilityIdentifier("storageSettings")
                 }
                 Section("About") {
                     Button("Wallet information", systemImage: "info.circle") { information = true }

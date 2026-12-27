@@ -781,6 +781,8 @@ import CryptoKit
             let record = try await source.create(extraction: fixture.original, originalImage: bytes, mediaType: "image/png")
             originals[record.id] = record.asset.sha256
         }
+        let usage = try await source.storageUsage()
+        XCTAssertGreaterThan(usage.originals, 256 * 1024 * 1024)
         let file = try await backup(source)
         try await source.close()
         XCTAssertGreaterThan(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, 256 * 1024 * 1024)

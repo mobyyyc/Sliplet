@@ -162,7 +162,7 @@ enum ReceiptBackupArchive {
         try mutable.setResourceValues(values)
     }
     static func temporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("SlipletBackup-" + UUID().uuidString, isDirectory: true)
+        let url = ReceiptTemporaryFiles.directory(prefix: "SlipletBackup-")
         try protectedDirectory(url); return url
     }
     private static func sequence(_ index: UInt64, header: Data) -> Data {

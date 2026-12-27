@@ -881,6 +881,33 @@ actor ReceiptStore {
 
     /// Hard local user deletion, never a sync tombstone. Cascade removes the owned original asset.
     /// Idempotent so retrying after interrupted UI feedback is safe.
+    func storageUsage() throws -> ReceiptStorageUsage.Database {
+        try database.transaction {
+            // length(BLOB) uses SQLite's stored length without reading the image into Swift.
+            let rows = try database.run("""
+                SELECT m.name IS NOT NULL, sum(length(a.payload)), sum(length(r.payload))
+                FROM receipts r JOIN assets a ON a.receipt_id = r.id
+                LEFT JOIN metadata m ON m.name = 'trash/' || r.id GROUP BY m.name IS NOT NULL
+                """)
+            var originals: Int64 = 0, records: Int64 = 0, deleted: Int64 = 0
+            for row in rows {
+                guard case .integer(let trashed) = row[0], case .integer(let images) = row[1],
+                      case .integer(let history) = row[2] else { throw ReceiptStoreError.corruptStore }
+                if trashed == 1 { deleted += images + history }
+                else { originals += images; records += history }
+            }
+            let pending = try database.integer("""
+                SELECT coalesce(sum(length(value)),0) FROM metadata
+                WHERE name IN ('pending-import','pending-import-photo')
+                """)
+            let url = directory.appendingPathComponent("receipts.sqlite")
+            guard let bytes = try url.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize
+            else { throw CocoaError(.fileReadUnknown) }
+            return .init(allocated: Int64(bytes), originals: originals, records: records,
+                         pending: pending, deleted: deleted)
+        }
+    }
+
     struct DeletedReceipt: Identifiable, Codable, Equatable, Sendable {
         let id: UUID
         let token: UUID
@@ -904,30 +931,41 @@ actor ReceiptStore {
 
     @discardableResult
     func moveToTrash(_ expected: ReceiptRecord, now: Date = .now, permit: ReceiptOperationPermit) throws -> DeletedReceipt {
+        try moveToTrash([expected], now: now, permit: permit)[0]
+    }
+
+    func moveToTrash(_ records: [ReceiptRecord], now: Date = .now, permit: ReceiptOperationPermit) throws -> [DeletedReceipt] {
         try database.transaction(permit: permit) {
-            let id = expected.id
-            guard let record = try load(id), record == expected else { throw ReceiptStoreError.editConflict }
             var wallets = try walletCollections()
-            var assignments = [UUID: Bool]()
-            for i in wallets.indices {
-                if wallets[i].receipts.contains(id) { assignments[wallets[i].id] = true }
-                if wallets[i].excludedReceipts?.contains(id) == true { assignments[wallets[i].id] = false }
-                wallets[i].forgetReceipt(id)
+            let previous = wallets
+            let reminders = try returnReminders()
+            var entries = [DeletedReceipt]()
+            for expected in records {
+                try permit.check()
+                let id = expected.id
+                guard let record = try load(id), record == expected else { throw ReceiptStoreError.editConflict }
+                var assignments = [UUID: Bool]()
+                for i in wallets.indices {
+                    if wallets[i].receipts.contains(id) { assignments[wallets[i].id] = true }
+                    if wallets[i].excludedReceipts?.contains(id) == true { assignments[wallets[i].id] = false }
+                    wallets[i].forgetReceipt(id)
+                }
+                let reminder = reminders[id]
+                if reminder != nil { try writeReturnReminder(nil, for: id) }
+                let fields = record.current.fields
+                let entry = DeletedReceipt(id: id, token: UUID(), expires: now.addingTimeInterval(30 * 86400),
+                                           merchant: fields.merchant, purchaseDate: fields.purchaseDate, total: fields.total,
+                                           assignments: assignments, reminder: reminder)
+                let name = "trash/" + id.uuidString
+                let sealed = try cipher.seal(JSONEncoder().encode(entry), context: "Sliplet/v1/" + name)
+                try database.run("INSERT INTO metadata(name,value) VALUES (?,?)", [.text(name), .blob(sealed)])
+                #if DEBUG
+                try fault?(.afterDelete)
+                #endif
+                entries.append(entry)
             }
-            if !assignments.isEmpty { try writeWalletCollections(wallets) }
-            let reminder = try returnReminders()[id]
-            if reminder != nil { try writeReturnReminder(nil, for: id) }
-            let fields = record.current.fields
-            let entry = DeletedReceipt(id: id, token: UUID(), expires: now.addingTimeInterval(30 * 86400),
-                                       merchant: fields.merchant, purchaseDate: fields.purchaseDate, total: fields.total,
-                                       assignments: assignments, reminder: reminder)
-            let name = "trash/" + id.uuidString
-            let sealed = try cipher.seal(JSONEncoder().encode(entry), context: "Sliplet/v1/" + name)
-            try database.run("INSERT INTO metadata(name,value) VALUES (?,?)", [.text(name), .blob(sealed)])
-            #if DEBUG
-            try fault?(.afterDelete)
-            #endif
-            return entry
+            if wallets != previous { try writeWalletCollections(wallets) }
+            return entries
         }
     }
 

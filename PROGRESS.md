@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-03A · Storage management
+
+Settings → Storage measures local data and device free space. Largest Receipts supports opening a receipt and moving a confirmed batch to Recently Deleted. Cleanup is limited to inactive, marked staging directories from earlier sessions. Changed files are skipped and usage is measured again.
+
+Simulator results with fictional data: 82 unit tests passed and one hardware protection test skipped. Coverage includes a >256 MiB library, empty storage, duplicate inbox submissions, batch rollback, active and changed staging folders, cancellation and symlinks. A UI test passed selection, cancellation, moving two receipts and opening the remaining receipt. Reviewed the dark-mode overview. Unsigned Release build passed. Zero free space was simulated in the breakdown test. No physical device or real disk exhaustion test.
+
 ## P41-03 · Recently Deleted
 
 Settings → Recently Deleted restores the original, history, split, linked refunds, surviving wallet overrides and return dates for 30 days. Notifications stay off. New archives omit trashed records. Prior backups cannot silently revive an ID in the bin. Separate permanent deletion, expiry cleanup and whole-library purge remove local originals.

@@ -1798,6 +1798,42 @@ final class ReceiptWorkspace {
         open(record)
     }
 
+    func measureStorage() async throws -> ReceiptStorageUsage {
+        guard active, !privacyCovered, let store else { throw CancellationError() }
+        let session = sessionID
+        let result = try await ReceiptStorageUsage.measure(store: store, inbox: sharedInbox)
+        guard isCurrent(session), !privacyCovered else { throw CancellationError() }
+        return result
+    }
+
+    func clearTemporaryFiles(_ files: [ReceiptTemporaryFiles.Candidate]) async throws -> Int {
+        guard active, !privacyCovered, !saving, !backupBusy, backupExportURL == nil,
+              preparedBackup == nil, flow == .wallet else { throw ReceiptStoreError.editConflict }
+        let lease = permit
+        let work = Task.detached(priority: .utility) {
+            try ReceiptTemporaryFiles.clear(files, permit: lease)
+        }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    func trashFromStorage(_ items: [ReceiptRecord]) async throws {
+        guard active, !privacyCovered, !saving, !backupBusy, flow == .wallet, let store,
+              !items.isEmpty else { throw ReceiptStoreError.editConflict }
+        let session = sessionID
+        saving = true
+        defer { if sessionID == session { saving = false } }
+        let entries = try await store.moveToTrash(items, permit: permit)
+        guard isCurrent(session) else { return }
+        recentlyDeleted.insert(contentsOf: entries, at: 0)
+        let ids = Set(entries.map(\.id))
+        for entry in entries {
+            for i in customWallets.indices { customWallets[i].forgetReceipt(entry.id) }
+            returnReminders?.removeValue(forKey: entry.id)
+        }
+        receipts.removeAll { ids.contains($0.id) }
+        reconcileReturnNotifications()
+    }
+
     func refreshTrash() async {
         guard active, !privacyCovered, !saving, let store else { return }
         let session = sessionID

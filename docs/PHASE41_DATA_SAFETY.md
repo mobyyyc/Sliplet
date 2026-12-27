@@ -1,6 +1,6 @@
 # Phase 41 · Data safety and sync
 
-P41-01 through P41-03 implemented. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
+P41-01 through P41-03A implemented. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
 
 ## Starting point
 
@@ -37,11 +37,11 @@ Restoration verifies the original and reconnects existing wallets by ID, includi
 
 ### P41-03A · Storage usage and management
 
-Open Storage from Data & Sync. Use a segmented bar with accessible labels, local data size, device free space, estimated reclaimable space and last refresh. Show receipt originals, records and history, pending imports, Recently Deleted, disposable temporary files and other overhead. Show only measured categories. Distinguish allocated file size from estimated payload shares inside SQLite. Count shared assets once. Exclude external backup copies and cloud usage from local totals. Measure asynchronously without decoding originals or blocking capture.
+Settings → Privacy & data → Storage displays measured local data, available device capacity, a segmented bar with labeled values, refresh time and estimated reclaimable bytes. The total covers allocated database, published inbox files and tracked temporary files. Database shares estimate encrypted payloads by length without decoding originals. The residual includes indexes, metadata and pages SQLite may reuse. External copies, application binaries, system caches and cloud storage are outside this scope.
 
-Offer Largest Receipts sorted by original size with a link to each receipt. Allow reviewed selections to move to Recently Deleted and show the retention period. Reuse the confirmed permanent deletion flow there. Never silently compress originals, discard history or delete pending work. Clear Temporary Files targets only known regenerable caches and abandoned app-owned staging files. Recheck ownership and activity immediately before cleanup. Protect active capture, export, restore and sync operations. Omit the action when no files qualify.
+Largest Receipts sorts originals by file size and opens the selected receipt. Select multiple, review the count and confirm moving to Recently Deleted. The whole move rolls back on a stale record. The same 30-day recovery and separate permanent deletion rules apply. A move does not imply freed space.
 
-Test fictional empty, large and shared-asset libraries, low space, interrupted cleanup and simultaneous exports. Verify surviving originals and links, show partial failures and remeasure actual disk usage. Moving to trash may reclaim nothing and SQLite can retain free pages. Never report estimated bytes as released.
+Clear Temporary Files appears only for eligible data. Only previous-session backup and reimbursement staging folders with the expected two UUIDs, untouched for 24 hours, qualify. Skip links, unknown and current-session paths. Recheck the identity, size and modification time immediately before removal. Report skipped folders and remeasure rather than reporting predicted savings. Do not clear waiting imports or exported copies. Unmarked legacy directories are outside this manual cleanup.
 
 ### P41-04 · Private sync feasibility and recovery decision
 
