@@ -19,6 +19,56 @@ import XCTest
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); attachment.name = name
         attachment.lifetime = .keepAlways; add(attachment)
     }
+    // Keep the baseline independent of the changing title of the wallet review shortcut.
+    func testFirstDraftAndSecondCaptureBaseline() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--camera-fixture=live"]
+        app.launch()
+        let add = app.buttons["import"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        let initial = add.frame
+        capture("01-empty-wallet", app: app)
+
+        func follow(_ id: String, to next: XCUIElement) {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.isHittable)
+            let start = ProcessInfo.processInfo.systemUptime
+            button.tap()
+            XCTAssertTrue(next.waitForExistence(timeout: 25))
+            let milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            print("P38-01 \(id) to next control including UI automation \(milliseconds)ms")
+        }
+
+        let shutter = app.buttons["cameraShutter"]
+        follow("import", to: shutter)
+        follow("cameraShutter", to: app.buttons["readLocal"])
+        follow("readLocal", to: app.buttons["saveDraft"])
+        let detail = app.descendants(matching: .any)["detailScreen"].firstMatch
+        follow("saveDraft", to: detail)
+        follow("back", to: add)
+        let paper = app.buttons["receipt-0"]
+        XCTAssertTrue(paper.waitForExistence(timeout: 10))
+        let saved = add.frame
+        print("P38-01 add center delta \(Int(saved.midX - initial.midX))pt width \(Int(initial.width)) to \(Int(saved.width))pt")
+        capture("02-wallet-with-draft", app: app)
+        follow("import", to: shutter)
+        XCTAssertFalse(app.staticTexts["cameraQueueNotice"].exists)
+        // The simulator shutter returns the same bytes on both captures.
+        follow("cameraShutter", to: app.buttons["continueDuplicatePhoto"])
+        XCTAssertTrue(app.buttons["openSavedDuplicate"].exists)
+        follow("continueDuplicatePhoto", to: app.buttons["readLocal"])
+        app.buttons["back"].tap()
+        app.buttons["pauseReceiptImport"].firstMatch.tap()
+        let inbox = app.buttons["reviewInbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 10))
+        XCTAssertTrue(paper.exists)
+        inbox.tap()
+        XCTAssertTrue(app.buttons["resumeImportFromSharedInbox"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'savedDraft-'")).count, 1)
+        XCTAssertFalse(app.buttons["sharedInboxReceipt-1"].exists)
+        capture("03-paused-and-saved", app: app)
+    }
+
     func testDirectEntryAndCancelledPickersKeepCameraMode() {
         let app = launch("live", quick: true)
         let shutter = app.buttons["cameraShutter"]

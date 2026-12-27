@@ -2,9 +2,13 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-01 · Baseline and import regression checks
+
+[Simulator audit](docs/P38_01_BASELINE.md). 11 UI tests passed including the new first draft and repeated shutter path. No app behavior changes. Human comprehension and physical camera timing remain unmeasured. P38-02 awaits approval.
+
 ## Phase 38 · Product direction
 
-[Everyday receipts and product history](docs/PHASE38_RECEIPTS.md) preserves current import, simplifies unfinished work and adds a planned opt-in AI grouping and offline continuity track. Planning only. P38-01 awaits approval.
+[Everyday receipts and product history](docs/PHASE38_RECEIPTS.md) preserves current import, simplifies unfinished work and adds a planned opt-in AI grouping and offline continuity track.
 
 ## P41-07 · Simulator acceptance
 

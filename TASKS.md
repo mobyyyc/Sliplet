@@ -60,9 +60,9 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
 ## Phase 38 · Everyday receipts and product history
 
-[Product plan](docs/PHASE38_RECEIPTS.md). Planning only. Keep the existing import flow. P38-01 awaits approval.
+[Product plan](docs/PHASE38_RECEIPTS.md). Keep the existing import flow. P38-02 awaits approval.
 
-- P38-01 · Baseline and import regression checks
+- P38-01 · [Simulator baseline and import regression checks complete](docs/P38_01_BASELINE.md).
 - P38-02 · One place for unfinished work
 - P38-03 · First use and save feedback
 - P38-04 · Find and show the original
