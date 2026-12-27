@@ -1,5 +1,6 @@
 import CryptoKit
 import XCTest
+import zlib
 @testable import Sliplet
 
 /// Simulated server survives client restarts. Only complete, authenticated events are visible.
@@ -13,7 +14,8 @@ import XCTest
     let cipher: ReceiptStoreCipher
     let directory: URL
     var events: [Event] = []
-    var assets: [UUID: Data] = [:]
+    // Keep the fake server's encrypted originals off the client heap.
+    private(set) var assets: [UUID: URL] = [:]
     var uploads = 0
     private var removals: [UUID: Data] = [:]
 
@@ -30,7 +32,8 @@ import XCTest
     }
 
     init(directory: URL) throws {
-        self.directory = directory
+        self.directory = directory.appendingPathComponent("staging", isDirectory: true)
+        try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: false)
         cipher = try ReceiptStoreCipher(key: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
     }
 
@@ -38,8 +41,8 @@ import XCTest
         let context = "\(scope)/receipt/\(event.owner)/\(event.revision)"
         let record = try JSONDecoder().decode(ReceiptRecord.self, from: cipher.open(event.body, context: context))
         guard record.id == event.owner, record.revisions.last?.id == event.revision,
-              record.asset.id == event.asset, let encrypted = assets[event.asset] else { throw ReceiptStoreError.invalidAsset }
-        let bytes = try cipher.open(encrypted, context: "\(scope)/asset/\(event.owner)/\(event.asset)")
+              record.asset.id == event.asset, let file = assets[event.asset] else { throw ReceiptStoreError.invalidAsset }
+        let bytes = try cipher.open(Data(contentsOf: file), context: "\(scope)/asset/\(event.owner)/\(event.asset)")
         guard record.asset.byteCount == bytes.count, record.asset.sha256 == Data(SHA256.hash(data: bytes))
         else { throw ReceiptStoreError.invalidAsset }
         return (record, bytes)
@@ -58,7 +61,9 @@ import XCTest
                 let sealed = try cipher.seal(bytes, context: "\(scope)/asset/\(id)/\(asset)")
                 if stop == .storage { throw Stop.storage }
                 try sealed.write(to: file, options: .atomic)
-                assets[asset] = try Data(contentsOf: file)
+                let remote = directory.deletingLastPathComponent().appendingPathComponent(asset.uuidString)
+                try FileManager.default.moveItem(at: file, to: remote)
+                assets[asset] = remote
                 uploads += 1
                 if stop == .staged { throw Stop.staged }
             }
@@ -168,8 +173,7 @@ import XCTest
         let root = try folder()
         let a = try open(root, 1)
         _ = try await a.startOfflineReplica(scope: zone.scope)
-        var original = try SyntheticFixture.imageData()
-        original.append(Data(repeating: 0, count: 16 * 1024 * 1024))
+        let original = try paddedPNG(SyntheticFixture.imageData(), index: 0, size: 16 * 1024 * 1024)
         let fixture = SplitFixture.record(amounts: [101, 200], adjustments: [(.tax, 3)])
         let first = try await a.create(extraction: fixture.original, originalImage: original, mediaType: "image/png")
         for stop in [OfflineZone.Stop.quota, .storage, .staged, .published] {
@@ -183,12 +187,13 @@ import XCTest
         XCTAssertEqual(zone.events.count, 1)
         XCTAssertEqual(zone.uploads, 1)
         let b = try open(folder(), 2)
-        let data = try XCTUnwrap(zone.assets[first.asset.id])
-        zone.assets[first.asset.id] = Data(data.dropLast())
+        let remote = try XCTUnwrap(zone.assets[first.asset.id])
+        let data = try Data(contentsOf: remote)
+        try Data(data.dropLast()).write(to: remote, options: .atomic)
         do { try await zone.fetch(b); XCTFail() } catch ReceiptStoreError.authenticationFailed {}
         let empty = try await b.receipts()
         XCTAssertTrue(empty.isEmpty)
-        zone.assets[first.asset.id] = data
+        try data.write(to: remote, options: .atomic)
         zone.events.append(zone.events[0])
         try await zone.fetch(b)
         let result = try await b.receipts()
@@ -352,7 +357,16 @@ import XCTest
         let file = try folder().appendingPathComponent("test.slipletbackup")
         let permit = ReceiptOperationPermit(), password = "fictional-offline-archive"
         _ = try await a.exportBackup(to: file, password: password, permit: permit)
-        try await a.delete(id: record.id)
+        try await zone.send(a)
+        let peer = try open(folder(), 3)
+        try await zone.fetch(peer)
+        try await peer.delete(id: record.id)
+        try await zone.send(peer)
+        try await zone.fetch(a)
+        let hidden = try await a.receipts()
+        XCTAssertTrue(hidden.isEmpty)
+        let retired = try await a.recentlyDeleted(permit: permit)
+        try await a.changeTrash(XCTUnwrap(retired.first), action: .erase, permit: permit)
         let prepared = try await ReceiptBackupPreparation.prepare(url: file, password: password, permit: permit)
         let blocked = try await a.previewBackup(prepared, permit: permit)
         XCTAssertEqual(blocked.conflicts, 1)
@@ -365,5 +379,114 @@ import XCTest
         _ = try await clean.mergeBackup(separate, expected: preview, permit: permit)
         let restored = try await clean.receipts()
         XCTAssertEqual(restored, [record])
+    }
+
+    func testDifferentZoneCannotReadOrPublishBeforeExplicitResume() async throws {
+        let first = try OfflineZone(directory: folder()), other = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), b = try open(folder(), 2)
+        try await first.fetch(a)
+        try await other.fetch(b)
+        let saved = try await create(a)
+        _ = try await create(b)
+        try await other.send(b)
+        do { try await other.fetch(a); XCTFail() } catch ReceiptStoreError.authenticationFailed {}
+        do { try await other.send(a); XCTFail() } catch ReceiptStoreError.authenticationFailed {}
+        do { _ = try await other.publishLinks(a); XCTFail() } catch ReceiptStoreError.authenticationFailed {}
+        do { try await first.send(a); XCTFail() } catch ReceiptStoreError.authenticationFailed {}
+        XCTAssertEqual(other.events.count, 1)
+        XCTAssertEqual(other.uploads, 1)
+        XCTAssertTrue(first.events.isEmpty)
+        let local = try await a.receipts()
+        XCTAssertTrue(local == [saved])
+        try await a.resumeReplica(scope: first.scope)
+        try await first.send(a)
+        XCTAssertEqual(first.events.count, 1)
+        XCTAssertTrue(first.events.first?.owner == saved.id)
+    }
+
+    // Add a private ancillary chunk before IEND. Trailing bytes after IEND
+    // trigger ImageIO diagnostics and distort timing on the simulator.
+    private func paddedPNG(_ image: Data, index: UInt8, size: Int) throws -> Data {
+        guard image.count >= 12, image.suffix(8).prefix(4) == Data("IEND".utf8) else {
+            throw ReceiptStoreError.invalidAsset
+        }
+        var chunk = Data("slPt".utf8)
+        chunk.append(Data(repeating: index, count: size - 12))
+        let crc = chunk.withUnsafeBytes { raw in
+            UInt32(crc32(0, raw.bindMemory(to: Bytef.self).baseAddress, uInt(raw.count)))
+        }
+        var result = image.dropLast(12)
+        withUnsafeBytes(of: UInt32(size - 12).bigEndian) { result.append(contentsOf: $0) }
+        result.append(chunk)
+        withUnsafeBytes(of: crc.bigEndian) { result.append(contentsOf: $0) }
+        result.append(image.suffix(12))
+        return result
+    }
+
+    func testLargeLibraryAcceptance() async throws {
+        let count = 256
+        let zone = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), root = try folder()
+        let initial = try open(root, 2)
+        let image = try SyntheticFixture.imageData()
+        let fixture = SplitFixture.record(amounts: [101, 200], adjustments: [(.tax, 3)])
+        var fields = fixture.current.fields
+        fields.merchant = "SlipletAcceptancePrivateCanary"
+        var expected = [UUID: ReceiptRecord]()
+        var ids = [UUID]()
+        let started = ProcessInfo.processInfo.systemUptime
+        for index in 0..<count {
+            let bytes = try paddedPNG(image, index: UInt8(index), size: 1024 * 1024)
+            let record = try await a.create(extraction: fixture.original, originalImage: bytes,
+                                            mediaType: "image/png", correction: fields)
+            expected[record.id] = record
+            ids.append(record.id)
+        }
+        let seeded = ProcessInfo.processInfo.systemUptime
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        try await zone.send(a)
+        try await zone.fetch(initial, limit: count / 2)
+        try await initial.close()
+        let b = try open(root, 2)
+        try await zone.fetch(b)
+        try await zone.fetch(a)
+        let merged = ProcessInfo.processInfo.systemUptime
+        for index in 0..<32 {
+            let old = try XCTUnwrap(expected[ids[index]])
+            fields.merchant = "SlipletAcceptancePrivateCanary-\(index)"
+            let writer = index.isMultiple(of: 2) ? a : b
+            expected[old.id] = try await writer.revise(id: old.id, expectedRevision: old.current.id, fields: fields)
+        }
+        try await zone.send(a)
+        try await zone.send(b)
+        try await zone.fetch(b)
+        try await zone.fetch(a)
+        let updated = ProcessInfo.processInfo.systemUptime
+        _ = try await a.changeWalletCollections(.create(id: UUID(), title: "AcceptanceWalletCanary",
+            color: .black, receipts: Set(ids.prefix(64))))
+        _ = try await zone.publishLinks(a)
+        try await zone.fetchLinks(b)
+        let left = try await a.replicaLinks(scope: zone.scope)
+        let right = try await b.replicaLinks(scope: zone.scope)
+        XCTAssertTrue(left == right && right.wallets.first?.receipts == Set(ids.prefix(64)))
+        XCTAssertEqual(zone.events.count, count + 32)
+        XCTAssertEqual(zone.uploads, count)
+        for store in [a, b] {
+            try await zone.fetch(store)
+            let records = try await store.receipts()
+            XCTAssertEqual(records.count, count)
+            XCTAssertEqual(Set(records.map(\.id)).count, count)
+            for record in records {
+                XCTAssertTrue(expected[record.id] == record)
+                let original = try await store.originalImage(receiptID: record.id)
+                XCTAssertTrue(Data(SHA256.hash(data: original)) == expected[record.id]?.asset.sha256)
+            }
+            let pending = try await store.nextReplicaChange(scope: zone.scope)
+            XCTAssertNil(pending)
+        }
+        let end = ProcessInfo.processInfo.systemUptime
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return XCTFail("Peak RSS unavailable") }
+        print("P41-07 count=\(count) bytes=\(count * (image.count + 1024 * 1024)) seed=\(seeded-started) merge=\(merged-seeded) edits=\(updated-merged) verify=\(end-updated) peakRSS=\(usage.ru_maxrss)")
     }
 }

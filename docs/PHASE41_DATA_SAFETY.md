@@ -1,6 +1,6 @@
 # Phase 41 · Data safety and sync
 
-P41-01 through P41-06 complete in their respective scopes. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
+P41-01 through P41-07 complete for local and simulator scope. Live sync remains blocked. Prioritize this phase before Phase 38. Keep existing numbers. Start with recoverability, then opt-in sync for one person's devices. A user must be able to stay offline, lose a phone, or undo a mistaken deletion without relying on the current state of another device.
 
 ## Starting point
 
@@ -69,7 +69,15 @@ Original criteria — Before exposing sync, handle concurrent edits, edit versus
 
 ### P41-07 · Acceptance and rollout
 
-Test fresh install, restore from independent archive after synced deletion, two-way reconciliation, lock, account changes, offline use and large libraries. Compare record counts, asset digests and references, measure time and peak memory, and inspect logs for sensitive data. Require zero silent loss, duplicate imports or cross-account disclosure. Record simulator and live evidence separately. Simulator first. Real account, device and physical protection checks remain deferred until requested. Do not ship sync on simulated results alone.
+**Decision** — Keep manual backups independent and leave cloud sync off. No live provisioning, user data, physical iPhone or CloudKit writes were involved.
+
+- iOS 27 iPhone 15 Pro Simulator ran 104 selected XCTest cases across OfflineReplicaTests, PrivateSyncRecoveryTests, ReceiptBackupTests, ReceiptAppLockTests, ReceiptStorageTests, PersistenceTests and SplitPersistenceTests. 103 passed. Hardware file protection was skipped. A newly created simulator passed 3 UI cases using fictional launch fixtures for authentication failure and retry, archive verification without restore, and storage navigation.
+- Two independent keys and stores reconciled 256 synthetic PNG originals (273,173,504 bytes with ancillary padding), reopening the receiver halfway through initial replay. Each side edited 16 distinct receipts offline. Replaying 288 events left exactly 256 receipts per side, 256 asset uploads, matching histories, all 512 original digest checks, identical wallet references for 64 members and empty outbound queues. No duplicate or missing records observed.
+- Final single Debug run in seconds, including simulator I/O — seed 1.15, initial exchange 3.35, edits and exchange 0.42, linked transfer and verification 0.75. Process high-water RSS 409,550,848 bytes. Moving fake server assets from memory to encrypted temporary files reduced peak RSS from 682,459,136 to 408,387,584 bytes in the initial matched workload. Final PNG fixtures replaced trailing padding to avoid decoder warnings. These are test host measurements including the fake server, not phone performance or network predictions.
+- A second zone could neither publish nor fetch another scope. Returning to the original scope required explicit resumption after mismatch. A peer deletion survived replay and the original archive restored only to an independent clean library. Log searches found no fixture merchant, wallet, test password or selected raw payload markers in the captured UI and regression logs. This is a limited check.
+- Before rollout, complete the P41-04 and P41-06 gates, test actual device lock during transfers, interruption, account change and fresh enrollment on separate physical devices, profile memory with realistic images, and repeat log review with an approved development container. Stop on loss, duplicates or disclosure. Pause transfers and retain local data on rollback. Simulator approval does not enable release.
+
+Original criteria — Test fresh install, restore from independent archive after synced deletion, two-way reconciliation, lock, account changes, offline use and large libraries. Compare record counts, asset digests and references, measure time and peak memory, and inspect logs for sensitive data. Require zero silent loss, duplicate imports or cross-account disclosure. Record simulator and live evidence separately. Simulator first. Real account, device and physical protection checks remain deferred until requested. Do not ship sync on simulated results alone.
 
 ## Boundaries
 

@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P41-07 · Simulator acceptance
+
+[Results and live gates](docs/PHASE41_DATA_SAFETY.md#p41-07--acceptance-and-rollout). 103 unit tests and 3 fresh-simulator UI tests passed, one hardware-only check skipped. Verified 256 originals on two replicas, 32 edits, scope isolation and independent recovery after peer deletion. Encrypted test assets now stay on disk between reads. No changes to the shipping app. Cloud sync remains disabled. Phase 38 planning awaits approval.
+
 ## P41-06 · Offline conflicts, deletion and linked records
 
 iPhone 15 Pro Simulator passed 8 replica, 2 recovery and 36 backup tests. Covered divergent histories, retirement before replay, late editing, pause across restart, independent archive recovery and transactional linked data. [Offline scope and remaining gates](docs/PHASE41_DATA_SAFETY.md#p41-06--conflicts-deletion-and-linked-data). No live account or device use. P41-07 pending approval.
