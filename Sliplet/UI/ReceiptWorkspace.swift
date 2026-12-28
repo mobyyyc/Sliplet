@@ -59,10 +59,27 @@ final class ReceiptWorkspace {
     }
     private struct SavedDraftNavigation {
         let walletFocus: ReceiptWalletFocus?
+        var remaining: [UUID]
         var returnsFromReviewToWallet = true
     }
     private var savedDraftNavigation: SavedDraftNavigation?
     var openedFromSavedDraftShortcut: Bool { savedDraftNavigation != nil }
+    var nextDraftIDs: [UUID] {
+        guard let navigation = savedDraftNavigation, !navigation.returnsFromReviewToWallet,
+              flow == .detail, !searching, !privacyCovered, active else { return [] }
+        let eligible = Set(activeSavedDrafts.map(\.id))
+        return navigation.remaining.filter { eligible.contains($0) && $0 != selected?.id }
+    }
+
+    func reviewNextDraft() {
+        let remaining = nextDraftIDs
+        guard !saving, let id = remaining.first,
+              let record = activeSavedDrafts.first(where: { $0.id == id }) else { return }
+        let focus = savedDraftNavigation?.walletFocus
+        open(record, match: nil, resumeReview: true)
+        savedDraftNavigation = SavedDraftNavigation(walletFocus: focus, remaining: Array(remaining.dropFirst()))
+    }
+
     var savedDraftOpenError: String?
     nonisolated private static func isActiveSavedDraft(_ record: ReceiptRecord) -> Bool {
         !record.isArchived && !ReceiptCompletion.isComplete(record)
@@ -829,7 +846,7 @@ final class ReceiptWorkspace {
         }
     }
 
-    func quickCapture(_ bytes: Data) {
+    func quickCapture(_ bytes: Data, onKept: @escaping @MainActor () -> Void = {}) {
         guard active, !privacyCovered, availability == .ready, flow == .wallet,
               !saving, !hasPendingImport, let store else { return }
         var source = newImportCheckpoint(id: UUID(), fromCamera: true)
@@ -848,6 +865,7 @@ final class ReceiptWorkspace {
                 self.hasPendingImport = true
                 self.quickRead = .queued
                 self.startQuickRead(store: store)
+                if !self.privacyCovered { onKept() }
             } catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false
@@ -1421,7 +1439,7 @@ final class ReceiptWorkspace {
         let loadingFlow: Flow = resumeReview ? .wallet : .detail
         if resumeReview {
             let focus = walletAnchorID.map { ReceiptWalletFocus(receiptID: $0, y: walletAnchorY) }
-            savedDraftNavigation = SavedDraftNavigation(walletFocus: focus)
+            savedDraftNavigation = SavedDraftNavigation(walletFocus: focus, remaining: activeSavedDrafts.map(\.id).filter { $0 != record.id })
         } else {
             savedDraftNavigation = nil
         }

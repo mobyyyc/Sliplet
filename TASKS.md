@@ -74,6 +74,19 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 - P38-10 · Backup and cross-device continuity (simulator complete, offline only)
 - P38-11 · [Acceptance and repeat use](docs/P38_11_ACCEPTANCE.md) (simulator complete)
 
+## Phase 39 · Faster capture and review
+
+[Implementation and checks](docs/PHASE39_CAPTURE.md). Physical integration remains a separate check.
+
+- P39-01 · Capture and review cost audit.
+- P39-02 · Lock Screen camera control with authentication.
+- P39-03 · Control Center entry with single-use camera routing.
+- P39-04 · Action button control, App Shortcut and Siri phrases.
+- P39-05 · Optional continuous Quick capture and protected queue.
+- P39-06 · Original snippet while editing linked fields.
+- P39-07 · Continuous saved-draft review.
+- P39-08 · Simulator regression, privacy and Release packaging.
+
 ## Phase 36 · Product experience
 
 - P36-01 · Complete. Interruptible wallet paging, reversal and velocity-aware settling.

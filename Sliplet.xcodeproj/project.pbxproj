@@ -8,8 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		C00000000000000000000010 /* SlipletShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C00000000000000000000008 /* SlipletShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D39000000000000000000010 /* SlipletCapture.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D39000000000000000000008 /* SlipletCapture.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C00000000000000000000011 /* ShareExtension/ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000001 /* ShareExtension/ShareViewController.swift */; };
+		D39000000000000000000011 /* CaptureControl/ReceiptControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = D39000000000000000000001 /* CaptureControl/ReceiptControl.swift */; };
 		C00000000000000000000012 /* Sliplet/Persistence/SharedReceiptInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000003 /* Sliplet/Persistence/SharedReceiptInbox.swift */; };
+		D39000000000000000000012 /* Sliplet/App/CaptureReceiptIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D39000000000000000000003 /* Sliplet/App/CaptureReceiptIntent.swift */; };
 		C00000000000000000000013 /* Sliplet/Recognition/ReceiptImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00000000000000000000004 /* Sliplet/Recognition/ReceiptImage.swift */; };
 /* End PBXBuildFile section */
 
@@ -28,6 +31,13 @@
 			remoteGlobalIDString = C00000000000000000000002;
 			remoteInfo = SlipletShare;
 		};
+		D39000000000000000000017 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D39000000000000000000002;
+			remoteInfo = SlipletCapture;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -38,6 +48,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				C00000000000000000000010 /* SlipletShare.appex in Embed Foundation Extensions */,
+				D39000000000000000000010 /* SlipletCapture.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -49,9 +60,12 @@
 		A00000000000000000000009 /* SlipletTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SlipletTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000009 /* SlipletUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SlipletUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C00000000000000000000001 /* ShareExtension/ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtension/ShareViewController.swift; sourceTree = SOURCE_ROOT; };
+		D39000000000000000000001 /* CaptureControl/ReceiptControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureControl/ReceiptControl.swift; sourceTree = SOURCE_ROOT; };
 		C00000000000000000000003 /* Sliplet/Persistence/SharedReceiptInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sliplet/Persistence/SharedReceiptInbox.swift; sourceTree = SOURCE_ROOT; };
+		D39000000000000000000003 /* Sliplet/App/CaptureReceiptIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sliplet/App/CaptureReceiptIntent.swift; sourceTree = SOURCE_ROOT; };
 		C00000000000000000000004 /* Sliplet/Recognition/ReceiptImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sliplet/Recognition/ReceiptImage.swift; sourceTree = SOURCE_ROOT; };
 		C00000000000000000000008 /* SlipletShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SlipletShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D39000000000000000000008 /* SlipletCapture.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SlipletCapture.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -92,6 +106,7 @@
 				A00000000000000000000007 /* SlipletTests */,
 				B00000000000000000000007 /* SlipletUITests */,
 				C00000000000000000000006 /* Share Extension */,
+				D39000000000000000000006 /* Capture Control */,
 				A00000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -103,6 +118,7 @@
 				A00000000000000000000009 /* SlipletTests.xctest */,
 				B00000000000000000000009 /* SlipletUITests.xctest */,
 				C00000000000000000000008 /* SlipletShare.appex */,
+				D39000000000000000000008 /* SlipletCapture.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -115,6 +131,15 @@
 				C00000000000000000000004 /* Sliplet/Recognition/ReceiptImage.swift */,
 			);
 			name = "Share Extension";
+			sourceTree = "<group>";
+		};
+		D39000000000000000000006 /* Capture Control */ = {
+			isa = PBXGroup;
+			children = (
+				D39000000000000000000001 /* CaptureControl/ReceiptControl.swift */,
+				D39000000000000000000003 /* Sliplet/App/CaptureReceiptIntent.swift */,
+			);
+			name = "Capture Control";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -133,6 +158,7 @@
 			);
 			dependencies = (
 				C00000000000000000000016 /* PBXTargetDependency */,
+				D39000000000000000000016 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A00000000000000000000006 /* Sliplet */,
@@ -199,6 +225,21 @@
 			productReference = C00000000000000000000008 /* SlipletShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		D39000000000000000000002 /* SlipletCapture */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D39000000000000000000021 /* Build configuration list for PBXNativeTarget "SlipletCapture" */;
+			buildPhases = (
+				D39000000000000000000014 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SlipletCapture;
+			productName = SlipletCapture;
+			productReference = D39000000000000000000008 /* SlipletCapture.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -233,6 +274,7 @@
 				A00000000000000000000002 /* Sliplet */,
 				A00000000000000000000003 /* SlipletTests */,
 				C00000000000000000000002 /* SlipletShare */,
+				D39000000000000000000002 /* SlipletCapture */,
 				B00000000000000000000002 /* SlipletUITests */,
 			);
 		};
@@ -294,6 +336,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D39000000000000000000014 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D39000000000000000000011 /* CaptureControl/ReceiptControl.swift in Sources */,
+				D39000000000000000000012 /* Sliplet/App/CaptureReceiptIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -306,6 +357,11 @@
 			isa = PBXTargetDependency;
 			target = C00000000000000000000002 /* SlipletShare */;
 			targetProxy = C00000000000000000000017 /* PBXContainerItemProxy */;
+		};
+		D39000000000000000000016 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D39000000000000000000002 /* SlipletCapture */;
+			targetProxy = D39000000000000000000017 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -530,6 +586,31 @@
 			};
 			name = Debug;
 		};
+		D39000000000000000000032 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CAPTURE_CONTROL";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				DEVELOPMENT_TEAM = BXLSLLMSM9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configuration/CaptureControl-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mobyyyc.RcpLens.Capture;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		C00000000000000000000033 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -546,6 +627,31 @@
 				);
 				MARKETING_VERSION = 0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mobyyyc.RcpLens.Share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		D39000000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CAPTURE_CONTROL";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				DEVELOPMENT_TEAM = BXLSLLMSM9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configuration/CaptureControl-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mobyyyc.RcpLens.Capture;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -599,6 +705,15 @@
 			buildConfigurations = (
 				C00000000000000000000032 /* Debug */,
 				C00000000000000000000033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D39000000000000000000021 /* Build configuration list for PBXNativeTarget "SlipletCapture" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D39000000000000000000032 /* Debug */,
+				D39000000000000000000033 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

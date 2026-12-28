@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 39 · Faster capture and review
+
+[P39-01 through P39-08](docs/PHASE39_CAPTURE.md) implemented. One authenticated control and shortcut open the camera. Optional continuous capture, a linked original beside the keyboard and Next draft preserve the existing review steps. 73 unit tests, 13 distinct UI tests and unsigned iPhone Release build passed. System invocation and camera hardware pending device verification.
+
 ## P38-11 · Acceptance and repeat use
 
 [Acceptance report](docs/P38_11_ACCEPTANCE.md). 134 selected unit tests and 12 distinct UI tests passed across simulator runs, including both SE reading checks after removing the decorative printer on short layouts at accessibility text sizes. Four taps to save a draft and one to open an original from search. Each range found 11 of 12 known positive pairs with no false suggestions across five negatives. No device, spoken VoiceOver, volunteer or retention claims.

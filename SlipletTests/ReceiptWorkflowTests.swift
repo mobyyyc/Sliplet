@@ -256,6 +256,50 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(input.reconciliation.firstTarget)
     }
 
+    @MainActor func testCaptureRequestIsSingleUseAndExpires() async throws {
+        let request = CaptureRequest.shared
+        _ = try await CaptureReceiptIntent().perform()
+        XCTAssertTrue(request.consume())
+        XCTAssertFalse(request.consume())
+        request.request()
+        XCTAssertFalse(request.consume(now: .now.advanced(by: .seconds(31))))
+        XCTAssertNil(request.pending)
+    }
+
+    @MainActor func testContinuousDraftReviewStopsWithoutLooping() async throws {
+        let dir = directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try ReceiptStore(directory: dir, keyProvider: Key())
+        for i in 0..<3 {
+            let extraction = try ReceiptParser.extraction(OCRResult(lines: lines("TEST SHOP \(i)\nAPPLE 12.34\nTOTAL 12.34"), revision: 3))
+            _ = try await store.create(extraction: extraction, originalImage: SyntheticFixture.imageData(), mediaType: "image/png")
+        }
+        try await store.close()
+        let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
+        model.activate(protectedDataAvailable: true)
+        defer { model.suspend() }
+        try await wait { model.availability == .ready }
+        let drafts = model.activeSavedDrafts
+        XCTAssertEqual(drafts.count, 3)
+        model.resumeSavedDraft(try XCTUnwrap(drafts.first).id)
+        for (i, record) in drafts.enumerated() {
+            try await wait { model.flow == .review && !model.saving }
+            XCTAssertEqual(model.selected?.id, record.id)
+            model.updateDraft { $0.merchant = "CHECKED \(i)" }
+            model.save(asDraft: true)
+            try await wait { model.flow == .detail && !model.saving }
+            XCTAssertEqual(model.nextDraftIDs, drafts.dropFirst(i + 1).map(\.id))
+            model.privacyCovered = true
+            XCTAssertTrue(model.nextDraftIDs.isEmpty)
+            model.privacyCovered = false
+            model.reviewNextDraft()
+        }
+        XCTAssertEqual(model.flow, .detail)
+        XCTAssertEqual(model.activeSavedDrafts.count, 3)
+        model.backToWallet()
+        XCTAssertTrue(model.nextDraftIDs.isEmpty)
+    }
+
     @MainActor func testReviewInboxKeepsSavedDraftAcrossFilters() async throws {
         let dir = directory()
         defer { try? FileManager.default.removeItem(at: dir) }

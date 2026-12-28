@@ -111,6 +111,7 @@ import XCTest
         XCTAssertNotNil(source.value as? String)
         let amount = app.textFields["focusedLineAmount"]; reveal(amount, app: app)
         amount.tap(); amount.typeText("1.00")
+        XCTAssertTrue(app.buttons["keyboardEvidence"].waitForExistence(timeout: 5))
         XCTAssertEqual(amount.value as? String, "1.00")
         app.buttons["applyFocusedCorrection"].tap()
         XCTAssertTrue(app.buttons["cancelFocusedCorrection"].waitForNonExistence(timeout: 10))

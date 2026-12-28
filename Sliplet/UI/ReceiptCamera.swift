@@ -12,7 +12,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     private let output = AVCapturePhotoOutput()
     private var configured = false
     private var takingPhoto = false
-    private var receivedPhoto = false
+    private var processedPhoto: Data?
     private var callback: (@MainActor @Sendable (Event) -> Void)?
     private var observers: [NSObjectProtocol] = []
 
@@ -66,7 +66,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
                 emit(.failed("Camera orientation isn’t ready. Try again.")); return
             }
             connection.videoRotationAngle = angle
-            takingPhoto = true; receivedPhoto = false
+            takingPhoto = true; processedPhoto = nil
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             settings.maxPhotoDimensions = output.maxPhotoDimensions
             settings.photoQualityPrioritization = .balanced
@@ -76,16 +76,15 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         let data = error == nil ? photo.fileDataRepresentation() : nil
-        queue.async { [self] in
-            guard let data else { emit(.failed("The photo couldn’t be captured. Try again.")); return }
-            receivedPhoto = true; emit(.photo(data))
-        }
+        queue.async { [self] in processedPhoto = data }
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
-        let failed = error != nil
+        // A second shutter press is safe only once AVFoundation finishes the first request.
         queue.async { [self] in
             takingPhoto = false
-            if failed && !receivedPhoto { emit(.failed("The photo couldn’t be captured. Try again.")) }
+            defer { processedPhoto = nil }
+            if let processedPhoto { emit(.photo(processedPhoto)) }
+            else { emit(.failed("The photo couldn’t be captured. Try again.")) }
         }
     }
     private func emit(_ event: Event) {
@@ -104,6 +103,9 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     @ObservationIgnored private var ended = false
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var captureStarted: ReceiptImportTiming.Start = nil
+    #if DEBUG
+    private var fixtureIndex = 0
+    #endif
     var fixture: String? {
         #if DEBUG
         if SyntheticNativePreview.enabled {
@@ -160,7 +162,10 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         #if DEBUG
         if fixture != nil {
             if fixture == "failure" { state = .failed("The photo couldn’t be captured. Try again.") }
-            else { receivePhoto(SyntheticNativePreview.demoFixture(index: 0).0) }
+            else {
+                receivePhoto(SyntheticNativePreview.demoFixture(index: fixtureIndex).0)
+                if fixture == "series" { fixtureIndex = (fixtureIndex + 1) % 10 }
+            }
             return
         }
         #endif
@@ -178,9 +183,13 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         bytes = data
         state = .captured
     }
-    func usePhoto() -> Data? {
+    func usePhoto(keepRunning: Bool = false) -> Data? {
         guard state == .captured, let bytes, !ended else { return nil }
-        close(); return bytes
+        if keepRunning {
+            self.bytes = nil
+            state = .live
+        } else { close() }
+        return bytes
     }
     func pause() {
         if state == .starting { preparing?.cancel() }
@@ -204,9 +213,15 @@ enum ReceiptCameraResult {
 private enum CameraPicker { case photos, files }
 
 struct ReceiptCameraView: View {
-    let selectionLimit: Int
-    let queueSlots: Int?
-    let allowsQuickCapture: Bool
+    let walletCapture: Bool
+    let workspace: ReceiptWorkspace
+    private var slots: Int { max(0, SharedReceiptInbox.maximumCount - workspace.sharedReceiptIDs.count) }
+    private var selectionLimit: Int { walletCapture ? max(1, slots) : 1 }
+    private var queueSlots: Int? { walletCapture && workspace.hasPendingImport ? slots : nil }
+    private var allowsQuickCapture: Bool { walletCapture && !workspace.hasPendingImport }
+    @State private var continuous = false
+    @State private var kept = 0
+    @State private var batchMessage: String?
     let completion: (ReceiptCameraResult) -> Void
     @State private var quick = false
     @State private var showingPhotos = false
@@ -244,7 +259,7 @@ struct ReceiptCameraView: View {
                             .accessibilityIdentifier("cameraReviewQueue")
                     }
                 }
-            } else if [.live, .capturing, .starting].contains(model.state) {
+            } else if [.live, .capturing, .starting].contains(model.state) || (continuous && model.state == .captured) {
                 ReceiptCameraPreview(model: model).ignoresSafeArea()
                 #if DEBUG
                 if model.fixture != nil { fictionalPreview.ignoresSafeArea().accessibilityHidden(true) }
@@ -252,7 +267,7 @@ struct ReceiptCameraView: View {
                 LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea().allowsHitTesting(false)
                 VStack(spacing: 0) {
-                    header("")
+                    header(batchMessage ?? "")
                     GeometryReader { geometry in
                         if geometry.size.width > geometry.size.height {
                             HStack(spacing: 8) {
@@ -310,6 +325,7 @@ struct ReceiptCameraView: View {
                 }
             }
         }
+        .disabled(workspace.saving)
         .preferredColorScheme(.dark).tint(.white)
         #if DEBUG
         .dynamicTypeSize(SyntheticNativePreview.enabled && ProcessInfo.processInfo.arguments.contains("--t05-large-text") ? .accessibility5 : systemTypeSize)
@@ -351,7 +367,24 @@ struct ReceiptCameraView: View {
         } message: { Text(pickerError ?? "") }
         .onDisappear { if !pickerActive { model.close() } }
         .onChange(of: model.state) { _, state in
-            if state == .captured, let bytes = model.usePhoto() { finish(.photo(bytes, quick: quick)) }
+            guard state == .captured, !finished, let bytes = model.usePhoto(keepRunning: continuous) else { return }
+            guard continuous else { finish(.photo(bytes, quick: quick)); return }
+            guard workspace.active, !workspace.privacyCovered, workspace.flow == .wallet,
+                  !workspace.saving else { finish(.cancelled); return }
+            if workspace.hasPendingImport {
+                workspace.queuePhotos(count: 1, load: { _ in bytes }) { addition in
+                    if addition.ids.isEmpty { batchMessage = "Duplicate skipped" }
+                    else { markKept() }
+                }
+            } else {
+                workspace.quickCapture(bytes, onKept: markKept)
+            }
+        }
+        .onChange(of: queueSlots) { _, slots in
+            if slots == 0 { model.close() }
+        }
+        .onChange(of: workspace.sharedReceiptError) { _, error in
+            if continuous && error != nil { finish(.cancelled) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { finish(.cancelled) }
@@ -371,6 +404,12 @@ struct ReceiptCameraView: View {
                 .accessibilityHidden(true)
         }
     }
+    private func markKept() {
+        kept += 1
+        batchMessage = "\(kept) kept"
+        AccessibilityNotification.Announcement("Photo kept for review").post()
+    }
+
     private var queueNotice: some View {
         Text(queueSlots == 1 ? "Queue for review · 1 slot left" : "Queue for review · \(queueSlots ?? 0) slots left")
             .accessibilityIdentifier("cameraQueueNotice")
@@ -380,14 +419,17 @@ struct ReceiptCameraView: View {
 
     private var guidance: some View {
         VStack(spacing: 12) {
-            if queueSlots != nil {
+            if continuous {
+                Text(workspace.saving ? "Saving photo…" : "Keep shooting · Review later")
+                    .font(.subheadline.weight(.medium))
+            } else if queueSlots != nil {
                 queueNotice
             } else {
                 Text(quick ? "Shutter reads on device" : "Keep all four edges in view")
                     .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
                     .shadow(radius: 3).padding(.horizontal, 20)
             }
-            if allowsQuickCapture {
+            if allowsQuickCapture && !continuous {
                 Button { quick.toggle() } label: {
                     Label("Quick capture", systemImage: quick ? "bolt.fill" : "bolt")
                         .font(.subheadline.weight(.semibold))
@@ -400,6 +442,7 @@ struct ReceiptCameraView: View {
                 .accessibilityValue(quick ? "On" : "Off")
                 .accessibilityHint("Uses on-device reading for the shutter only.")
                 .accessibilityIdentifier("quickCapture")
+                .disabled(model.state != .live)
                 .disabled(model.state == .capturing)
             }
         }
@@ -443,10 +486,22 @@ struct ReceiptCameraView: View {
 
     private func header(_ title: String) -> some View {
         HStack(spacing: 12) {
-            Button { finish(.cancelled) } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)) }
-                .buttonStyle(ReceiptSecondaryStyle(circular: true)).accessibilityLabel("Cancel camera").accessibilityIdentifier("cameraCancel")
+            Button { finish(.cancelled) } label: { Image(systemName: kept > 0 ? "checkmark" : "xmark").font(.system(size: 17, weight: .semibold)) }
+                .buttonStyle(ReceiptSecondaryStyle(circular: true)).accessibilityLabel(kept > 0 ? "Done" : "Cancel camera").accessibilityIdentifier("cameraCancel")
             Text(title).font(.headline).frame(maxWidth: .infinity)
-            Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            if (quick || queueSlots != nil), queueSlots != 0, model.state == .live || model.state == .capturing {
+                Button { continuous.toggle() } label: {
+                    Image(systemName: continuous ? "square.stack.3d.up.fill" : "square.stack.3d.up")
+                        .foregroundStyle(continuous ? Color.yellow : Color.white)
+                }
+                .buttonStyle(ReceiptSecondaryStyle(circular: true))
+                .disabled(model.state != .live)
+                .accessibilityIdentifier("continuousCapture")
+                .accessibilityLabel("Keep camera open")
+                .accessibilityValue(continuous ? "On" : "Off")
+            } else {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            }
         }.padding(.horizontal, 20).padding(.top, 8)
     }
     private var shutter: some View {

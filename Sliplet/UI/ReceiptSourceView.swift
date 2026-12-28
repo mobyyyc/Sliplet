@@ -82,6 +82,7 @@ struct ZoomReceiptImage: UIViewRepresentable {
     let rasterID: String
     var selection: Binding<ReceiptOCRBox>? = nil
     var sharePreviewMode: ReceiptSharePreviewMode? = nil
+    var onRaster: ((CGImage) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> UIScrollView {
         let view = ReceiptZoomScrollView()
@@ -127,7 +128,7 @@ struct ZoomReceiptImage: UIViewRepresentable {
         tap.numberOfTapsRequired = 2; view.addGestureRecognizer(tap)
         coordinator.reduceMotion = reduceMotion; coordinator.zoomTarget = zoomTarget
         coordinator.sharePreviewMode = sharePreviewMode
-        coordinator.observeZoom(); coordinator.update(bytes: bytes, boxes: boxes)
+        coordinator.observeZoom(); coordinator.update(bytes: bytes, boxes: boxes, onRaster: onRaster)
         return view
     }
     func updateUIView(_ view: UIScrollView, context: Context) {
@@ -136,7 +137,7 @@ struct ZoomReceiptImage: UIViewRepresentable {
         context.coordinator.selection = selection
         context.coordinator.selectionGesture?.isEnabled = selection != nil
         view.panGestureRecognizer.minimumNumberOfTouches = selection == nil ? 1 : 2
-        context.coordinator.update(bytes: bytes, boxes: boxes)
+        context.coordinator.update(bytes: bytes, boxes: boxes, onRaster: onRaster)
         context.coordinator.fit(view)
     }
     static func dismantleUIView(_ view: UIScrollView, coordinator: Coordinator) {
@@ -162,7 +163,7 @@ struct ZoomReceiptImage: UIViewRepresentable {
         private var loadedBytes: Data?
         private var generation = UUID()
         private var viewport = CGSize.zero
-        func update(bytes: Data, boxes: [ReceiptOCRBox]) {
+        func update(bytes: Data, boxes: [ReceiptOCRBox], onRaster: ((CGImage) -> Void)? = nil) {
             let differentBoxes = self.boxes != boxes
             self.boxes = boxes
             guard loadedBytes != bytes else {
@@ -183,6 +184,7 @@ struct ZoomReceiptImage: UIViewRepresentable {
                 }
                 view.minimumZoomScale = 0.01; view.setZoomScale(1, animated: false)
                 self.imageView.image = UIImage(cgImage: raster)
+                onRaster?(raster)
                 self.imageView.isAccessibilityElement = true
                 self.imageView.frame = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
                 view.contentSize = self.imageView.bounds.size

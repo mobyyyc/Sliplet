@@ -20,6 +20,55 @@ import XCTest
         attachment.lifetime = .keepAlways; add(attachment)
     }
     // Keep the baseline independent of the changing title of the wallet review shortcut.
+    func testCaptureIntentWaitsForAppUnlock() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--app-lock-fixture=retry",
+                               "--camera-fixture=live", "--capture-intent"]
+        app.launch()
+        XCTAssertTrue(app.buttons["unlockApp"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["cameraShutter"].exists)
+        app.buttons["unlockApp"].tap()
+        XCTAssertTrue(app.buttons["cameraShutter"].waitForExistence(timeout: 15))
+        app.buttons["cameraCancel"].tap()
+        XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 8))
+    }
+
+    func testCaptureIntentAndContinuousQuickCapture() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--camera-fixture=series", "--capture-intent"]
+        app.launch()
+        XCTAssertTrue(app.buttons["quickCapture"].waitForExistence(timeout: 15))
+        app.buttons["quickCapture"].tap()
+        app.buttons["continuousCapture"].tap()
+        for count in 1...2 {
+            app.buttons["cameraShutter"].tap()
+            XCTAssertTrue(app.staticTexts["\(count) kept"].waitForExistence(timeout: 10))
+        }
+        app.buttons["cameraCancel"].tap()
+        XCTAssertTrue(app.buttons["import"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["cameraShutter"].exists)
+        XCTAssertFalse(app.buttons["sendReceiptAI"].exists)
+        let inbox = app.buttons["reviewInbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 8))
+        XCTAssertEqual(inbox.value as? String, "2 receipts")
+        inbox.tap()
+        XCTAssertTrue(app.buttons["sharedInboxReceipt-1"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["resumeImportFromSharedInbox"].exists)
+    }
+
+    func testContinuousCaptureSkipsDuplicate() {
+        let app = launch("live", quick: true)
+        app.buttons["continuousCapture"].tap()
+        app.buttons["cameraShutter"].tap()
+        XCTAssertTrue(app.staticTexts["1 kept"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["quickCapture"].exists)
+        app.buttons["cameraShutter"].tap()
+        XCTAssertTrue(app.staticTexts["Duplicate skipped"].waitForExistence(timeout: 10))
+        app.buttons["cameraCancel"].tap()
+        XCTAssertTrue(app.buttons["resumePendingImport"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["reviewInbox"].exists)
+    }
+
     func testFirstDraftAndSecondCaptureBaseline() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "empty", "--camera-fixture=live"]

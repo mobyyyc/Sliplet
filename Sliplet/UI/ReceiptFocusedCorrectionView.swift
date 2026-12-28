@@ -30,6 +30,24 @@ struct ReceiptFocusedCorrectionView: View {
     @State private var groupChecked = false
     @State private var purchaseDate: Date
     @State private var error: String?
+    @State private var sourceRaster: CGImage?
+
+    private var keyboardEvidence: some View {
+        Group {
+            if workspace.active, !workspace.privacyCovered, let sourceRaster,
+               let rect = ReceiptSourceGeometry.focus(boxes: boxes, size: CGSize(width: sourceRaster.width, height: sourceRaster.height)),
+               let crop = sourceRaster.cropping(to: rect.integral) {
+                Button { editing = nil; expanded = true } label: {
+                    Image(decorative: crop, scale: 1)
+                        .resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 54)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View original around this field")
+                .accessibilityIdentifier("keyboardEvidence")
+            } else { Spacer() }
+        }
+    }
+
     @FocusState private var editing: String?
     private let baseline: ReceiptReviewDraft
     private let resolvingMerchant: Bool
@@ -240,7 +258,7 @@ struct ReceiptFocusedCorrectionView: View {
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if editing != nil {
-                        HStack { Spacer(); Button("Done") { editing = nil }.buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("focusedKeyboardDone") }
+                        HStack { keyboardEvidence; Button("Done") { editing = nil }.buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("focusedKeyboardDone") }
                             .modifier(ReceiptActionBarLayout())
                     }
                 }
@@ -419,7 +437,7 @@ struct ReceiptFocusedCorrectionView: View {
     private var originalComparison: some View {
         Section {
             if workspace.active && !workspace.privacyCovered, let image = workspace.image {
-                ZoomReceiptImage(bytes: image.bytes, boxes: boxes, reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "focusedSourceRaster")
+                ZoomReceiptImage(bytes: image.bytes, boxes: boxes, reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "focusedSourceRaster", onRaster: { sourceRaster = $0 })
                     .frame(height: effectiveTypeSize.isAccessibilitySize ? 180 : 150).accessibilityIdentifier("focusedSourceImage")
                 let sourceToolsLayout = effectiveTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))

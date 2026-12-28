@@ -229,6 +229,7 @@ struct ReceiptHome: View {
         guard camera else { return }
         camera = false
         guard let session = cameraSession, session == workspace.sessionID, workspace.active, !workspace.privacyCovered else { return }
+        if cameraMode == .check && workspace.flow == .wallet && workspace.hasPendingImport { cameraMode = .queue }
         switch result {
         case .photo(let bytes, let quick):
             cameraDismissalStarted = ReceiptImportTiming.begin()
@@ -260,7 +261,7 @@ struct ReceiptHome: View {
         confirmReplacement = workspace.importReplacementReady
     }
 
-    private var readyReturnReminder: UUID? {
+    private var canPresentFromWallet: Bool {
         guard scenePhase == .active, workspace.active, !workspace.privacyCovered,
               workspace.availability == .ready, !workspace.saving,
               workspace.flow == .wallet || workspace.flow == .detail,
@@ -269,8 +270,18 @@ struct ReceiptHome: View {
               !workspace.searchFiltersExpanded, !showingSharedReceipts,
               presentedPurchaseOverview == nil, walletPresentation == nil, !showingRefunds,
               cameraSession == nil, !workspace.importReplacementReady,
-              photoPickerMode == nil, !files, !delete, !importChoices else { return nil }
-        return returnReminderRoute.pending
+              photoPickerMode == nil, !files, !delete, !importChoices else { return false }
+        return true
+    }
+
+    private var readyReturnReminder: UUID? {
+        canPresentFromWallet ? returnReminderRoute.pending : nil
+    }
+
+    private var captureRequest: ContinuousClock.Instant? {
+        guard scenePhase == .active, workspace.active, !workspace.privacyCovered,
+              workspace.availability == .ready else { return nil }
+        return CaptureRequest.shared.pending
     }
 
     private var canCheckSharedReceipts: Bool {
@@ -285,10 +296,8 @@ struct ReceiptHome: View {
                 .navigationDestination(isPresented: $workspace.searching) { screen(isSearchRoute: true) }
         }
         .fullScreenCover(isPresented: $camera, onDismiss: cameraDidDismiss) {
-            ReceiptCameraView(selectionLimit: cameraMode == .replace || workspace.flow != .wallet ? 1 : max(1, availableQueueSlots),
-                              queueSlots: cameraMode == .queue ? availableQueueSlots : nil,
-                              allowsQuickCapture: cameraMode == .check && workspace.flow == .wallet,
-                              completion: finishCamera)
+            ReceiptCameraView(walletCapture: cameraMode != .replace && workspace.flow == .wallet,
+                              workspace: workspace, completion: finishCamera)
         }
         .sheet(item: $photoPickerMode, onDismiss: finishPhotoPicker) { mode in
             ReceiptPhotoPicker(selectionLimit: mode == .replace ? 1 : max(1, availableQueueSlots)) { photos in
@@ -535,6 +544,12 @@ struct ReceiptHome: View {
         .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
             workspace.refreshWalletPreviews()
         }
+        .onChange(of: captureRequest, initial: true) { _, request in
+            guard request != nil, CaptureRequest.shared.consume(),
+                  canPresentFromWallet, returnReminderRoute.pending == nil,
+                  workspace.flow == .wallet, !workspace.searching else { return }
+            openCamera(replacing: false)
+        }
         .onChange(of: readyReturnReminder, initial: true) { _, token in
             guard let token else { return }
             returnReminderRoute.pending = nil
@@ -596,14 +611,15 @@ struct ReceiptHome: View {
             if let stage = importStage(for: screenFlow) {
                 ReceiptImportProgress(stage: stage)
             } else if screenFlow == .detail && !workspace.privacyCovered {
-                let count = isSearchRoute ? 0 : workspace.postSaveQueueCount
+                let drafts = isSearchRoute ? 0 : workspace.nextDraftIDs.count
+                let count = isSearchRoute ? 0 : max(drafts, workspace.postSaveQueueCount)
                 let reminder = workspace.selected.flatMap { workspace.returnReminders?[$0.id] }
                 let linkedRefundCount = workspace.selected.map { workspace.linkedRefunds(for: $0).count } ?? 0
                 if count > 0 || reminder != nil || linkedRefundCount > 0 {
                     VStack(spacing: 0) {
                         if let reminder { returnReminderBanner(reminder) }
                         if linkedRefundCount > 0 { refundsBanner(linkedRefundCount) }
-                        if count > 0 { reviewNextAfterSaveBar(count: count) }
+                        if count > 0 { reviewNextAfterSaveBar(count: count, drafts: drafts > 0) }
                     }
                 }
             }
@@ -790,14 +806,17 @@ struct ReceiptHome: View {
         }
     }
 
-    private func reviewNextAfterSaveBar(count: Int) -> some View {
+    private func reviewNextAfterSaveBar(count: Int, drafts: Bool) -> some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Text(count == 1 ? "1 receipt waiting" : "\(count) receipts waiting")
+            Text(drafts ? (count == 1 ? "1 draft left" : "\(count) drafts left")
+                 : (count == 1 ? "1 receipt waiting" : "\(count) receipts waiting"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Button("Review next receipt", systemImage: "arrow.right", action: workspace.reviewNextAfterSaving)
+            Button(drafts ? "Next draft" : "Review next receipt", systemImage: "arrow.right") {
+                if drafts { workspace.reviewNextDraft() } else { workspace.reviewNextAfterSaving() }
+            }
                 .buttonStyle(ReceiptSecondaryStyle())
                 .disabled(workspace.saving)
                 .accessibilityIdentifier("reviewNextAfterSave")

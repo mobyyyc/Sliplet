@@ -81,6 +81,9 @@ struct ReceiptSessionView: View {
                 if appLock.unlocked { activateWorkspace() }
                 else { await appLock.unlock() }
                 #if DEBUG
+                if SyntheticNativePreview.enabled && ProcessInfo.processInfo.arguments.contains("--capture-intent") {
+                    _ = try? await CaptureReceiptIntent().perform()
+                }
                 ReceiptPDFFixture.seedFilesIfRequested()
                 await SyntheticNativePreview.run(workspace)
                 await SyntheticNativePreview.addRequestedDemoReceipts(workspace)
