@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 41 · Sync follow-up
+
+[Offline recovery and restart checks](docs/PHASE41_DATA_SAFETY.md#follow-up-after-phase-40) passed, including item warranties and linked refunds. 110 tests passed, one physical-device check skipped. The default signed build succeeded. Development CloudKit provisioning failed on Personal Team. No live sync, installation or cloud upload.
+
 ## Phase 40 · Proof of purchase
 
 [P40-02 through P40-10](docs/PHASE40_PROOF.md) add original and paginated PDF sharing, single-copy redaction, combined PDF beside ZIP, and item warranties, return status, linked refunds and optional reminders. The existing Wallets deadlines route includes upcoming item dates. Encrypted recovery preserves records with reminders off. 50 unit tests, seven distinct simulator UI tests and an unsigned iPhone Release build passed. No device installation or physical notification test.

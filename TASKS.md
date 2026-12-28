@@ -56,7 +56,7 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 - P41-04 · Complete. [Private sync feasibility and key recovery decision](docs/P41_04_PRIVATE_SYNC.md). Live sync blocked.
 - P41-05 · Complete. Incremental sync and offline replay with a fake transport.
 - P41-06 · Complete offline. Conflict isolation, deletion markers and linked records.
-- P41-07 · [Simulator acceptance complete](docs/PHASE41_DATA_SAFETY.md#p41-07--acceptance-and-rollout). Live rollout deferred.
+- P41-07 · [Simulator acceptance complete](docs/PHASE41_DATA_SAFETY.md#p41-07--acceptance-and-rollout). Live rollout deferred. [Development provisioning blocked on Personal Team](docs/P41_04_PRIVATE_SYNC.md#development-signing-follow-up). Offline restart and fresh recovery drills passed.
 
 ## Phase 38 · Everyday receipts and product history
 

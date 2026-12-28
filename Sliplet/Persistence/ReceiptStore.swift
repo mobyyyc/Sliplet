@@ -1768,9 +1768,13 @@ extension ReceiptStore {
             }
             try retire(marker, pending: false)
             guard let local = try load(id, includingDeleted: true) else { return }
-            if try !marker.covers(local) || local.purchaseLinks?.id != marker.purchaseVersion || savedEdit(for: id) != nil || needsReview(id) {
+            let agreed = try linkCheckpoint(scope: scope).snapshot.details[id]
+            let active = try load(id) != nil
+            let localDetail = try replicaDetail(local, reminder: returnReminders()[id])
+            if try !marker.covers(local) || local.purchaseLinks?.id != marker.purchaseVersion ||
+                (active && localDetail != (agreed ?? .init())) || savedEdit(for: id) != nil || needsReview(id) {
                 try saveReview(.init(local: local, incoming: nil, removed: marker), position: 0)
-            } else if try load(id) != nil {
+            } else if active {
                 _ = try trashInsideTransaction([local], now: .now, permit: ReceiptOperationPermit())
             }
         }
@@ -1783,7 +1787,42 @@ extension ReceiptStore {
             let asset, revision: UUID
             let digest: Data
         }
+        struct Care: Codable, Equatable, Sendable {
+            let lineID: UUID
+            let status: ReceiptItemCare.Status
+            let warranty, returns: ReceiptDate?
+            let note: String?
+            let refundID, refundAssetID: UUID?
+
+            init(_ item: ReceiptItemCare) {
+                lineID = item.lineID
+                status = item.status
+                warranty = item.warranty?.returnBy
+                returns = item.returns?.returnBy
+                note = item.note
+                refundID = item.refundID
+                refundAssetID = item.refundAssetID
+            }
+
+            func restored(over prior: ReceiptItemCare?) -> ReceiptItemCare {
+                func reminder(_ day: ReceiptDate?, _ old: ReceiptReturnReminder?, warranty: Bool) -> ReceiptReturnReminder? {
+                    guard let day else { return nil }
+                    if let old, old.returnBy == day, status != .returned { return old }
+                    return .init(token: UUID(), returnBy: day, notifyAt: nil, isWarranty: warranty)
+                }
+                return ReceiptItemCare(lineID: lineID, status: status,
+                    warranty: reminder(warranty, prior?.warranty, warranty: true),
+                    returns: reminder(returns, prior?.returns, warranty: false),
+                    note: note, refundID: refundID, refundAssetID: refundAssetID)
+            }
+        }
+
         struct Details: Codable, Equatable, Sendable {
+            var care: [Care]?
+            var note: String?
+            var tags: [String]?
+            var starred: Bool?
+            var archived: Bool?
             var split: ReceiptSplitPlan?
             var refund: ReceiptRefundLink?
             var confirmed: Bool?
@@ -1798,6 +1837,13 @@ extension ReceiptStore {
         var shopping = ShoppingList()
     }
 
+    private func replicaDetail(_ record: ReceiptRecord, reminder: ReceiptReturnReminder?) -> ReplicaLinks.Details {
+        return ReplicaLinks.Details(care: record.organization?.itemCare?.map(ReplicaLinks.Care.init),
+                note: record.note, tags: record.organization?.tags, starred: record.isStarred ? true : nil,
+                archived: record.isArchived ? true : nil, split: record.splitPlan, refund: record.refundLink,
+                confirmed: record.positiveRefundConfirmed, deadline: reminder?.returnBy, handled: reminder?.handledAt, purchases: record.purchaseLinks)
+    }
+
     private func linkedSnapshot(scope: String) throws -> ReplicaLinks {
         var result = ReplicaLinks(scope: scope)
         result.wallets = try walletCollections()
@@ -1808,8 +1854,7 @@ extension ReceiptStore {
                   let record = try load(id), try !needsReview(id), try deletion(id) == nil
             else { throw ReceiptStoreError.editConflict }
             result.anchors[id] = .init(asset: record.asset.id, revision: record.current.id, digest: record.asset.sha256)
-            let detail = ReplicaLinks.Details(split: record.splitPlan, refund: record.refundLink,
-                confirmed: record.positiveRefundConfirmed, deadline: reminders[id]?.returnBy, handled: reminders[id]?.handledAt, purchases: record.purchaseLinks)
+            let detail = replicaDetail(record, reminder: reminders[id])
             if detail != .init() { result.details[id] = detail }
         }
         return result
@@ -1888,80 +1933,123 @@ extension ReceiptStore {
         }
     }
 
-    func applyLinks(scope: String, incoming: ReplicaLinks, base: ReplicaLinks) throws {
-        try database.transaction {
-            _ = try replicaPosition(scope)
-            let local = try linkedSnapshot(scope: scope)
-            guard incoming.scope == scope, base == ReplicaLinks() || base.scope == scope else {
-                throw ReceiptStoreError.authenticationFailed
-            }
-            if local == incoming { return }
-            var agreed = base.details
-            for id in base.details.keys where local.anchors[id] == nil {
-                if try deletion(id) != nil { agreed.removeValue(forKey: id) }
-            }
-            guard local.anchors == incoming.anchors, local.details == agreed,
-                  local.wallets == base.wallets, local.shopping == base.shopping,
-                  incoming.shopping.isValid, Set(incoming.details.keys).isSubset(of: local.anchors.keys)
-            else { throw ReceiptStoreError.editConflict }
-            try validatePurchaseReplica(incoming, replacing: local)
-            var checked = [ReceiptWalletCollection]()
-            for wallet in incoming.wallets {
-                let exclusions = wallet.excludedReceipts ?? []
-                guard wallet.receipts.isDisjoint(with: exclusions),
-                      wallet.receipts.union(exclusions).isSubset(of: local.anchors.keys)
-                else { throw ReceiptStoreError.editConflict }
-                try ReceiptWalletCollectionChange.create(id: wallet.id, title: wallet.title, color: wallet.color,
-                    receipts: wallet.receipts, rule: wallet.rule).apply(to: &checked)
-            }
-            for item in incoming.shopping.items {
-                if let purchase = item.purchase {
-                    guard let owner = try load(purchase.receiptID),
-                          owner.current.fields.items.contains(where: { $0.id == purchase.lineID })
-                    else { throw ReceiptStoreError.editConflict }
-                }
-            }
-            let reminders = try returnReminders()
-            for id in Set(local.details.keys).union(incoming.details.keys) {
-                guard var record = try load(id) else { throw ReceiptStoreError.editConflict }
-                let detail = incoming.details[id] ?? .init()
-                record.purchaseLinks = detail.purchases
-                record.splitPlan = detail.split
-                record.refundLink = detail.refund
-                record.positiveRefundConfirmed = detail.confirmed
-                if let plan = detail.split {
-                    let items = Set(record.current.fields.items.map(\.id))
-                    guard Set(plan.assignments.keys).isSubset(of: items),
-                          Set(plan.policies.map(\.id)).isSubset(of: record.current.fields.adjustments.map(\.id)),
-                          plan.policies.allSatisfy({ $0.target != .selectedPurchases || Set($0.selectedIDs).isSubset(of: items) })
-                    else { throw ReceiptStoreError.editConflict }
-                    if let finalized = plan.finalizedRevision {
-                        guard finalized == record.current.id else { throw ReceiptStoreError.editConflict }
-                        _ = try ReceiptSplitEngine.compute(record, plan: plan)
-                    }
-                }
-                if let link = detail.refund {
-                    guard var purchase = try load(link.purchaseID), link.matches(purchase) else { throw ReceiptStoreError.editConflict }
-                    purchase.refundLink = incoming.details[purchase.id]?.refund
-                    purchase.positiveRefundConfirmed = incoming.details[purchase.id]?.confirmed
-                    guard ReceiptRefundLink.canLink(record, to: purchase) else { throw ReceiptStoreError.editConflict }
-                }
-                if detail != local.details[id] {
-                    try database.run("UPDATE receipts SET payload=? WHERE id=?", [.blob(try encode(record)), .text(id.uuidString)])
-                    if let date = detail.deadline {
-                        let old = reminders[id]
-                        let retain = old?.returnBy == date && old?.handledAt == detail.handled
-                        try writeReturnReminder(.init(token: retain ? (old?.token ?? UUID()) : UUID(), returnBy: date,
-                            notifyAt: retain ? old?.notifyAt : nil, handledAt: detail.handled), for: id)
-                    } else {
-                        guard detail.handled == nil else { throw ReceiptStoreError.editConflict }
-                        try writeReturnReminder(nil, for: id)
-                    }
-                }
-            }
-            try writeWalletCollections(incoming.wallets)
-            try writeShoppingList(incoming.shopping)
+    struct LinkCheckpoint: Codable, Sendable {
+        let sequence: Int64
+        let snapshot: ReplicaLinks
+    }
+
+    func linkCheckpoint(scope: String) throws -> LinkCheckpoint {
+        _ = try replicaPosition(scope)
+        guard let row = try database.run("SELECT value FROM metadata WHERE name='replica-links-v1'").first else {
+            return .init(sequence: 0, snapshot: .init())
         }
+        guard case .blob(let data) = row[0] else { throw ReceiptStoreError.corruptStore }
+        let bytes = try cipher.open(data, context: "\(scope)/links/checkpoint/v1")
+        let saved = try JSONDecoder().decode(LinkCheckpoint.self, from: bytes)
+        guard saved.sequence > 0, saved.snapshot.scope == scope else { throw ReceiptStoreError.authenticationFailed }
+        return saved
+    }
+
+    // Only advance after an acknowledged write or a successful atomic import.
+    func acceptLinks(scope: String, incoming: ReplicaLinks, sequence: Int64) throws {
+        try database.transaction {
+            let previous = try linkCheckpoint(scope: scope)
+            guard sequence > 0, sequence >= previous.sequence else { throw ReceiptStoreError.editConflict }
+            if sequence == previous.sequence {
+                guard incoming == previous.snapshot else { throw ReceiptStoreError.editConflict }
+                return
+            }
+            try mergeLinks(scope: scope, incoming: incoming, base: previous.snapshot)
+            guard try linkedSnapshot(scope: scope) == incoming else { throw ReceiptStoreError.editConflict }
+            let checkpoint = LinkCheckpoint(sequence: sequence, snapshot: incoming)
+            let sealed = try cipher.seal(JSONEncoder().encode(checkpoint), context: "\(scope)/links/checkpoint/v1")
+            try database.run("INSERT OR REPLACE INTO metadata(name,value) VALUES('replica-links-v1',?)", [.blob(sealed)])
+            try fault?(.beforeCommit)
+        }
+    }
+
+    private func mergeLinks(scope: String, incoming: ReplicaLinks, base: ReplicaLinks) throws {
+        let local = try linkedSnapshot(scope: scope)
+        guard incoming.scope == scope, base == ReplicaLinks() || base.scope == scope else {
+            throw ReceiptStoreError.authenticationFailed
+        }
+        if local == incoming { return }
+        var agreed = base.details
+        for id in base.details.keys where local.anchors[id] == nil {
+            if try deletion(id) != nil { agreed.removeValue(forKey: id) }
+        }
+        guard local.anchors == incoming.anchors, local.details == agreed,
+              local.wallets == base.wallets, local.shopping == base.shopping,
+              incoming.shopping.isValid, Set(incoming.details.keys).isSubset(of: local.anchors.keys)
+        else { throw ReceiptStoreError.editConflict }
+        try validatePurchaseReplica(incoming, replacing: local)
+        var checked = [ReceiptWalletCollection]()
+        for wallet in incoming.wallets {
+            let exclusions = wallet.excludedReceipts ?? []
+            guard wallet.receipts.isDisjoint(with: exclusions),
+                  wallet.receipts.union(exclusions).isSubset(of: local.anchors.keys)
+            else { throw ReceiptStoreError.editConflict }
+            try ReceiptWalletCollectionChange.create(id: wallet.id, title: wallet.title, color: wallet.color,
+                receipts: wallet.receipts, rule: wallet.rule).apply(to: &checked)
+        }
+        for item in incoming.shopping.items {
+            if let purchase = item.purchase {
+                guard let owner = try load(purchase.receiptID),
+                      owner.current.fields.items.contains(where: { $0.id == purchase.lineID })
+                else { throw ReceiptStoreError.editConflict }
+            }
+        }
+        let reminders = try returnReminders()
+        for id in Set(local.details.keys).union(incoming.details.keys) {
+            guard var record = try load(id) else { throw ReceiptStoreError.editConflict }
+            let detail = incoming.details[id] ?? .init()
+            let care = try detail.care?.map { row in
+                if let refundID = row.refundID {
+                    guard let refund = try load(refundID), refund.asset.id == row.refundAssetID,
+                          incoming.details[refundID]?.refund?.matches(record) == true
+                    else { throw ReceiptStoreError.editConflict }
+                }
+                return row.restored(over: record.care(for: row.lineID))
+            }
+            let organization = ReceiptOrganization(archived: detail.archived == true, starred: detail.starred == true,
+                                                   note: detail.note, tags: detail.tags, itemCare: care)
+            record.organization = organization == ReceiptOrganization() ? nil : organization
+            record.purchaseLinks = detail.purchases
+            record.splitPlan = detail.split
+            record.refundLink = detail.refund
+            record.positiveRefundConfirmed = detail.confirmed
+            if let plan = detail.split {
+                let items = Set(record.current.fields.items.map(\.id))
+                guard Set(plan.assignments.keys).isSubset(of: items),
+                      Set(plan.policies.map(\.id)).isSubset(of: record.current.fields.adjustments.map(\.id)),
+                      plan.policies.allSatisfy({ $0.target != .selectedPurchases || Set($0.selectedIDs).isSubset(of: items) })
+                else { throw ReceiptStoreError.editConflict }
+                if let finalized = plan.finalizedRevision {
+                    guard finalized == record.current.id else { throw ReceiptStoreError.editConflict }
+                    _ = try ReceiptSplitEngine.compute(record, plan: plan)
+                }
+            }
+            if let link = detail.refund {
+                guard var purchase = try load(link.purchaseID), link.matches(purchase) else { throw ReceiptStoreError.editConflict }
+                purchase.refundLink = incoming.details[purchase.id]?.refund
+                purchase.positiveRefundConfirmed = incoming.details[purchase.id]?.confirmed
+                guard ReceiptRefundLink.canLink(record, to: purchase) else { throw ReceiptStoreError.editConflict }
+            }
+            if detail != local.details[id] {
+                try database.run("UPDATE receipts SET payload=? WHERE id=?", [.blob(try encode(record)), .text(id.uuidString)])
+                if let date = detail.deadline {
+                    let old = reminders[id]
+                    let retain = old?.returnBy == date && old?.handledAt == detail.handled
+                    try writeReturnReminder(.init(token: retain ? (old?.token ?? UUID()) : UUID(), returnBy: date,
+                        notifyAt: retain ? old?.notifyAt : nil, handledAt: detail.handled), for: id)
+                } else {
+                    guard detail.handled == nil else { throw ReceiptStoreError.editConflict }
+                    try writeReturnReminder(nil, for: id)
+                }
+            }
+        }
+        try writeWalletCollections(incoming.wallets)
+        try writeShoppingList(incoming.shopping)
     }
 }
 #endif

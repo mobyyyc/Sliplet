@@ -63,7 +63,7 @@ Offline prototype complete in disposable DEBUG stores only. Concurrent revisions
 
 Recently Deleted stays local during the undo period. Permanent deletion or expiry records an authenticated marker with the asset ID and revision ancestry. Reconcile all markers before replay. Covered copies move out of active receipts. Newer or divergent edits remain for review and cannot publish over a marker. Retired IDs cannot re-enter via trash restore or archive merge. Recovery in an independent store remains available. The fake retains historical events and assets. This tests suppression of stale records, not cloud erasure.
 
-A separate encrypted linked snapshot requires matching active receipt IDs, asset digests and revisions. Validate wallet overrides, shopping lines, split assignments, refund evidence and deadlines transactionally. Retain unchanged local notification preferences. Reject mismatched generations or changed local state. The test caller supplies the last agreed base. Production requires durable base tracking, conflict review UI, explicit resolution, retention and purge rules for review copies and assets, and real account lifecycle checks. Do not enable live sync.
+A separate encrypted linked snapshot requires matching active receipt IDs, asset digests and revisions. Validate wallet overrides, shopping lines, split assignments, refund evidence and deadlines transactionally. Retain unchanged local notification preferences. Reject mismatched generations or changed local state. The encrypted checkpoint now persists the agreed base and sequence per enrolled store. Production requires conflict review UI, explicit resolution, retention and purge rules for review copies and assets, and real account lifecycle checks. Do not enable live sync.
 
 Original criteria — Before exposing sync, handle concurrent edits, edit versus deletion, late offline devices and stale restores. Keep both conflicting versions available for review. Never resolve amounts by timestamp alone. Use deletion markers and a safe rejoin strategy to prevent resurrection. Include dependent wallets, shopping, refunds, splits and returns only after relationship checks pass. Keep reminder scheduling local. Disabling sync keeps local data. Changing accounts pauses transfers and requires explicit scope selection.
 
@@ -78,6 +78,13 @@ Original criteria — Before exposing sync, handle concurrent edits, edit versus
 - Before rollout, complete the P41-04 and P41-06 gates, test actual device lock during transfers, interruption, account change and fresh enrollment on separate physical devices, profile memory with realistic images, and repeat log review with an approved development container. Stop on loss, duplicates or disclosure. Pause transfers and retain local data on rollback. Simulator approval does not enable release.
 
 Original criteria — Test fresh install, restore from independent archive after synced deletion, two-way reconciliation, lock, account changes, offline use and large libraries. Compare record counts, asset digests and references, measure time and peak memory, and inspect logs for sensitive data. Require zero silent loss, duplicate imports or cross-account disclosure. Record simulator and live evidence separately. Simulator first. Real account, device and physical protection checks remain deferred until requested. Do not ship sync on simulated results alone.
+
+## Follow-up after Phase 40
+
+- Offline linked data now includes notes, tags, archive and star flags, item return status, warranty and return dates, and verified refund references. Notification identifiers and schedules stay local. Unchanged deadlines retain local choices. Stale refund relationships reject the snapshot.
+- The store commits the last agreed snapshot and sequence with its linked changes. Reopening preserves that baseline. Older and conflicting same-sequence payloads fail. Identical replay leaves new local edits intact. A permanent peer deletion against an unshared note goes to review. Checkpoint state stays outside manual backups.
+- 111 selected tests ran on Simulator, 110 passed and the hardware-only file protection test skipped. The 256-receipt fictional workload used 273,173,504 bytes of originals. Initial exchange took 3.39 seconds and test process peak RSS was 407,502,848 bytes. These numbers include the local fake transport.
+- [Development provisioning and offline recovery drill](P41_04_PRIVATE_SYNC.md#development-signing-follow-up). Xcode rejected the Personal Team. No live container or online functionality is verified.
 
 ## Boundaries
 

@@ -10,7 +10,20 @@ import zlib
         let owner, revision, asset: UUID
         let body: Data
     }
-    let scope = "Sliplet/sync/v1/\(UUID())/\(UUID())/\(UUID())"
+    var scope: String { enrollment.scope.binding }
+    let enrollment: ReplicaEnrollment
+    struct Remote {
+        let enrollment: ReplicaEnrollment
+        let directory: URL
+        let events: [Event]
+        let assets: [UUID: URL]
+        let removals: [UUID: Data]
+        let linked: (generation: UUID, sequence: Int64, payload: Data)?
+    }
+    var remote: Remote {
+        Remote(enrollment: enrollment, directory: directory, events: events, assets: assets,
+               removals: removals, linked: linked)
+    }
     let cipher: ReceiptStoreCipher
     let directory: URL
     var events: [Event] = []
@@ -31,10 +44,22 @@ import zlib
         }
     }
 
-    init(directory: URL) throws {
+    init(remote: Remote, expected: ReplicaEnrollment.Scope, recovery: Data) throws {
+        enrollment = remote.enrollment
+        cipher = try enrollment.unlock(expected: expected, recovery: recovery)
+        directory = remote.directory
+        assets = remote.assets
+        events = remote.events
+        removals = remote.removals
+        linked = remote.linked
+    }
+
+    init(directory: URL, recovery: Data = ReplicaEnrollment.recoveryCode()) throws {
         self.directory = directory.appendingPathComponent("staging", isDirectory: true)
         try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: false)
-        cipher = try ReceiptStoreCipher(key: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
+        let scope = ReplicaEnrollment.Scope(account: UUID(), library: UUID(), generation: UUID())
+        enrollment = try ReplicaEnrollment(scope: scope, recovery: recovery, confirmation: recovery)
+        cipher = try enrollment.unlock(expected: scope, recovery: recovery)
     }
 
     func read(_ event: Event) throws -> (ReceiptRecord, Data) {
@@ -81,20 +106,22 @@ import zlib
     }
 
     // One agreed generation per exchange. A second writer cannot replace an unseen version.
-    private var linked: (generation: UUID, payload: Data)?
+    private var linked: (generation: UUID, sequence: Int64, payload: Data)?
 
     func publishLinks(_ store: ReceiptStore, replacing generation: UUID? = nil) async throws -> UUID {
         let data = try await store.replicaLinks(scope: scope)
-        guard linked?.generation == generation else { throw ReceiptStoreError.editConflict }
-        let next = UUID()
-        linked = (next, try cipher.seal(JSONEncoder().encode(data), context: "\(scope)/links/\(next)"))
+        let last = try await store.linkCheckpoint(scope: scope)
+        guard linked?.generation == generation, (linked?.sequence ?? 0) == last.sequence else { throw ReceiptStoreError.editConflict }
+        let next = UUID(), sequence = last.sequence + 1
+        linked = (next, sequence, try cipher.seal(JSONEncoder().encode(data), context: "\(scope)/links/\(sequence)/\(next)"))
+        try await store.acceptLinks(scope: scope, incoming: data, sequence: sequence)
         return next
     }
 
-    func fetchLinks(_ store: ReceiptStore, base: ReceiptStore.ReplicaLinks = .init()) async throws {
+    func fetchLinks(_ store: ReceiptStore) async throws {
         guard let linked else { return }
-        let decoded = try cipher.open(linked.payload, context: "\(scope)/links/\(linked.generation)")
-        try await store.applyLinks(scope: scope, incoming: JSONDecoder().decode(ReceiptStore.ReplicaLinks.self, from: decoded), base: base)
+        let decoded = try cipher.open(linked.payload, context: "\(scope)/links/\(linked.sequence)/\(linked.generation)")
+        try await store.acceptLinks(scope: scope, incoming: JSONDecoder().decode(ReceiptStore.ReplicaLinks.self, from: decoded), sequence: linked.sequence)
     }
 
     func fetch(_ store: ReceiptStore, limit: Int = .max) async throws {
@@ -127,6 +154,93 @@ import zlib
     private func create(_ store: ReceiptStore) async throws -> ReceiptRecord {
         let fixture = SplitFixture.record(amounts: [101, 200], adjustments: [(.tax, 3)])
         return try await store.create(extraction: fixture.original, originalImage: SyntheticFixture.imageData(), mediaType: "image/png")
+    }
+
+    func testRecoveryIntoNewStoreWithoutSourceDevice() async throws {
+        let code = ReplicaEnrollment.recoveryCode()
+        let wrong = ReplicaEnrollment.recoveryCode()
+        func seed() async throws -> (OfflineZone.Remote, UUID, Data) {
+            let source = try open(folder(), 1)
+            let writer = try OfflineZone(directory: folder(), recovery: code)
+            _ = try await source.startOfflineReplica(scope: writer.scope)
+            let receipt = try await create(source)
+            let retired = try await create(source)
+            try await writer.send(source)
+            try await source.delete(id: retired.id)
+            _ = try await source.setNote(id: receipt.id, expectedNote: nil, note: "Fictional recovery")
+            _ = try await source.revise(id: receipt.id, expectedRevision: receipt.current.id, fields: receipt.current.fields)
+            try await writer.send(source)
+            _ = try await writer.publishLinks(source)
+            try await source.close()
+            return (writer.remote, receipt.id, receipt.asset.sha256)
+        }
+        let (remote, id, digest) = try await seed()
+        let scope = remote.enrollment.scope
+        XCTAssertThrowsError(try ReplicaEnrollment(scope: scope, recovery: code, confirmation: wrong))
+        XCTAssertThrowsError(try OfflineZone(remote: remote, expected: scope, recovery: wrong))
+        XCTAssertThrowsError(try OfflineZone(remote: remote, expected: .init(account: UUID(),
+            library: scope.library, generation: scope.generation), recovery: code))
+        XCTAssertThrowsError(try OfflineZone(remote: remote, expected: .init(account: scope.account,
+            library: scope.library, generation: UUID()), recovery: code))
+        let reader = try OfflineZone(remote: remote, expected: scope, recovery: code)
+        let root = try folder()
+        let destination = try open(root, 3)
+        try await reader.fetch(destination)
+        try await reader.fetchLinks(destination)
+        try await destination.close()
+        let fresh = try open(root, 3)
+        try await reader.fetch(fresh)
+        try await reader.fetchLinks(fresh)
+        let rows = try await fresh.receipts()
+        XCTAssertEqual(rows.map(\.id), [id])
+        XCTAssertEqual(rows.first?.revisions.count, 2)
+        XCTAssertEqual(rows.first?.note, "Fictional recovery")
+        let bytes = try await fresh.originalImage(receiptID: id)
+        XCTAssertEqual(Data(SHA256.hash(data: bytes)), digest)
+    }
+
+    func testDurableLinksRejectReplayAndRetainLocalEdits() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let root = try folder(), source = try open(folder(), 1), peer = try open(root, 2)
+        _ = try await source.startOfflineReplica(scope: zone.scope)
+        let receipt = try await create(source)
+        _ = try await source.setNote(id: receipt.id, expectedNote: nil, note: "First")
+        try await zone.send(source)
+        let first = try await zone.publishLinks(source)
+        try await zone.fetch(peer)
+        try await zone.fetchLinks(peer)
+        let prior = try await peer.linkCheckpoint(scope: zone.scope)
+        XCTAssertEqual(prior.sequence, 1)
+        try await peer.close()
+        _ = try await source.setNote(id: receipt.id, expectedNote: "First", note: "Second")
+        let second = try await zone.publishLinks(source, replacing: first)
+        let failed = try open(root, 2, fail: .beforeCommit)
+        do { try await zone.fetchLinks(failed); XCTFail() } catch ReceiptStoreError.injectedFailure {}
+        let stale = try await failed.linkCheckpoint(scope: zone.scope)
+        XCTAssertEqual(stale.sequence, 1)
+        let old = try await failed.receipt(id: receipt.id)
+        XCTAssertEqual(old?.note, "First")
+        try await failed.close()
+        let reopened = try open(root, 2)
+        try await zone.fetchLinks(reopened)
+        let current = try await reopened.linkCheckpoint(scope: zone.scope)
+        XCTAssertEqual(current.sequence, 2)
+        for sequence in [1, 2] {
+            do { try await reopened.acceptLinks(scope: zone.scope, incoming: prior.snapshot, sequence: Int64(sequence)); XCTFail() }
+            catch ReceiptStoreError.editConflict {}
+        }
+        _ = try await reopened.setNote(id: receipt.id, expectedNote: "Second", note: "Local")
+        try await zone.fetchLinks(reopened)
+        _ = try await source.setNote(id: receipt.id, expectedNote: "Second", note: "Remote")
+        _ = try await zone.publishLinks(source, replacing: second)
+        do { try await zone.fetchLinks(reopened); XCTFail() } catch ReceiptStoreError.editConflict {}
+        try await source.delete(id: receipt.id)
+        try await zone.send(source)
+        try await zone.fetch(reopened)
+        let kept = try await reopened.receipt(id: receipt.id)
+        XCTAssertEqual(kept?.note, "Local")
+        let reviews = try await reopened.replicaReviews(scope: zone.scope, id: receipt.id)
+        XCTAssertNotNil(reviews.first?.removed)
     }
 
     func testOfflineEditsRestartAndInitialMerge() async throws {
@@ -329,15 +443,15 @@ import zlib
         try await zone.fetch(b)
         var malformed = published
         malformed.scope = UUID().uuidString
-        do { try await b.applyLinks(scope: zone.scope, incoming: malformed, base: .init()); XCTFail() }
+        do { try await b.acceptLinks(scope: zone.scope, incoming: malformed, sequence: 3); XCTFail() }
         catch ReceiptStoreError.authenticationFailed {}
         malformed = published
         malformed.details[first]?.purchases?.decisions = []
-        do { try await b.applyLinks(scope: zone.scope, incoming: malformed, base: .init()); XCTFail() }
+        do { try await b.acceptLinks(scope: zone.scope, incoming: malformed, sequence: 3); XCTFail() }
         catch ReceiptStoreError.editConflict {}
         malformed = published
         malformed.details[first]?.purchases?.memberships = [.init(id: UUID(), member: items[0])]
-        do { try await b.applyLinks(scope: zone.scope, incoming: malformed, base: .init()); XCTFail() }
+        do { try await b.acceptLinks(scope: zone.scope, incoming: malformed, sequence: 3); XCTFail() }
         catch ReceiptStoreError.editConflict {}
         let untouched = try await b.replicaLinks(scope: zone.scope)
         XCTAssertTrue(untouched.details.isEmpty)
@@ -353,15 +467,15 @@ import zlib
         XCTAssertTrue(split[1].purchaseLinks?.retired?.contains(group.id) == true)
         _ = try await a.applyPurchaseGroups(undo)
         _ = try await zone.publishLinks(a, replacing: generation)
-        do { try await zone.fetchLinks(b, base: published); XCTFail() } catch ReceiptStoreError.editConflict {}
+        do { try await zone.fetchLinks(b); XCTFail() } catch ReceiptStoreError.editConflict {}
         let retained = try await b.receipt(id: second)
         XCTAssertEqual(retained?.purchaseLinks, split[1].purchaseLinks)
-        try await zone.fetchLinks(c, base: published)
-        try await zone.fetchLinks(c, base: published)
+        try await zone.fetchLinks(c)
+        try await zone.fetchLinks(c)
         let cleared = try await c.replicaLinks(scope: zone.scope)
         XCTAssertEqual(cleared.details[first]?.purchases?.retired, [group.id, blocked.id])
         XCTAssertEqual(cleared.details[first]?.purchases?.undoOf, after[first]?.purchaseLinks?.id)
-        do { try await c.applyLinks(scope: zone.scope, incoming: published, base: cleared); XCTFail() }
+        do { try await c.acceptLinks(scope: zone.scope, incoming: published, sequence: 3); XCTFail() }
         catch ReceiptStoreError.editConflict {}
     }
 
@@ -393,15 +507,14 @@ import zlib
         try await zone.send(source)
         _ = try await zone.publishLinks(source, replacing: generation)
         try await zone.fetch(peer)
-        try await zone.fetchLinks(peer, base: before)
+        try await zone.fetchLinks(peer)
         try await zone.fetch(fresh)
         try await zone.fetchLinks(fresh)
         for client in [peer, fresh] {
             let remaining = try await client.receipts()
             XCTAssertEqual(remaining.map(\.id), [left])
             XCTAssertTrue(PurchaseHistoryEntry.entries(for: items[0].endpoint, in: remaining).isEmpty)
-            let current = try await client.replicaLinks(scope: zone.scope)
-            do { try await client.applyLinks(scope: zone.scope, incoming: before, base: current); XCTFail() }
+            do { try await client.acceptLinks(scope: zone.scope, incoming: before, sequence: 3); XCTFail() }
             catch ReceiptStoreError.editConflict {}
         }
     }
@@ -442,6 +555,10 @@ import zlib
         _ = try await a.addShoppingPurchase(.init(receiptID: purchase.id, lineID: purchase.current.fields.items[0].id))
         let deadline = try ReceiptDate(year: 2031, month: 3, day: 8)
         try await a.setReturnReminder(.init(token: UUID(), returnBy: deadline, notifyAt: .distantFuture), for: purchase.id)
+        let alert = ReceiptReturnReminder(token: UUID(), returnBy: deadline, notifyAt: .distantFuture, isWarranty: true)
+        let care = ReceiptItemCare(lineID: purchase.current.fields.items[0].id, status: .partial,
+                                   warranty: alert, note: "Fixture coverage", refundID: refund.id, refundAssetID: refund.asset.id)
+        _ = try await a.setItemCare(receipt: split, value: care)
         try await zone.send(a)
         let generation = try await zone.publishLinks(a)
         try await zone.fetch(b, limit: 1)
@@ -450,7 +567,7 @@ import zlib
         let expected = try await a.replicaLinks(scope: zone.scope)
         var corrupt = expected
         corrupt.details[refund.id]?.refund = ReceiptRefundLink(purchase: refund)
-        do { try await b.applyLinks(scope: zone.scope, incoming: corrupt, base: .init()); XCTFail() }
+        do { try await b.acceptLinks(scope: zone.scope, incoming: corrupt, sequence: 3); XCTFail() }
         catch ReceiptStoreError.editConflict {}
         let before = try await b.replicaLinks(scope: zone.scope)
         XCTAssertTrue(before.details.isEmpty && before.wallets.isEmpty && before.shopping.items.isEmpty)
@@ -458,13 +575,21 @@ import zlib
         try await zone.fetchLinks(b)
         let copied = try await b.replicaLinks(scope: zone.scope)
         XCTAssertEqual(copied, expected)
+        let copy = try await b.receipt(id: purchase.id)
+        let received = try XCTUnwrap(copy?.care(for: care.lineID))
+        XCTAssertTrue(received.matches(refund))
+        XCTAssertEqual(received.note, care.note)
+        XCTAssertEqual(received.status, .partial)
+        XCTAssertNotEqual(received.warranty?.token, alert.token)
+        XCTAssertNil(received.warranty?.notifyAt)
+        XCTAssertFalse(try JSONEncoder().encode(copied).contains(Data(alert.token.uuidString.utf8)))
         let reminders = try await b.returnReminders()
         XCTAssertEqual(reminders[purchase.id]?.returnBy, deadline)
         XCTAssertNil(reminders[purchase.id]?.notifyAt)
         _ = try await b.changeShoppingList(.insert(.init(name: "Local"), at: 0))
         _ = try await a.changeShoppingList(.insert(.init(name: "Remote"), at: 0))
         _ = try await zone.publishLinks(a, replacing: generation)
-        do { try await zone.fetchLinks(b, base: copied); XCTFail() } catch ReceiptStoreError.editConflict {}
+        do { try await zone.fetchLinks(b); XCTFail() } catch ReceiptStoreError.editConflict {}
         do { _ = try await zone.publishLinks(b, replacing: generation); XCTFail() } catch ReceiptStoreError.editConflict {}
         let kept = try await b.shoppingList()
         XCTAssertEqual(kept.items.first?.name, "Local")
