@@ -2,6 +2,26 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 43 · Everyday Refinement (planned)
+
+- P43-01 · Consistent operation feedback and undo.
+- P43-02 · Transition continuity. Include the two motion passes below.
+- P43-03 · Gesture arbitration, rapid reversals and interrupted transitions.
+- P43-04 · Receipt detail readability and original navigation.
+- P43-05 · Form focus, keyboard clearance and input.
+- P43-06 · Interruption and failure recovery.
+- P43-07 · English, Simplified Chinese and Traditional Chinese localization.
+- P43-08 · Library performance at 100, 500, 2,000 and 10,000 synthetic receipts.
+- P43-09 · Visual regression review across appearances, sizes and motion settings.
+
+### P43-02A · Wallet entrance
+
+On the first unlocked, populated wallet presentation of a cold launch, reveal the visible papers from behind the stationary pocket. The reference rises quickly, then spreads and settles over roughly half a second. Start with 0.42–0.50 s total, deriving each paper's travel from its final position. Keep paper size, depth order, lighting and toolbar positions stable. No artificial startup delay, extra haptic or flash of the finished stack. Resolve restored positions first. Skip empty wallets, direct routes and Reduce Motion. Never replay on foregrounding, switching wallets or returning from detail. A touch must take control without a jump.
+
+### P43-02B · Horizontal switching
+
+First reproduce horizontal wallet paging with populated receipt stacks. Independently check any single-paper gestures and detail returns. Preserve direct tracking under the finger. P36 added interruptible velocity-based settling and P42 reduced redundant work. Neither establishes that the reported hitch is fixed. Compare finger release and frame intervals separately before tuning deceleration. Check whether the last animated frame matches the committed layout, including restored offsets, shadows, page dots and a single synchronized tick. Exercise slow drags, flicks, interrupted reversals, cancellation and both edges. Compare before/after recordings and frame times on the same fixtures. Physical 120 Hz and haptic checks require later device approval.
+
 ## Phase 42 · Premium Polish
 
 - P42-01 through P42-07 · [Implementation and release checks](docs/PHASE42_PREMIUM_POLISH.md). Device profiling and publication remain separate.
