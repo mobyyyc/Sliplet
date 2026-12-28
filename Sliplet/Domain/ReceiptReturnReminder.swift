@@ -3,7 +3,8 @@ import Foundation
 struct ReceiptReturnReminder: Codable, Equatable, Sendable {
     let token: UUID
     let returnBy: ReceiptDate
-    let notifyAt: Date?
+    var notifyAt: Date?
+    var isWarranty: Bool? = nil
     var handledAt: Date? = nil
     var isHandled: Bool { handledAt != nil }
 

@@ -89,7 +89,7 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
 ## Phase 40 · Proof of purchase
 
-[Audit and planned work](docs/PHASE40_PROOF.md).
+[Implemented and verified in Simulator](docs/PHASE40_PROOF.md). Physical device checks pending.
 
 - P40-01 · Audit and unify original, share and export entry points (simulator complete).
 - P40-02 · Share original photos, original PDFs and digital receipts.

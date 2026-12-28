@@ -42,6 +42,34 @@ import XCTest
         XCTAssertFalse(app.descendants(matching: .any)["receiptSavedToPhotos"].firstMatch.exists)
     }
 
+    func testChangeFormatAndMaskCopy() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "long", "--discount-layout-fixture"]
+        app.launch()
+        XCTAssertTrue(app.buttons["openReceiptShare"].waitForExistence(timeout: 20))
+        app.buttons["openReceiptShare"].tap()
+        let image = app.images["receiptShareImage"]
+        XCTAssertTrue(image.waitForExistence(timeout: 12))
+        let menu = app.buttons["proofFormat"].firstMatch
+        menu.tap()
+        app.buttons["proofFormat-Receipt PDF"].tap()
+        XCTAssertTrue(app.buttons["shareReceiptImage"].waitForExistence(timeout: 12))
+        menu.tap()
+        app.buttons["proofFormat-Original"].tap()
+        XCTAssertTrue(image.waitForExistence(timeout: 12), app.debugDescription)
+        menu.tap()
+        app.buttons["hideProofDetails"].tap()
+        let apply = app.buttons["applyProofCovers"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 10))
+        app.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.46)).press(forDuration: 0.2,
+            thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.6, dy: 0.54)))
+        XCTAssertTrue(app.buttons["Undo"].isEnabled)
+        apply.tap()
+        XCTAssertTrue(image.waitForExistence(timeout: 12))
+        XCTAssertTrue(menu.label.contains("Masked copy"), app.debugDescription)
+    }
+
     func testPreviewAndSystemShareSheet() {
         continueAfterFailure = false
         let app = XCUIApplication()

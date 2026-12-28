@@ -1,8 +1,9 @@
 import SwiftUI
+import PDFKit
 
 struct ReceiptExportLabel: View {
     var body: some View {
-        Label("Export ZIP", systemImage: "doc.zipper")
+        Label("Export", systemImage: "square.and.arrow.up")
             .accessibilityHint("Preview the expense report and original receipts before saving.")
     }
 }
@@ -13,8 +14,11 @@ struct ReceiptReimbursementView: View {
     @State private var task: Task<Void, Never>?
     @State private var operation: ReceiptOperationPermit?
     @State private var file: ReceiptReimbursementArchive?
+    @State private var presentingExport = false
     @State private var showingDestination = false
     @State private var message: String?
+    @State private var pdf = false
+    @State private var preview: PDFDocument?
 
     var body: some View {
         Group {
@@ -25,6 +29,13 @@ struct ReceiptReimbursementView: View {
                     description: Text("Change the filters to include receipts in this export."))
             } else {
                 Form {
+                    if let message {
+                        Section { Text(message).accessibilityIdentifier("reimbursementMessage") }
+                    }
+                    Picker("Format", selection: $pdf) {
+                        Text("ZIP + CSV").tag(false)
+                        Text("Combined PDF").tag(true)
+                    }.pickerStyle(.segmented).disabled(operation != nil || file != nil)
                     Section {
                         if let tag = report.tag { LabeledContent("Tag", value: tag) }
                         LabeledContent("Receipts", value: "\(report.rows.count)")
@@ -43,7 +54,8 @@ struct ReceiptReimbursementView: View {
                     } header: {
                         Text("Package")
                     } footer: {
-                        Text("Includes Expenses.csv and the original receipts. Anyone with the ZIP can open these files.")
+                        Text(pdf ? "Includes a printable copy of each original. All visible details will be included."
+                             : "Includes Expenses.csv and the original receipts. Anyone with the ZIP can open these files.")
                     }
                     Section("Receipts") {
                         ForEach(report.rows) { row in
@@ -59,31 +71,48 @@ struct ReceiptReimbursementView: View {
                             }
                         }
                     }
-                    if let message {
-                        Section { Text(message).accessibilityIdentifier("reimbursementMessage") }
-                    }
+
                 }
                 .labeledContentStyle(ReceiptAdaptiveLabeledContentStyle())
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if operation != nil {
                         VStack(spacing: 10) {
-                            ProgressView("Preparing ZIP")
+                            ProgressView(pdf ? "Preparing PDF" : "Preparing ZIP")
                             Button("Cancel", action: cancel).buttonStyle(ReceiptSecondaryStyle())
                         }
                         .modifier(ReceiptActionBarLayout())
                     } else {
-                        Button("Save ZIP", systemImage: "square.and.arrow.down", action: prepare)
+                        Button(pdf ? "Preview PDF" : "Save ZIP", systemImage: pdf ? "doc.richtext" : "square.and.arrow.down", action: prepare)
                             .buttonStyle(ReceiptProminentStyle())
                             .disabled(file != nil)
-                            .accessibilityIdentifier("saveReimbursementZIP")
+                            .accessibilityIdentifier(pdf ? "previewReimbursementPDF" : "saveReimbursementZIP")
                             .modifier(ReceiptActionBarLayout())
                     }
                 }
             }
         }
         .navigationTitle("Reimbursement package").navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showingDestination) {
-            if let file {
+        .sheet(isPresented: $presentingExport, onDismiss: { if pdf { cancel() } }) {
+            if let preview, let file, workspace.active && !workspace.privacyCovered {
+                NavigationStack {
+                    ReceiptPDFPreview(document: preview)
+                        .navigationTitle("Combined PDF").navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cancel() } }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Save PDF") { showingDestination = true }
+                                    .accessibilityIdentifier("saveReimbursementPDF")
+                            }
+                        }
+                        .sheet(isPresented: $showingDestination) {
+                            ReceiptFilesExporter(url: file.url) { saved in
+                                guard self.file === file else { return }
+                                showingDestination = false
+                                if saved { cancel(); message = "PDF saved." }
+                            }
+                        }
+                }
+            } else if let file, !pdf, workspace.active && !workspace.privacyCovered {
                 ReceiptFilesExporter(url: file.url) { saved in
                     guard self.file === file else { return }
                     cancel()
@@ -91,8 +120,9 @@ struct ReceiptReimbursementView: View {
                 }
             }
         }
+        .onChange(of: pdf) { _, _ in message = nil }
         .onChange(of: workspace.sessionID) { _, _ in cancel(); message = nil }
-        .onDisappear { if !showingDestination { cancel() } }
+        .onDisappear { if file == nil { cancel() } }
     }
 
     private func prepare() {
@@ -105,10 +135,17 @@ struct ReceiptReimbursementView: View {
                 if operation === permit { operation = nil; task = nil }
             }
             do {
-                let prepared = try await workspace.prepareReimbursement(report, permit: permit)
+                let prepared = try await workspace.prepareReimbursement(report, pdf: pdf, permit: permit)
                 guard operation === permit, !Task.isCancelled else { return }
-                file = prepared
-                showingDestination = true
+                guard workspace.active, !workspace.privacyCovered else { return }
+                if pdf {
+                    guard let document = PDFDocument(url: prepared.url) else { throw ImportFailure.unsupportedPDF }
+                    file = prepared
+                    preview = document
+                } else {
+                    file = prepared
+                }
+                presentingExport = true
             } catch is CancellationError {
             } catch {
                 guard operation === permit else { return }
@@ -126,7 +163,9 @@ struct ReceiptReimbursementView: View {
         operation = nil
         task?.cancel()
         task = nil
+        presentingExport = false
         showingDestination = false
+        preview = nil
         file?.discard()
         file = nil
     }

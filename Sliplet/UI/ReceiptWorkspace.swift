@@ -1736,6 +1736,7 @@ final class ReceiptWorkspace {
                 let records = try await self.refreshedList(store)
                 guard self.isCurrent(session) else { return }
                 self.receipts = records
+                if saved.organization?.itemCare != nil { self.reconcileReturnNotifications() }
                 self.saving = false; self.flow = .detail
                 self.notice = nil
                 ReceiptImportTiming.end(.saveWalletRefresh, since: refreshStarted)
@@ -1823,10 +1824,10 @@ final class ReceiptWorkspace {
     @discardableResult
     private func reconcileReturnNotifications(requestPermission: Bool = false) -> Task<Set<UUID>, Never>? {
         guard let returnReminders else { return nil }
-        let reminders = Array(returnReminders.values)
+        let reminders = Array(returnReminders.values) + receipts.flatMap(\.itemReminders)
         let previous = returnNotificationQueue, scheduler = returnNotifications, session = sessionID
         let update = Task { [weak self] in
-            await previous?.value
+            _ = await previous?.value
             let scheduled = await scheduler.reconcile(reminders, requestPermission: requestPermission)
             if let self, self.isCurrent(session) { self.scheduledReturnReminders = scheduled }
             return scheduled
@@ -1837,7 +1838,8 @@ final class ReceiptWorkspace {
 
     func openReturnReminder(_ token: UUID) {
         guard active, !privacyCovered, availability == .ready, !saving, flow == .wallet || flow == .detail else { return }
-        guard let id = returnReminders?.first(where: { !$0.value.isHandled && $0.value.token == token })?.key,
+        guard let id = returnReminders?.first(where: { !$0.value.isHandled && $0.value.token == token })?.key
+                ?? receipts.first(where: { $0.itemReminders.contains { $0.token == token } })?.id,
               let record = receipts.first(where: { $0.id == id }) else {
             return
         }
@@ -1908,6 +1910,7 @@ final class ReceiptWorkspace {
                 let records = try await store.receipts()
                 guard isCurrent(session) else { return }
                 customWallets = wallets; returnReminders = reminders; receipts = records
+                reconcileReturnNotifications()
                 notice = nil
             }
         } catch {
@@ -1936,7 +1939,7 @@ final class ReceiptWorkspace {
                 self.sourceVisible = false; self.sourceLineIDs = []; self.searchMatch = nil; self.flow = .wallet
                 for index in self.customWallets.indices { self.customWallets[index].forgetReceipt(selected.id) }
                 self.receipts.removeAll { $0.id == selected.id }
-                if self.returnReminders?.removeValue(forKey: selected.id) != nil {
+                if self.returnReminders?.removeValue(forKey: selected.id) != nil || !selected.itemReminders.isEmpty {
                     self.reconcileReturnNotifications()
                 }
                 self.notice = "Moved to Recently Deleted for 30 days."
@@ -1972,6 +1975,22 @@ final class ReceiptWorkspace {
             }
         }
     }
+
+    func saveItemCare(_ receipt: ReceiptRecord, value: ReceiptItemCare) async throws -> Bool {
+        guard let store, active, !privacyCovered, !saving else { throw CancellationError() }
+        let session = sessionID, lease = permit
+        saving = true
+        defer { if sessionID == session { saving = false } }
+        let updated = try await store.setItemCare(receipt: receipt, value: value, permit: lease)
+        try lease.check()
+        guard isCurrent(session) else { throw CancellationError() }
+        if let index = receipts.firstIndex(where: { $0.id == receipt.id }) { receipts[index] = updated }
+        if selected?.id == receipt.id { selected = updated }
+        let requested = value.reminders.filter { ($0.notifyAt ?? .distantPast) > .now }
+        let scheduled = await reconcileReturnNotifications(requestPermission: !requested.isEmpty)?.value
+        return requested.allSatisfy { scheduled?.contains($0.token) == true }
+    }
+
     func saveNote(for id: UUID, expected: String?, note: String?) async throws {
         guard let store, active, !privacyCovered, !saving, selected?.id == id else { throw CancellationError() }
         let session = sessionID, lease = permit
@@ -2181,12 +2200,12 @@ final class ReceiptWorkspace {
             }
         }
     }
-    func prepareReimbursement(_ report: ReceiptReimbursement,
+    func prepareReimbursement(_ report: ReceiptReimbursement, pdf: Bool = false,
                               permit exportPermit: ReceiptOperationPermit) async throws -> ReceiptReimbursementArchive {
         guard active, availability == .ready, !privacyCovered, !saving, let store else { throw CancellationError() }
         let session = sessionID, walletPermit = permit
         let work = Task.detached(priority: .userInitiated) {
-            try await ReceiptReimbursementArchive.prepare(report, permit: exportPermit) { row in
+            try await ReceiptReimbursementArchive.prepare(report, permit: exportPermit, pdf: pdf) { row in
                 try walletPermit.check()
                 let bytes = try await store.originalImage(receiptID: row.id, expectedRevision: row.revisionID)
                 try walletPermit.check()

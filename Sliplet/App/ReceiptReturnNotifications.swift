@@ -22,9 +22,9 @@ struct ReceiptReturnNotifications: ReceiptReturnNotificationScheduling {
         return UUID(uuidString: String(identifier.dropFirst(prefix.count)))
     }
 
-    static func request(token: UUID, at date: Date) -> UNNotificationRequest {
+    static func request(token: UUID, at date: Date, warranty: Bool = false) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = "Return reminder"
+        content.title = warranty ? "Warranty reminder" : "Return reminder"
         content.body = "Open Sliplet to view your receipt."
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -38,6 +38,7 @@ struct ReceiptReturnNotifications: ReceiptReturnNotificationScheduling {
     func reconcile(_ reminders: [ReceiptReturnReminder], requestPermission: Bool) async -> Set<UUID> {
         let center = UNUserNotificationCenter.current()
         let active = reminders.filter { !$0.isHandled }
+        let warranties = Set(active.lazy.filter { $0.isWarranty == true }.map(\.token))
         let known = Set(active.map(\.token))
         let pending = await center.pendingNotificationRequests()
         let delivered = await center.deliveredNotifications()
@@ -68,7 +69,7 @@ struct ReceiptReturnNotifications: ReceiptReturnNotificationScheduling {
         var scheduled = systemPending.intersection(Set(future.keys))
         for (token, date) in future where !scheduled.contains(token) && date > .now {
             do {
-                try await center.add(Self.request(token: token, at: date))
+                try await center.add(Self.request(token: token, at: date, warranty: warranties.contains(token)))
                 scheduled.insert(token)
             } catch {
                 // The saved date still works even if iOS could not register a notification.

@@ -1,5 +1,6 @@
 import CoreTransferable
 import ImageIO
+import PDFKit
 import Photos
 import SwiftUI
 import UIKit
@@ -8,9 +9,25 @@ import UniformTypeIdentifiers
 struct ReceiptShareImage: Transferable {
     let bytes: Data
 
+    var type: UTType = .png
+    var filename: String { "Sliplet Receipt." + (type.preferredFilenameExtension ?? "png") }
+
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .png) { $0.bytes }
-            .suggestedFileName("Sliplet Receipt.png")
+            .suggestedFileName { $0.filename }
+            .exportingCondition { $0.type == .png }
+        DataRepresentation(exportedContentType: .jpeg) { $0.bytes }
+            .suggestedFileName { $0.filename }
+            .exportingCondition { $0.type == .jpeg }
+        DataRepresentation(exportedContentType: .heic) { $0.bytes }
+            .suggestedFileName { $0.filename }
+            .exportingCondition { $0.type == .heic }
+        DataRepresentation(exportedContentType: .heif) { $0.bytes }
+            .suggestedFileName { $0.filename }
+            .exportingCondition { $0.type == .heif }
+        DataRepresentation(exportedContentType: .pdf) { $0.bytes }
+            .suggestedFileName { $0.filename }
+            .exportingCondition { $0.type == .pdf }
     }
 }
 
@@ -117,7 +134,7 @@ struct ReceiptShareButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button("Share digital receipt", systemImage: "square.and.arrow.up", action: action)
+        Button("Share receipt", systemImage: "square.and.arrow.up", action: action)
             .labelStyle(.iconOnly)
             .accessibilityIdentifier(identifier)
     }
@@ -138,6 +155,55 @@ struct ReceiptShareView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var preview: Image?
+    @State private var pdf: PDFDocument?
+    @State private var raster: UIImage?
+    @State private var format = ReceiptProof.Format.digital
+    @State private var covers: [CGRect] = []
+    @State private var editingCovers = false
+    @State private var pendingFormat: ReceiptProof.Format?
+    @State private var generation = UUID()
+    @State private var exportRevision: UUID?
+    private var ready: Bool { available && exportRevision != nil && exportRevision == record?.current.id }
+    private var title: String {
+        if !covers.isEmpty { return "Masked copy" }
+        if format == .original { return record?.asset.mediaType == "application/pdf" ? "Original PDF" : "Original photo" }
+        return format.rawValue
+    }
+
+    private func changeFormat(_ next: ReceiptProof.Format) {
+        format = next
+        covers = []
+        invalidate()
+    }
+
+    private func invalidate() {
+        preview = nil; pdf = nil; export = nil; exportRevision = nil
+        failureMessage = nil; savedToPhotos = false; generation = UUID()
+    }
+
+    private var formatMenu: some View {
+        Menu {
+            ForEach(ReceiptProof.Format.allCases, id: \.self) { option in
+                Button {
+                    guard option != format else { return }
+                    if covers.isEmpty { changeFormat(option) } else { pendingFormat = option }
+                } label: {
+                    if format == option { Label(option.rawValue, systemImage: "checkmark") }
+                    else { Text(option.rawValue) }
+                }.accessibilityIdentifier("proofFormat-" + option.rawValue)
+            }
+            if raster != nil && ready {
+                Divider()
+                Button("Hide details", systemImage: "rectangle.dashed") { editingCovers = true }
+                    .accessibilityIdentifier("hideProofDetails")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).font(.headline).lineLimit(1)
+                Image(systemName: "chevron.down.circle.fill").font(.caption).foregroundStyle(.secondary)
+            }
+        }.disabled(photoSave != nil || !available).accessibilityIdentifier("proofFormat")
+    }
     @State private var export: ReceiptShareImage?
     @State private var failureMessage: String?
     @State private var zoomTarget = UUID()
@@ -145,6 +211,12 @@ struct ReceiptShareView: View {
     @State private var photoSave: Task<Void, Never>?
     @State private var savedToPhotos = false
     @State private var photoSaveIssue: PhotoSaveIssue?
+
+    private struct RenderKey: Equatable {
+        let generation: UUID
+        let revision: UUID?
+        let active: Bool
+    }
 
     private enum PhotoSaveIssue: String, Identifiable {
         case denied, restricted, failed
@@ -159,7 +231,9 @@ struct ReceiptShareView: View {
             Group {
                 if !available {
                     ContentUnavailableView("Unlock to continue", systemImage: "lock")
-                } else if let export {
+                } else if ready, let pdf {
+                    ReceiptPDFPreview(document: pdf)
+                } else if ready, let export {
                     VStack(spacing: 12) {
                         ZoomReceiptImage(bytes: export.bytes, boxes: [], reduceMotion: true,
                                          zoomTarget: zoomTarget, rasterID: "receiptShareImage", sharePreviewMode: mode)
@@ -185,7 +259,7 @@ struct ReceiptShareView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if available, let export {
+                if ready, let export, export.type != .pdf {
                     VStack(spacing: 6) {
                         if savedToPhotos {
                             Label("Saved to Photos", systemImage: "checkmark.circle")
@@ -227,39 +301,75 @@ struct ReceiptShareView: View {
                           message: Text("Try again, or use Share to save the image elsewhere."))
                 }
             }
-            .navigationTitle("Digital receipt")
+            .sheet(isPresented: $editingCovers) {
+                if available, let raster {
+                    ReceiptCoverEditor(image: raster, covers: covers) { values in
+                        covers = values; invalidate()
+                    }
+                }
+            }
+            .confirmationDialog("Remove covers and change format?", isPresented: Binding(
+                get: { pendingFormat != nil }, set: { if !$0 { pendingFormat = nil } }
+            ), titleVisibility: .visible) {
+                if let next = pendingFormat {
+                    Button("Remove covers and switch", role: .destructive) { changeFormat(next) }
+                }
+            }
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
-                if available, let export, let preview {
+                ToolbarItem(placement: .principal) { formatMenu }
+                if ready, let export, let preview {
                     ToolbarItem(placement: .confirmationAction) {
                         ShareLink(item: export, preview: SharePreview("Sliplet Receipt", image: preview)) {
-                            Label("Share digital receipt image", systemImage: "square.and.arrow.up")
+                            Label("Share " + title, systemImage: "square.and.arrow.up")
                         }
                         .labelStyle(.iconOnly)
                         .accessibilityIdentifier("shareReceiptImage")
                     }
                 }
             }
-            .task(id: workspace.active ? record?.current.id : nil) {
-                preview = nil
-                export = nil
-                failureMessage = nil
+            .onChange(of: workspace.privacyCovered) { _, covered in
+                if covered { editingCovers = false; pendingFormat = nil }
+            }
+            .task(id: RenderKey(generation: generation, revision: record?.current.id, active: workspace.active)) {
+                preview = nil; pdf = nil; raster = nil; export = nil; exportRevision = nil
+                failureMessage = nil; savedToPhotos = false
                 mode = .fullWidth
                 guard workspace.active else { return }
                 guard let record else { failureMessage = "This receipt is no longer available."; return }
+                let session = workspace.sessionID
+                let current = generation
+                let kind = format, masks = covers
                 do {
-                    let image = try ReceiptShareRenderer.render(record)
-                    let work = Task.detached(priority: .userInitiated) { try ReceiptShareRenderer.pngData(image) }
-                    let bytes = try await withTaskCancellationHandler {
+                    let source = kind == .original ? try await workspace.purchaseOriginal(id: receiptID) : nil
+                    try Task.checkCancellation()
+                    let digital = kind == .original ? nil : try ReceiptShareRenderer.render(record)
+                    let work = Task.detached(priority: .userInitiated) {
+                        guard let pixels = digital ?? source.flatMap({ ReceiptDisplayImage.raster($0.bytes) }) else {
+                            throw ReceiptShareRenderer.Failure.renderingFailed
+                        }
+                        let result = try ReceiptProof.make(image: pixels, format: kind, source: source, covers: masks)
+                        return (pixels, result)
+                    }
+                    let (pixels, result) = try await withTaskCancellationHandler {
                         try await work.value
                     } onCancel: { work.cancel() }
                     try Task.checkCancellation()
-                    guard workspace.active else { return }
-                    export = ReceiptShareImage(bytes: bytes)
-                    preview = Image(uiImage: UIImage(cgImage: image).preparingThumbnail(of: CGSize(width: 240, height: 240)) ?? UIImage(cgImage: image))
+                    guard workspace.active, session == workspace.sessionID, generation == current else { return }
+                    if result.type == .pdf {
+                        guard let document = PDFDocument(data: result.bytes), document.pageCount > 0 else {
+                            throw ImportFailure.unsupportedPDF
+                        }
+                        pdf = document
+                    }
+                    raster = UIImage(cgImage: pixels)
+                    export = result
+                    exportRevision = record.current.id
+                    preview = Image(systemName: result.type == .pdf ? "doc.richtext" : "photo")
                 } catch is CancellationError {
                 } catch ReceiptShareRenderer.Failure.imageTooTall {
                     guard !Task.isCancelled else { return }
@@ -290,7 +400,7 @@ struct ReceiptShareView: View {
             switch status {
             case .authorized, .limited:
                 do {
-                    try await Self.addPhoto(image.bytes)
+                    try await Self.addPhoto(image.bytes, filename: image.filename)
                     guard !Task.isCancelled, workspace.sessionID == session else { return }
                     savedToPhotos = true
                     AccessibilityNotification.Announcement("Saved to Photos").post()
@@ -307,11 +417,11 @@ struct ReceiptShareView: View {
     }
 
     // PhotoKit invokes this change block on its own queue.
-    nonisolated private static func addPhoto(_ bytes: Data) async throws {
+    nonisolated private static func addPhoto(_ bytes: Data, filename: String) async throws {
         let changes: @Sendable () -> Void = {
             let request = PHAssetCreationRequest.forAsset()
             let options = PHAssetResourceCreationOptions()
-            options.originalFilename = "Sliplet Receipt.png"
+            options.originalFilename = filename
             request.addResource(with: .photo, data: bytes, options: options)
         }
         try await PHPhotoLibrary.shared().performChanges(changes)

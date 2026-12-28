@@ -2,9 +2,13 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 40 · Proof of purchase
+
+[P40-02 through P40-10](docs/PHASE40_PROOF.md) add original and paginated PDF sharing, single-copy redaction, combined PDF beside ZIP, and item warranties, return status, linked refunds and optional reminders. The existing Wallets deadlines route includes upcoming item dates. Encrypted recovery preserves records with reminders off. 50 unit tests, seven distinct simulator UI tests and an unsigned iPhone Release build passed. No device installation or physical notification test.
+
 ## P40-01 · Sharing and original receipt entry points
 
-[Audit and decisions](docs/PHASE40_PROOF.md). Original now shares image, PDF and printed-text controls across detail, search and history. Digital receipt identifies the rendered PNG preview. Both reimbursement routes use Export ZIP. 11 unit tests and six simulator UI tests passed with fictional records, covering original PDF, history and search return, system share preview, tag and selection ZIP exports. No device test. P40-02 awaits approval.
+[Audit and decisions](docs/PHASE40_PROOF.md). Original now shares image, PDF and printed-text controls across detail, search and history. Digital receipt identifies the rendered PNG preview. Both reimbursement routes use Export ZIP. 11 unit tests and six simulator UI tests passed with fictional records, covering original PDF, history and search return, system share preview, tag and selection ZIP exports. No device test.
 
 ## Phase 39 · Faster capture and review
 

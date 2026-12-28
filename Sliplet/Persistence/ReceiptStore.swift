@@ -598,6 +598,24 @@ actor ReceiptStore {
         }
     }
 
+    func setItemCare(receipt: ReceiptRecord, value: ReceiptItemCare, permit: ReceiptOperationPermit? = nil) throws -> ReceiptRecord {
+        try database.transaction(permit: permit) {
+            guard let record = try load(receipt.id), record.current.id == receipt.current.id,
+                  record.current.fields.items.contains(where: { $0.id == value.lineID }),
+                  record.care(for: value.lineID) == receipt.care(for: value.lineID) else { throw ReceiptStoreError.editConflict }
+            if let id = value.refundID {
+                guard let refund = try load(id), value.matches(refund), refund.refundLink?.matches(record) == true
+                else { throw ReceiptStoreError.editConflict }
+            }
+            var organization = record.organization ?? ReceiptOrganization()
+            var entries = organization.itemCare ?? []
+            entries.removeAll { $0.lineID == value.lineID }
+            if value != ReceiptItemCare(lineID: value.lineID) { entries.append(value) }
+            organization.itemCare = entries.isEmpty ? nil : entries
+            return try writeReceiptOrganization(organization, for: record)
+        }
+    }
+
     private func updateReceiptMetadata(id: UUID, permit: ReceiptOperationPermit?,
                                        edit: (inout ReceiptOrganization) throws -> Void) throws -> ReceiptRecord {
         try database.transaction(permit: permit) {
@@ -1047,6 +1065,9 @@ actor ReceiptStore {
                     if let include = entry.assignments[wallets[i].id] { wallets[i].assign([id], include: include) }
                 }
                 if wallets != old { try writeWalletCollections(wallets) }
+                if record.organization?.itemCare != nil, let restored = record.withoutItemNotifications.organization {
+                    _ = try writeReceiptOrganization(restored, for: record)
+                }
                 if let reminder = entry.reminder {
                     try writeReturnReminder(.init(token: UUID(), returnBy: reminder.returnBy,
                                                   notifyAt: nil, handledAt: reminder.handledAt), for: id)
@@ -1384,7 +1405,8 @@ actor ReceiptStore {
         }
         return (manifest, archiveID)
     }
-    private func insertBackupEntry(_ record: ReceiptRecord, bytes: Data) throws {
+    private func insertBackupEntry(_ source: ReceiptRecord, bytes: Data) throws {
+        let record = source.withoutItemNotifications
         try database.run("INSERT INTO receipts (id, payload, updated_at) VALUES (?, ?, ?)",
             [.text(record.id.uuidString), .blob(try encode(record)), .integer(try Self.milliseconds(record.updatedAt))])
         #if DEBUG

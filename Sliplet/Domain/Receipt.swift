@@ -383,6 +383,7 @@ struct ReceiptRecord: Codable, Equatable, Sendable, Identifiable {
     func validate() throws {
         try original.validate()
         try splitPlan?.validateStructure()
+        try validateItemCare()
         try purchaseLinks?.validate(owner: self)
         if let refundLink {
             guard refundLink.purchaseID != id, refundLink.purchaseAssetID != asset.id else {
@@ -432,6 +433,7 @@ struct ReceiptOrganization: Codable, Equatable, Sendable {
     var starred = false
     var note: String? = nil
     var tags: [String]? = nil
+    var itemCare: [ReceiptItemCare]? = nil
 
     static let noteCharacterLimit = 500
 

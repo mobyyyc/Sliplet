@@ -218,6 +218,44 @@ import CryptoKit
         XCTAssertEqual(try ReceiptSplitEngine.compute(restored, plan: plan).total, 400)
     }
 
+    func testItemCareRestoreAndDeadlineRules() async throws {
+        let source = try store(), target = try store(key: 0x65)
+        let permit = ReceiptOperationPermit()
+        let purchase = try await record(source)
+        let id = purchase.current.fields.items[0].id
+        let day = try ReceiptDate(year: 2030, month: 8, day: 19)
+        let earlier = try ReceiptDate(year: 2030, month: 1, day: 1)
+        let warranty = ReceiptReturnReminder(token: UUID(), returnBy: day, notifyAt: Date.distantFuture, isWarranty: true)
+        var value = ReceiptItemCare(lineID: id, status: .partial, warranty: warranty,
+                                    returns: .init(token: UUID(), returnBy: earlier, notifyAt: nil), note: "FICTIONAL NOTE")
+        let updated = try await source.setItemCare(receipt: purchase, value: value)
+        XCTAssertEqual(updated.revisions, purchase.revisions)
+        XCTAssertEqual(ReceiptItemDeadline.upcoming([updated], today: earlier).map { $0.reminder.returnBy }, [earlier, day])
+        XCTAssertEqual(ReceiptItemDeadline.upcoming([updated], today: day).count, 1)
+        do {
+            _ = try await source.setItemCare(receipt: purchase, value: value)
+            XCTFail("Stale edit accepted")
+        } catch ReceiptStoreError.editConflict {}
+        let url = try await backup(source)
+        XCTAssertNil(try Data(contentsOf: url).range(of: Data("FICTIONAL NOTE".utf8)))
+        let staged = try await prepare(url)
+        let preview = try await target.previewBackup(staged, permit: permit)
+        _ = try await target.mergeBackup(staged, expected: preview, permit: permit)
+        let restored = try await target.receipt(id: purchase.id)
+        value.warranty?.notifyAt = nil
+        XCTAssertEqual(restored?.care(for: id), value)
+        let trash = try await source.moveToTrash(updated, permit: permit)
+        try await source.changeTrash(trash, action: .restore, permit: permit)
+        let recovered = try await source.receipt(id: purchase.id)
+        XCTAssertEqual(recovered?.care(for: id), value)
+        value.status = .returned
+        let completed = try await source.setItemCare(receipt: XCTUnwrap(recovered), value: value)
+        XCTAssertTrue(completed.itemReminders.isEmpty)
+        XCTAssertTrue(ReceiptItemDeadline.upcoming([completed], today: earlier).isEmpty)
+        let cleared = try await source.setItemCare(receipt: completed, value: .init(lineID: id))
+        XCTAssertEqual(cleared, purchase)
+    }
+
     func testRefundLinksRemainExactThroughEditsAndEncryptedRestore() async throws {
         let source = try store(), target = try store(key: 0x7A)
         let permit = ReceiptOperationPermit()
@@ -241,6 +279,12 @@ import CryptoKit
         let linked = try await source.saveRefundLink(refund: refund, change: .link(to: purchase), permit: permit)
         XCTAssertEqual(linked.refundLink, .init(purchase: purchase))
         XCTAssertEqual(linked.revisions, refund.revisions)
+        let line = purchase.current.fields.items[0].id
+        let item = ReceiptItemCare(lineID: line, status: .partial, refundID: linked.id, refundAssetID: linked.asset.id)
+        let attached = try await source.setItemCare(receipt: purchase, value: item)
+        XCTAssertTrue(attached.care(for: line)?.matches(linked) == true)
+        XCTAssertFalse(item.matches(reusedImage))
+        _ = try await source.setItemCare(receipt: attached, value: .init(lineID: line))
         let deleted = try await source.moveToTrash(purchase, permit: permit)
         try await source.changeTrash(deleted, action: .restore, permit: permit)
         let recoveredPurchase = try await source.receipt(id: purchase.id)

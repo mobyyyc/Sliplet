@@ -1,6 +1,7 @@
 import Foundation
+import CoreGraphics
 
-/// Owns the protected temporary ZIP until the system Files picker completes.
+/// Owns the protected temporary export until the system Files picker completes.
 final class ReceiptReimbursementArchive: Sendable {
     private static let directoryPrefix = "SlipletReimbursement-"
     private let directory: URL
@@ -17,7 +18,7 @@ final class ReceiptReimbursementArchive: Sendable {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    static func prepare(_ report: ReceiptReimbursement, permit: ReceiptOperationPermit,
+    static func prepare(_ report: ReceiptReimbursement, permit: ReceiptOperationPermit, pdf: Bool = false,
                         original: @Sendable (ReceiptReimbursement.Row) async throws -> Data) async throws -> ReceiptReimbursementArchive {
         try permit.check()
         guard !report.rows.isEmpty else { throw ReceiptStoreError.notFound }
@@ -33,9 +34,32 @@ final class ReceiptReimbursementArchive: Sendable {
         date.locale = Locale(identifier: "en_US_POSIX")
         date.calendar = Calendar(identifier: .gregorian)
         date.dateFormat = "yyyy-MM-dd-HHmmss"
-        let output = directory.appendingPathComponent("Sliplet-Reimbursement-\(date.string(from: Date())).zip")
+        let output = directory.appendingPathComponent("Sliplet-Reimbursement-\(date.string(from: Date()))")
+            .appendingPathExtension(pdf ? "pdf" : "zip")
         let file = ReceiptReimbursementArchive(directory: directory, url: output)
         try ReceiptBackupArchive.protectedDirectory(directory)
+        if pdf {
+            guard manager.createFile(atPath: output.path, contents: nil,
+                                     attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o600]),
+                  let consumer = CGDataConsumer(url: output as CFURL) else { throw CocoaError(.fileWriteUnknown) }
+            let document = try ProofPDF(consumer)
+            for row in report.rows {
+                try permit.check()
+                try Task.checkCancellation()
+                let bytes = try await original(row)
+                try permit.check()
+                try autoreleasepool {
+                    let image = try ReceiptImage.decodeOriginal(bytes)
+                    guard let raster = ReceiptDisplayImage.raster(image.bytes) else { throw ImportFailure.unsupportedImage }
+                    try document.append(raster)
+                }
+            }
+            document.close()
+            try permit.check()
+            guard let check = CGPDFDocument(output as CFURL), check.numberOfPages == document.pages,
+                  document.pages >= report.rows.count else { throw CocoaError(.fileWriteUnknown) }
+            return file
+        }
         try ReceiptBackupArchive.protectedDirectory(originals)
         for (index, row) in report.rows.enumerated() {
             try permit.check()

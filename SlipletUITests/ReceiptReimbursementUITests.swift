@@ -37,7 +37,7 @@ import XCTest
             app.swipeUp()
         }
         XCTAssertTrue(export.isHittable)
-        XCTAssertEqual(export.label, "Export ZIP")
+        XCTAssertEqual(export.label, "Export")
         export.tap()
 
         let save = app.buttons["saveReimbursementZIP"]
@@ -50,7 +50,7 @@ import XCTest
         let nativeSave = app.buttons["DOCPicker.actionButton"]
         XCTAssertTrue(nativeSave.waitForExistence(timeout: 20))
         let fileName = app.textFields["DOCPicker.filenameTextField"]
-        XCTAssertTrue(fileName.waitForExistence(timeout: 10))
+        XCTAssertTrue(fileName.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue((fileName.value as? String)?.contains("Sliplet-Reimbursement") == true)
         // The native Files export sheet’s Cancel button is not exposed on this runtime.
         let grabber = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.085))
@@ -90,7 +90,7 @@ import XCTest
         XCTAssertTrue(app.navigationBars["2 selected"].exists)
         XCTAssertTrue(export.isEnabled)
         capture(app, "Selected receipts export action")
-        XCTAssertEqual(export.label, "Export ZIP")
+        XCTAssertEqual(export.label, "Export")
         export.tap()
 
         let close = app.buttons["closeSelectedReimbursement"]
@@ -99,12 +99,19 @@ import XCTest
         XCTAssertTrue(count.exists)
         XCTAssertEqual(count.value as? String, "2")
         capture(app, "Selected receipts reimbursement preview")
+        app.buttons["Combined PDF"].tap()
+        app.buttons["previewReimbursementPDF"].tap()
+        XCTAssertTrue(app.buttons["saveReimbursementPDF"].waitForExistence(timeout: 20))
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
         close.tap()
         XCTAssertTrue(app.navigationBars["2 selected"].waitForExistence(timeout: 10))
         XCTAssertTrue(corner.isSelected)
         XCTAssertTrue(grove.isSelected)
 
         export.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 12), app.debugDescription)
+        app.buttons["ZIP + CSV"].tap()
         let save = app.buttons["saveReimbursementZIP"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()

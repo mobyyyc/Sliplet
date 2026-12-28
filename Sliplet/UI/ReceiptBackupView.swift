@@ -206,7 +206,7 @@ struct ReceiptBackupView: View {
                             } else if mode == .verify {
                                 Text("Checks the full archive and its originals. No receipts will be added or changed.")
                             } else {
-                                Text(mode.writesFile ? "Includes saved receipts and drafts, originals, edits, splits, return dates, custom wallets and your Shopping List. Pending imports and unfinished edits stay here. Restore keeps local preferences and leaves return notifications off." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
+                                Text(mode.writesFile ? "Includes saved receipts and drafts, originals, edits, splits, item notes, warranties, returns, custom wallets and your Shopping List. Pending imports and unfinished edits stay here. Restore keeps local preferences and leaves restored reminders off." : "Choose one .slipletbackup file in Files to preview the receipts, wallets, and shopping items it can add.")
                             }
                         }
                     }

@@ -26,6 +26,8 @@ struct ReceiptWalletOverview: View {
     @State private var error: String?
 
     var body: some View {
+        let today = ReceiptBrowsingPeriod.today()
+        let nextItem = ReceiptItemDeadline.upcoming(workspace.orderedReceipts, today: today).first
         NavigationStack {
             ScrollView {
                 VStack(spacing: 32) {
@@ -40,8 +42,8 @@ struct ReceiptWalletOverview: View {
                         HStack(spacing: 12) {
                             Label {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("Return deadlines")
-                                    if let nextDeadline {
+                                    Text(nextItem == nil ? "Return deadlines" : "Returns & warranties")
+                                    if let nextDeadline = nextDeadline(today: today, nextItem: nextItem) {
                                         Text(nextDeadline)
                                             .font(.subheadline)
                                             .foregroundStyle(.secondary)
@@ -103,10 +105,12 @@ struct ReceiptWalletOverview: View {
         }
     }
 
-    private var nextDeadline: String? {
+    private func nextDeadline(today: ReceiptDate, nextItem: ReceiptItemDeadline?) -> String? {
         guard let reminders = workspace.returnReminders else { return nil }
-        let today = ReceiptBrowsingPeriod.today()
         let deadlines = ReceiptReturnDeadlines(receipts: workspace.orderedReceipts, reminders: reminders, today: today)
+        if let nextItem, deadlines.upcoming.first.map({ ExactInput.dateText(nextItem.reminder.returnBy) <= ExactInput.dateText($0.returnBy) }) ?? true {
+            return nextItem.title + " · " + PurchasePresentation.date(nextItem.reminder.returnBy)
+        }
         guard let next = deadlines.upcoming.first else { return nil }
         let due = next.returnBy == today ? "Today" : PurchasePresentation.date(next.returnBy)
         guard let merchant = next.receipt.current.fields.merchant, !merchant.isEmpty else { return due }

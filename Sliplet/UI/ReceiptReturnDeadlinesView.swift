@@ -12,22 +12,23 @@ struct ReceiptReturnDeadlinesView: View {
     private var pendingAction: ReceiptReturnHandlingAction { .init(isHandled: pendingEntry?.handledAt != nil) }
 
     var body: some View {
+        let items = ReceiptItemDeadline.upcoming(workspace.orderedReceipts, today: today)
         Group {
             if !workspace.active || workspace.privacyCovered {
                 ReceiptLockScreen()
             } else if let reminders = workspace.returnReminders {
                 let deadlines = ReceiptReturnDeadlines(receipts: workspace.orderedReceipts, reminders: reminders, today: today)
-                if deadlines.upcoming.isEmpty && deadlines.past.isEmpty && deadlines.handled.isEmpty {
+                if items.isEmpty && deadlines.upcoming.isEmpty && deadlines.past.isEmpty && deadlines.handled.isEmpty {
                     ContentUnavailableView("No return deadlines yet", systemImage: "calendar.badge.clock",
                                            description: Text("Set a return reminder in a receipt’s options."))
                 } else {
-                    list(deadlines)
+                    list(deadlines, items)
                 }
             } else {
                 ContentUnavailableView("Return deadlines unavailable", systemImage: "calendar.badge.exclamationmark")
             }
         }
-        .navigationTitle("Return deadlines")
+        .navigationTitle(items.isEmpty ? "Return deadlines" : "Deadlines")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { today = ReceiptBrowsingPeriod.today() }
@@ -48,13 +49,31 @@ struct ReceiptReturnDeadlinesView: View {
         })) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
     }
 
-    private func list(_ deadlines: ReceiptReturnDeadlines) -> some View {
+    private func list(_ deadlines: ReceiptReturnDeadlines, _ items: [ReceiptItemDeadline]) -> some View {
         List {
-            Section("Upcoming") {
-                if deadlines.upcoming.isEmpty {
-                    Text("No upcoming deadlines").foregroundStyle(.secondary)
+            if !items.isEmpty {
+                Section("Upcoming items") {
+                    ForEach(items) { row in
+                        NavigationLink {
+                            ReceiptItemCareView(workspace: workspace, receipt: row.receipt, item: row.item)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.item.paperName)
+                                if let merchant = row.receipt.current.fields.merchant { Text(merchant).font(.subheadline) }
+                                Text(row.title + " · " + PurchasePresentation.date(row.reminder.returnBy))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }.accessibilityIdentifier("itemDeadline")
+                    }
                 }
-                ForEach(deadlines.upcoming, content: link)
+            }
+            if !deadlines.upcoming.isEmpty || items.isEmpty {
+                Section("Upcoming") {
+                    if deadlines.upcoming.isEmpty {
+                        Text("No upcoming deadlines").foregroundStyle(.secondary)
+                    }
+                    ForEach(deadlines.upcoming, content: link)
+                }
             }
             if !deadlines.past.isEmpty {
                 Section {

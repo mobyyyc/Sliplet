@@ -1,3 +1,4 @@
+import PDFKit
 import XCTest
 @testable import Sliplet
 
@@ -66,6 +67,13 @@ import XCTest
         let archive = try await ReceiptReimbursementArchive.prepare(report, permit: permit) { row in
             try await store.originalImage(receiptID: row.id, expectedRevision: row.revisionID)
         }
+        let combined = try await ReceiptReimbursementArchive.prepare(report, permit: permit, pdf: true) { row in
+            try await store.originalImage(receiptID: row.id, expectedRevision: row.revisionID)
+        }
+        let document = try XCTUnwrap(PDFDocument(url: combined.url))
+        XCTAssertGreaterThanOrEqual(document.pageCount, 2)
+        combined.discard()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: combined.url.path))
         let archiveBytes = try Data(contentsOf: archive.url)
         XCTAssertEqual(Array(archiveBytes.prefix(4)), [0x50, 0x4B, 0x03, 0x04])
         XCTAssertNotNil(archiveBytes.range(of: Data("Expenses.csv".utf8)))

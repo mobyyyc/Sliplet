@@ -114,11 +114,42 @@ import UserNotifications
         XCTAssertEqual(ReceiptReturnNotifications.token(from: request.identifier), token)
         XCTAssertNil(ReceiptReturnNotifications.token(from: token.uuidString))
         XCTAssertEqual(request.content.title, "Return reminder")
+        let warranty = ReceiptReturnNotifications.request(token: token, at: date, warranty: true)
+        XCTAssertEqual(warranty.content.title, "Warranty reminder")
+        XCTAssertEqual(warranty.content.body, request.content.body)
+        XCTAssertTrue(warranty.content.userInfo.isEmpty)
         XCTAssertEqual(request.content.body, "Open Sliplet to view your receipt.")
         XCTAssertTrue(request.content.userInfo.isEmpty)
         let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
         XCTAssertFalse(trigger.repeats)
         XCTAssertEqual(trigger.dateComponents.date, date)
+    }
+
+    func testWarrantyWithoutPermissionAndLockedRoute() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReceiptStore(directory: url, keyProvider: Key())
+        let fixture = SplitFixture.record(amounts: [1234], adjustments: [])
+        let saved = try await store.create(extraction: fixture.original, originalImage: SyntheticFixture.imageData(),
+                                           mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
+        try await store.close()
+        let scheduler = Notifications()
+        let workspace = ReceiptWorkspace(directory: url, keyProvider: Key(), returnNotifications: scheduler)
+        workspace.activate(protectedDataAvailable: true)
+        try await wait { workspace.availability == .ready }
+        let day = try ReceiptDate(year: 2031, month: 3, day: 5)
+        let alert = ReceiptReturnReminder(token: UUID(), returnBy: day, notifyAt: .now.addingTimeInterval(3600), isWarranty: true)
+        let care = ReceiptItemCare(lineID: saved.current.fields.items[0].id, warranty: alert)
+        let scheduled = try await workspace.saveItemCare(saved, value: care)
+        XCTAssertFalse(scheduled)
+        workspace.privacyCovered = true
+        workspace.openReturnReminder(alert.token)
+        XCTAssertNil(workspace.selected)
+        workspace.privacyCovered = false
+        workspace.openReturnReminder(alert.token)
+        try await wait { workspace.image != nil }
+        XCTAssertEqual(workspace.selected?.care(for: care.lineID), care)
+        workspace.suspend()
     }
 
     func testDateSurvivesNotificationDenialAndRouteWaitsForAccess() async throws {

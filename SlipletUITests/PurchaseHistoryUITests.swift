@@ -43,6 +43,30 @@ import XCTest
         return line
     }
 
+    func testItemCarePersists() {
+        let app = launch()
+        openCurrentReceipt(app).tap()
+        let care = app.buttons["itemCare"]
+        XCTAssertTrue(care.waitForExistence(timeout: 8))
+        care.tap()
+        let toggle = app.switches["Warranty ends"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8), app.debugDescription)
+        toggle.switches.firstMatch.tap()
+        app.buttons["saveItemCare"].tap()
+        XCTAssertTrue(care.waitForExistence(timeout: 10))
+        care.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["applyFocusedCorrection"].tap()
+        app.buttons["back"].tap()
+        app.buttons["browseTitle"].tap()
+        app.buttons["openReturnDeadlines"].tap()
+        let deadline = app.buttons["itemDeadline"].firstMatch
+        XCTAssertTrue(deadline.waitForExistence(timeout: 10), app.debugDescription)
+        deadline.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testAutomaticHistoryOpensHighlightedReceiptAndReturnsToSameLine() {
         let app = launch(["--history-long-receipt"])
         let row = openCurrentReceipt(app)
@@ -68,7 +92,7 @@ import XCTest
         receipt.name = "Highlighted receipt"; receipt.lifetime = .keepAlways; add(receipt)
         let share = app.buttons["historyOpenReceiptShare"]
         XCTAssertTrue(share.isHittable)
-        XCTAssertEqual(share.label, "Share digital receipt")
+        XCTAssertEqual(share.label, "Share receipt")
         share.tap()
         XCTAssertTrue(app.images["receiptShareImage"].waitForExistence(timeout: 10))
         app.buttons["Close"].tap()

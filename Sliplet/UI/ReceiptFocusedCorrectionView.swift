@@ -383,6 +383,10 @@ struct ReceiptFocusedCorrectionView: View {
                     PurchaseHistoryView(workspace: workspace, endpoint: purchase)
                 } label: { Label("Purchase history", systemImage: "clock.arrow.circlepath") }
                     .accessibilityIdentifier("openPurchaseHistory")
+                NavigationLink {
+                    ReceiptItemCareView(workspace: workspace, receipt: receipt, item: item)
+                } label: { Label("Returns & warranty", systemImage: "shield.checkered") }
+                    .accessibilityIdentifier("itemCare")
                 Button("Add to Shopping List", systemImage: "checklist") { shoppingPurchase = purchase }
                     .accessibilityIdentifier("addPurchaseToShoppingList")
             }
