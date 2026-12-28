@@ -88,6 +88,31 @@ import XCTest
         app.terminate()
     }
 
+    func testManualMatchAndExclusionChangeOnlyConfirmedSummary() {
+        let app = launch()
+        openCurrentReceipt(app).tap()
+        app.buttons["openPurchaseHistory"].tap()
+        let manage = app.buttons["managePurchaseMatches"]
+        let count = app.staticTexts["confirmedPurchaseCount"]
+        reveal(manage, app: app)
+        XCTAssertFalse(count.exists)
+        manage.tap()
+        let peer = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'manualPurchase-'")).firstMatch
+        XCTAssertTrue(peer.waitForExistence(timeout: 8))
+        let selected = app.buttons[peer.identifier]
+        selected.tap()
+        app.buttons["Same product"].tap()
+        XCTAssertTrue(count.waitForExistence(timeout: 8))
+        XCTAssertTrue(count.label.contains("2 confirmed purchases"))
+        reveal(manage, app: app)
+        manage.tap()
+        XCTAssertTrue(selected.waitForExistence(timeout: 8))
+        selected.tap()
+        app.buttons["Different products"].tap()
+        XCTAssertTrue(count.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(manage.waitForExistence(timeout: 8))
+    }
+
     func testLineDetailsShowPriceAndAvailableUnitInformation() {
         let app = launch(["--t05-light", "--p1004-price-fixture"])
         let row = openCurrentReceipt(app)

@@ -3,6 +3,7 @@ import SwiftUI
 struct PurchaseHistoryView: View {
     @Bindable var workspace: ReceiptWorkspace
     let endpoint: PurchaseEndpoint
+    @State private var managing = false
 
     var body: some View {
         Group {
@@ -12,12 +13,21 @@ struct PurchaseHistoryView: View {
                       let item = record.current.fields.items.first(where: { $0.id == endpoint.lineID }) {
                 let current = PurchaseHistoryEntry(record: record, line: item)
                 let entries = PurchaseHistoryEntry.entries(for: endpoint, in: workspace.receipts)
+                let summary = PurchaseHistorySummary(current: current, entries: entries)
                 List {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("This purchase")
-                                .font(.footnote.weight(.semibold))
-                                .receiptPaperSecondaryInk()
+                            NavigationLink {
+                                PurchaseReceiptView(workspace: workspace, purchase: current.id)
+                            } label: {
+                                Label("This purchase", systemImage: "doc.text")
+                                    .font(.footnote.weight(.semibold))
+                                    .receiptPaperSecondaryInk()
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("historyCurrentReceipt")
                             SlipPerforation()
                             PurchaseHistoryRow(purchase: current, emphasized: true)
                                 .accessibilityElement(children: .contain)
@@ -56,7 +66,7 @@ struct PurchaseHistoryView: View {
                     }
                     if entries.isEmpty {
                         ContentUnavailableView("No other purchases found", systemImage: "clock",
-                            description: Text("Matching items from your saved receipts appear here automatically."))
+                            description: Text("The store may have printed a different name. Search your receipts to link a purchase manually."))
                             .listRowBackground(Color.clear)
                     } else {
                         Section {
@@ -64,28 +74,79 @@ struct PurchaseHistoryView: View {
                                 NavigationLink {
                                     PurchaseReceiptView(workspace: workspace, purchase: entry.id)
                                 } label: {
-                                    PurchaseHistoryRow(purchase: entry, comparisonSaved: entry.hasSavedComparison(with: current))
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        if entry.line.description != current.line.description {
+                                            Text(entry.line.description ?? entry.line.paperName).font(.subheadline.weight(.medium))
+                                        }
+                                        PurchaseHistoryRow(purchase: entry, comparisonSaved: entry.hasSavedComparison(with: current))
+                                        if !summary.confirmed.isEmpty {
+                                            Text(summary.confirmed.contains(entry.id) ? "Confirmed" : "Suggested")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
                                 }
                                 .accessibilityIdentifier("purchaseHistoryEntry-" + entry.line.id.uuidString)
                             }
                         } header: {
-                            Label("Other purchases", systemImage: "clock.arrow.circlepath")
+                            if summary.confirmed.isEmpty {
+                                Label("Suggested matches", systemImage: "clock.arrow.circlepath")
+                            } else {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(summary.occasions) confirmed purchases").font(.headline).foregroundStyle(.primary)
+                                        .accessibilityIdentifier("confirmedPurchaseCount")
+                                    if let last = summary.lastDate {
+                                        Text("Last dated purchase · " + PurchasePresentation.date(last))
+                                    }
+                                    if summary.undated > 0 { Text("Undated receipts · \(summary.undated)") }
+                                }.textCase(nil)
+                            }
                         }
                     }
-                    if entries.count <= 1 {
-                        Section { PurchaseOrganizationLink(workspace: workspace) }
+                    if !summary.comparisons.isEmpty {
+                        Section("Recent verified unit prices") {
+                            ForEach(summary.comparisons) { pair in
+                                NavigationLink {
+                                    PurchasePriceView(workspace: workspace, first: pair.newer.id, second: pair.older.id)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(pair.prices.tax.title).font(.caption).foregroundStyle(.secondary)
+                                        price(pair.newer, pair.prices.first)
+                                        price(pair.older, pair.prices.second)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Section {
+                        if current.isPurchase {
+                            Button { managing = true } label: {
+                                Label(entries.isEmpty ? "Find a purchase" : "Manage matches", systemImage: "link")
+                            }.accessibilityIdentifier("managePurchaseMatches")
+                        }
+                        if entries.count <= 1 { PurchaseOrganizationLink(workspace: workspace) }
                     }
                 }
                 .listStyle(.insetGrouped)
                 .listSectionSpacing(18)
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
                 .accessibilityIdentifier("purchaseHistory")
+                .sheet(isPresented: $managing) {
+                    PurchaseMatchEditor(workspace: workspace, current: current)
+                }
             } else {
                 ContentUnavailableView("Item unavailable", systemImage: "doc.questionmark")
             }
         }
+        .onChange(of: workspace.privacyCovered || !workspace.active) { _, locked in
+            if locked { managing = false }
+        }
         .navigationTitle("Purchase history")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func price(_ entry: PurchaseHistoryEntry, _ rate: PurchasePriceComparison.Rate) -> some View {
+        LabeledContent(PurchasePresentation.date(entry.record.current.fields.purchaseDate), value: rate.formatted)
+            .font(.subheadline.monospacedDigit())
     }
 }
 

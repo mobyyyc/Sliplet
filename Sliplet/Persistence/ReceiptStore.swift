@@ -732,6 +732,7 @@ actor ReceiptStore {
                           expectedFirstLinks: UUID?, expectedSecondLinks: UUID?,
                           verdict: PurchaseLinkDecision.Verdict?, pack: PurchaseLinkDecision.Pack = .unknown,
                           priceEvidence: PurchasePriceEvidence? = nil,
+                          separateSecond: Bool = false,
                           permit: ReceiptOperationPermit? = nil) throws -> [ReceiptRecord] {
         try permit?.check()
         return try database.transaction(permit: permit) {
@@ -750,8 +751,10 @@ actor ReceiptStore {
             try Self.verifyAsset(b, db: database, cipher: cipher)
             var left = a.purchaseLinks ?? PurchaseLinks()
             var right = b.purchaseLinks ?? PurchaseLinks()
-            if verdict == .differentProduct && !left.groups(for: first).isDisjoint(with: right.groups(for: second)) {
-                throw ReceiptStoreError.editConflict
+            let shared = left.groups(for: first).intersection(right.groups(for: second))
+            if verdict == .differentProduct && !shared.isEmpty {
+                guard separateSecond else { throw ReceiptStoreError.editConflict }
+                right.memberships?.removeAll { $0.member == second && shared.contains($0.id) }
             }
             left.decisions.removeAll { $0.connects(first.endpoint, second.endpoint) }
             right.decisions.removeAll { $0.connects(first.endpoint, second.endpoint) }

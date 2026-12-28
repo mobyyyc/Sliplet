@@ -146,23 +146,88 @@ struct PurchaseHistoryEntry: Identifiable {
     let line: ReceiptLine
     var id: PurchaseEndpoint { PurchaseEndpoint(receiptID: record.id, lineID: line.id) }
 
+    var evidence: PurchaseEvidence { PurchaseEvidence(record: record, lineID: line.id) }
+    var groupIDs: Set<UUID> { record.purchaseLinks?.groups(for: evidence) ?? [] }
+    var isPurchase: Bool {
+        record.refundLink == nil && record.positiveRefundConfirmed != true &&
+        (record.current.fields.total?.minorUnits ?? 1) > 0 && (line.amount?.minorUnits ?? 0) > 0
+    }
+
+    func excluded(with other: Self) -> Bool {
+        [record, other.record].contains { receipt in
+            receipt.purchaseLinks?.decisions.contains {
+                $0.verdict == .differentProduct && $0.connects(id, other.id)
+            } == true
+        }
+    }
+
+    func confirmed(with other: Self) -> Bool {
+        guard isPurchase, other.isPurchase, record.id != other.record.id,
+              record.asset.sha256 != other.record.asset.sha256, !excluded(with: other) else { return false }
+        return !groupIDs.isDisjoint(with: other.groupIDs) ||
+            PurchaseLinkEngine.decision(record, line: line.id, other.record, line: other.line.id)?.verdict == .sameProduct
+    }
+
     static func entries(for endpoint: PurchaseEndpoint, in records: [ReceiptRecord]) -> [Self] {
         guard let source = records.first(where: { $0.id == endpoint.receiptID }),
-              source.current.fields.items.contains(where: { $0.id == endpoint.lineID }) else { return [] }
-        return records.sorted(by: ReceiptHistory.newestFirst).filter { $0.id != source.id }.flatMap { record in
+              let item = source.current.fields.items.first(where: { $0.id == endpoint.lineID }) else { return [] }
+        let current = Self(record: source, line: item)
+        guard current.isPurchase else { return [] }
+        let groups = current.groupIDs
+        return records.sorted(by: ReceiptHistory.newestFirst).filter {
+            $0.id != source.id && $0.asset.sha256 != source.asset.sha256
+        }.flatMap { record in
             record.current.fields.items.compactMap { line -> Self? in
-                let decision = PurchaseLinkEngine.decision(source, line: endpoint.lineID, record, line: line.id)
-                // Honor saved exclusions. An old approval must satisfy current matching rules after an edit.
-                let peer = PurchaseEndpoint(receiptID: record.id, lineID: line.id)
-                if [source, record].contains(where: { receipt in
-                    receipt.purchaseLinks?.decisions.contains {
-                        $0.verdict == .differentProduct && $0.connects(endpoint, peer)
-                    } == true
-                }) { return nil }
-                guard decision?.verdict == .sameProduct ||
+                let peer = Self(record: record, line: line)
+                guard peer.isPurchase, !current.excluded(with: peer) else { return nil }
+                guard !groups.isDisjoint(with: peer.groupIDs) ||
+                    PurchaseLinkEngine.decision(source, line: endpoint.lineID, record, line: line.id)?.verdict == .sameProduct ||
                     PurchaseLinkEngine.candidate(source, line: endpoint.lineID, record, line: line.id) != nil else { return nil }
-                return Self(record: record, line: line)
+                return peer
             }
         }
+    }
+}
+
+struct PurchaseHistorySummary {
+    struct Comparison: Identifiable {
+        let id: UUID
+        let newer: PurchaseHistoryEntry
+        let older: PurchaseHistoryEntry
+        let prices: PurchasePriceComparison.Result
+    }
+
+    let confirmed: Set<PurchaseEndpoint>
+    let occasions: Int
+    let lastDate: ReceiptDate?
+    let undated: Int
+    let comparisons: [Comparison]
+
+    init(current: PurchaseHistoryEntry, entries: [PurchaseHistoryEntry]) {
+        let peers = entries.filter { $0.confirmed(with: current) }
+        confirmed = Set(peers.map(\.id))
+        let rows = ([current] + peers).sorted { ReceiptHistory.newestFirst($0.record, $1.record) }
+        occasions = Set(rows.map(\.record.id)).count
+        lastDate = rows.first?.record.current.fields.purchaseDate
+        undated = Set(rows.filter { $0.record.current.fields.purchaseDate == nil }.map(\.record.id)).count
+
+        // A saved comparison belongs to exactly two rows. Never pool rates across packs or tax bases.
+        let members = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var recent = [Comparison]()
+        for row in rows where row.record.current.fields.purchaseDate != nil {
+            for link in row.record.purchaseLinks?.decisions ?? [] where link.priceEvidence != nil {
+                guard link.first.endpoint == row.id || link.second.endpoint == row.id,
+                      let peer = members[link.first.endpoint == row.id ? link.second.endpoint : link.first.endpoint],
+                      peer.record.current.fields.purchaseDate != nil,
+                      ReceiptHistory.newestFirst(row.record, peer.record),
+                      !row.excluded(with: peer),
+                      let evidence = PurchasePriceComparison.savedEvidence(row.record, line: row.line.id,
+                                                                          peer.record, line: peer.line.id),
+                      let result = try? PurchasePriceComparison.compare(row.record, line: row.line.id, peer.record,
+                                                                        line: peer.line.id, evidence: evidence) else { continue }
+                recent.append(.init(id: link.id, newer: row, older: peer, prices: result))
+            }
+        }
+        comparisons = Array(recent.prefix(3))
     }
 }

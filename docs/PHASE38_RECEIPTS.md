@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 through P38-08 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-09 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -77,6 +77,10 @@ Apply stores one group ID and revision-bound membership per participating item i
 Show a compact summary of receipts scanned, suggested groups, unclassified rows and exclusions. One card per proposed product with original names, store, dates, amounts, pack details and reasons. Allow removing a row, separating variants, confirming a group, skipping or marking different. Allow a single Apply action for explicitly selected groups. No silent approvals. Keep existing manual exclusions authoritative. A model suggestion never establishes price comparability. Use explicit group membership with stable IDs and source evidence. Do not infer A=C solely from A=B and B=C or generate quadratic mirrored pairs. Check for contradictory manual decisions, stale revisions and deletion at commit. Apply transactionally and support undo without overwriting later edits.
 
 ## P38-09 · History and compact summaries
+
+Implemented on simulator. History resolves shared group IDs against current revision and asset evidence, plus direct mirrored approvals. A manual pair applies only to those two rows. Existing exclusions take priority. Count unique confirmed receipt IDs including the current purchase, report undated receipts separately, and show up to three recent dated pair comparisons validated by the existing price engine. Suggestions remain visible outside these counts.
+
+Manage matches searches saved item descriptions, codes and merchants without a model. Users can confirm a missed pair, clear an exclusion or mark items different. With explicit confirmation the last action removes the selected item from shared groups and clears that pair’s comparison. Other independent links remain intact.
 
 After confirmation, every member opens the same History, preserving the original printed name, date, price and link to its receipt. Show purchase occasions, last purchase and recent comparable prices from stored evidence. Count distinct receipts, separate currencies, unknown quantities and incompatible packs. Use existing price rules. An unapproved suggestion cannot enter a confirmed summary. Show a useful no-match state and manual correction. No new dashboard or shopping feed.
 

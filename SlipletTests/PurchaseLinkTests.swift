@@ -106,6 +106,73 @@ import XCTest
         records.map { PurchaseEvidence(record: $0, lineID: $0.current.fields.items[index].id) }
     }
 
+    func testConfirmedHistoryFromEveryGroupMemberAndManualSeparation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        let records = try await groupRecords(store)
+        let rows = groupRows(records)
+        let group = PurchaseGroupChoice(id: UUID(), members: Array(rows.prefix(3)), verdict: .sameProduct)
+        let lookup = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        let updated = try await store.applyPurchaseGroups(.init(choices: [group], records: lookup))
+        let saved = try await store.receipts()
+        for row in rows.prefix(3) {
+            let source = try XCTUnwrap(updated[row.endpoint.receiptID])
+            let current = PurchaseHistoryEntry(record: source, line: source.current.fields.items[0])
+            let entries = PurchaseHistoryEntry.entries(for: row.endpoint, in: saved)
+            let summary = PurchaseHistorySummary(current: current, entries: entries)
+            XCTAssertEqual(summary.occasions, 3)
+            XCTAssertEqual(summary.lastDate, records[0].current.fields.purchaseDate)
+            XCTAssertEqual(summary.confirmed.union([row.endpoint]), Set(rows.prefix(3).map(\.endpoint)))
+            XCTAssertTrue(summary.comparisons.isEmpty)
+        }
+        let changed = try await store.savePurchaseLink(first: rows[0], second: rows[1],
+            expectedFirstLinks: updated[records[0].id]?.purchaseLinks?.id,
+            expectedSecondLinks: updated[records[1].id]?.purchaseLinks?.id,
+            verdict: .differentProduct, separateSecond: true)
+        XCTAssertEqual(changed[1].purchaseLinks?.groups(for: rows[1]), [])
+        XCTAssertEqual(changed[0].purchaseLinks?.groups(for: rows[0]), [group.id])
+        let survivors = try await store.receipts()
+        let entries = PurchaseHistoryEntry.entries(for: rows[0].endpoint, in: survivors)
+        XCTAssertFalse(entries.contains { $0.id == rows[1].endpoint })
+        XCTAssertTrue(entries.contains { $0.id == rows[2].endpoint })
+        var edited = records[2].current.fields
+        edited.items[0].description = "Corrected fictional product"
+        _ = try await store.revise(id: records[2].id, expectedRevision: records[2].current.id, fields: edited)
+        let revised = try await store.receipts()
+        let refresh = PurchaseHistoryEntry.entries(for: rows[0].endpoint, in: revised)
+        XCTAssertFalse(refresh.contains { $0.id == rows[2].endpoint })
+        try await store.close()
+    }
+
+    func testHistorySummaryCountsReceiptsAndUsesOnlyVerifiedPrices() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ReceiptStore(directory: directory, keyProvider: Key())
+        let a = try await create(store, marker: 1)
+        let b = try await create(store, marker: 2, amount: 1000)
+        let c = try await create(store, marker: 3)
+        let source = groupRows([a])[0]
+        let evidence = PurchasePriceEvidence(firstBasis: .calculated, secondBasis: .printed,
+                                             firstUnit: .each, secondUnit: .each, tax: .beforeTax)
+        let saved = try await store.savePurchaseLink(first: source, second: groupRows([b])[0],
+            expectedFirstLinks: nil, expectedSecondLinks: nil, verdict: .sameProduct, pack: .same,
+            priceEvidence: evidence)
+        let more = try await store.savePurchaseLink(first: source, second: groupRows([b], index: 1)[0],
+            expectedFirstLinks: saved[0].purchaseLinks?.id, expectedSecondLinks: saved[1].purchaseLinks?.id,
+            verdict: .sameProduct, pack: .different)
+        let current = PurchaseHistoryEntry(record: more[0], line: more[0].current.fields.items[0])
+        let entries = PurchaseHistoryEntry.entries(for: source.endpoint, in: more + [c])
+        XCTAssertEqual(entries.count, 3)
+        let summary = PurchaseHistorySummary(current: current, entries: entries)
+        XCTAssertEqual(summary.confirmed.count, 2)
+        XCTAssertEqual(summary.occasions, 2)
+        XCTAssertEqual(summary.comparisons.count, 1)
+        XCTAssertEqual(summary.comparisons.first?.prices.tax, .beforeTax)
+        XCTAssertEqual(summary.comparisons.first?.prices.order, .orderedSame)
+        try await store.close()
+    }
+
     func testGroupReviewIsExplicitAndSplitsWithoutTransitiveLinks() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

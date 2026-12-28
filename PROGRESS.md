@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-09 · History and compact summaries
+
+History includes confirmed group members across stores, keeps suggestions out of counts and shows recent verified price pairs. Manual search and correction work independently of AI. Original receipt links remain available.
+
+44 unit and six History UI tests passed on simulator with fictional records. Covered all group entry points, revisions, exclusions, distinct receipts, mixed prices, original navigation, search and accessibility text sizes. No phone or live sync test. P38-10 awaits approval.
+
 ## P38-08 · Review groups and undo
 
 Review direct matches, separate variants and explicitly choose Same product or Different products. Save selected decisions together with revision-bound evidence. Undo the last review in this session. No price inference or automatic approval.
