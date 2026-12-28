@@ -16,18 +16,22 @@ struct SlipPerforation: View {
     }
 }
 
-struct SlipGlyph: View {
-    let symbol: String
+private struct SlipIconTile: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var size = 30
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: min(size, 40) * 0.54, weight: .medium))
+    func body(content: Content) -> some View {
+        let edge = min(size, 40)
+        content.font(.system(size: edge * 0.54, weight: .medium))
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(.primary)
-            .frame(width: min(size, 40), height: min(size, 40))
-            .background(.primary.opacity(0.065), in: .rect(cornerRadius: min(size, 40) * 0.32))
+            .frame(width: edge, height: edge)
+            .background(.primary.opacity(0.065), in: .rect(cornerRadius: edge * 0.32))
             .accessibilityHidden(true)
     }
+}
+
+struct SlipGlyph: View {
+    let symbol: String
+    var body: some View { Image(systemName: symbol).modifier(SlipIconTile()) }
 }
 
 struct SlipSettingsRow: View {
@@ -57,12 +61,9 @@ struct SlipSettingsLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize {
-                configuration.icon.font(.body.weight(.medium))
-                    .frame(width: 30, height: 30)
-                    .background(.primary.opacity(0.065), in: .rect(cornerRadius: 9))
-                    .accessibilityHidden(true)
+                configuration.icon.modifier(SlipIconTile())
             }
-            configuration.title
+            configuration.title.font(.body).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -139,5 +140,17 @@ struct SpendingAmount: View {
             .lineLimit(1)
             .minimumScaleFactor(0.45)
             .accessibilityLabel(value)
+    }
+}
+
+struct SlipLoading: View {
+    let title: LocalizedStringKey
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        ProgressView { Text(title).font(.subheadline).foregroundStyle(.secondary) }
+            .multilineTextAlignment(.center)
+            .padding(20)
+            .accessibilityElement(children: .combine)
     }
 }

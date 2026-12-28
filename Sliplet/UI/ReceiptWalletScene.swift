@@ -251,6 +251,8 @@ struct ReceiptWalletScene: View {
             // Only the part of the paper already inside the leather is clipped.
             let pocketTop = viewportHeight - 20 - walletHeight + pocketMotion
             let pocketCut = pocketTop + walletHeight / 2
+            // The Wallets capsule floats above the bottom bar's layout bounds.
+            let emptyCut = max(0, viewportHeight - 32)
             let artworkStyle: WalletPaperArtwork.Style? = records.isEmpty ? nil : .init(
                 size: paperSize(in: geometry),
                 scale: displayScale,
@@ -273,8 +275,13 @@ struct ReceiptWalletScene: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             if records.isEmpty {
-                                VStack(spacing: 24) {
-                                    EmptyWalletArtwork().frame(width: 240, height: 190)
+                                let compact = typeSize.isAccessibilitySize || geometry.size.height < 720
+                                VStack(spacing: compact ? 12 : 20) {
+                                    if !typeSize.isAccessibilitySize {
+                                        EmptyWalletArtwork().frame(width: 240, height: 190)
+                                            .scaleEffect(compact ? 0.65 : 1)
+                                            .frame(height: compact ? 126 : 190)
+                                    }
                                     VStack(spacing: 10) {
                                         Text(emptyWalletTitle).font(.title2.weight(.semibold))
                                         Group {
@@ -289,21 +296,41 @@ struct ReceiptWalletScene: View {
                                             } else if workspace.reviewInboxCount > 0 {
                                                 Text("Tap To review to continue.")
                                             } else {
-                                                Text("Tap + to scan a receipt or choose one from Photos or Files.")
+                                                if typeSize.isAccessibilitySize {
+                                                    Text("Tap + to scan or import.")
+                                                } else {
+                                                    Text("Tap + to scan a receipt or choose one from Photos or Files.")
+                                                }
                                             }
                                         }.font(.subheadline).foregroundStyle(.secondary)
                                         if workspace.hasBrowseFilters { Button("Clear filters", action: workspace.resetBrowseFilters).buttonStyle(ReceiptSecondaryStyle()) }
-                                    }.multilineTextAlignment(.center)
+                                    }
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: 320)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     if !showsPocket {
-                                        Button("Shopping List", systemImage: "checklist", action: openShoppingList)
-                                            .buttonStyle(ReceiptSecondaryStyle())
-                                            .accessibilityIdentifier("openShoppingList", isEnabled: adjacent == nil)
+                                        Button(action: openShoppingList) {
+                                            Group {
+                                                if typeSize.isAccessibilitySize {
+                                                    Text("Shopping List")
+                                                } else {
+                                                    Label("Shopping List", systemImage: "checklist")
+                                                }
+                                            }
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                            .frame(minHeight: 44)
+                                            .contentShape(.rect)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityIdentifier("openShoppingList", isEnabled: adjacent == nil)
                                     }
                                     VStack(spacing: 0) {
                                         if workspace.canTrySampleReceipt {
                                             Button(action: workspace.trySampleReceipt) {
-                                                Text("Try a sample receipt")
-                                                    .font(.subheadline.weight(.medium))
+                                                Label("Try a sample receipt", systemImage: "doc.text")
+                                                    .font(.body.weight(.medium))
+                                                    .multilineTextAlignment(.center)
                                                     .padding(.horizontal, 8)
                                                     .frame(minHeight: 44)
                                                     .contentShape(.rect)
@@ -318,7 +345,7 @@ struct ReceiptWalletScene: View {
                                         }
                                     }
                                 }
-                                .padding(.horizontal, 8).padding(.vertical, 32)
+                                .padding(.horizontal, typeSize.isAccessibilitySize ? 0 : 20).padding(.vertical, compact ? 16 : 28)
                                 .frame(maxWidth: .infinity, minHeight: max(0, geometry.size.height - 140))
                                 .opacity(selectedID == nil ? 1 : 0)
                                 if let notice = workspace.notice {
@@ -352,7 +379,7 @@ struct ReceiptWalletScene: View {
                             #if DEBUG
                             if records.isEmpty { WorkflowTestControls(workspace: workspace) }
                             #endif
-                        }.padding(.horizontal, 20).padding(.top, records.isEmpty ? 14 : 0).padding(.bottom, records.isEmpty ? 24 : 0)
+                        }.padding(.horizontal, 20).padding(.top, records.isEmpty ? 14 : 0).padding(.bottom, records.isEmpty ? 48 : 0)
                             .onGeometryChange(for: CGFloat.self) { content in
                                 // Measure the actual stack end, including native rubber-banding.
                                 // For a short stack, its resting end is above the viewport bottom.
@@ -442,9 +469,9 @@ struct ReceiptWalletScene: View {
                     }
                     .walletScreenEdges(in: geometry)
                     // Draw paper into the pocket, but only start receipt gestures above its lip.
-                    .contentShape(.interaction, PaperViewport(bottom: showsPocket ? pocketTop : screenBottom,
+                    .contentShape(.interaction, PaperViewport(bottom: showsPocket ? pocketTop : emptyCut,
                                                               topInset: geometry.safeAreaInsets.top))
-                    .clipShape(PaperViewport(bottom: records.isEmpty ? screenBottom : pocketCut,
+                    .clipShape(PaperViewport(bottom: records.isEmpty ? emptyCut : pocketCut,
                                              topInset: geometry.safeAreaInsets.top))
                 }
                 if showsPocket {
@@ -1556,7 +1583,7 @@ struct ReceiptPaperBackground: View {
 
 /// The previews in a wallet have one size and finish. Bake just their shared paper
 /// and shadows; receipt content, controls and accessibility stay as native views.
-private final class WalletPaperArtwork {
+private final class WalletPaperArtwork: Sendable {
     struct Style: Equatable {
         let size: CGSize
         let scale: CGFloat
@@ -1807,12 +1834,11 @@ struct ReceiptWalletSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Feedback") {
+                Section("Preferences") {
                     Toggle(isOn: $hapticFeedbackEnabled) { Label("Haptic feedback", systemImage: "waveform").labelStyle(SlipSettingsLabel()) }
                         .tint(.green)
                         .accessibilityIdentifier("hapticFeedbackSetting")
-                }
-                Section("Receipt reading") {
+
                     NavigationLink {
                         ReceiptAISettingsView(connection: workspace.aiConnection, privacyCovered: workspace.privacyCovered)
                     } label: {
@@ -1863,7 +1889,7 @@ struct ReceiptWalletSettingsView: View {
                         Label("Storage", systemImage: "internaldrive").labelStyle(SlipSettingsLabel())
                     }.accessibilityIdentifier("storageSettings")
                 }
-                Section("About") {
+                Section {
                     Button("Wallet information", systemImage: "info.circle") { information = true }
                         .labelStyle(SlipSettingsLabel())
                         .accessibilityIdentifier("walletInformationSetting")

@@ -709,8 +709,10 @@ final class ReceiptWalletPaging {
                 let x = min(self.width, max(-self.width, self.originX + translation))
                 // Apply resistance only beyond an actual edge, never to the
                 // remaining travel of a wallet already moving toward that edge.
-                let beyondEdge = self.neighbor(workspace, direction: x < 0 ? 1 : -1) == nil
-                self.dragX = reduceMotion ? 0 : (beyondEdge ? x * 0.15 : x)
+                let travel = x < 0 ? 1 : -1
+                let beyondEdge = travel == direction ? next == nil : self.neighbor(workspace, direction: travel) == nil
+                let offset = reduceMotion ? 0 : (beyondEdge ? x * 0.15 : x)
+                if self.dragX != offset { self.dragX = offset }
             case .ended, .cancelled, .failed:
                 self.tracking = false
                 let projected = translation + velocity * 0.14

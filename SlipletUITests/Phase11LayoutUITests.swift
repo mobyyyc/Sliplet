@@ -13,8 +13,8 @@ import XCTest
         let backups = app.buttons["backupSettings"]
         let info = app.buttons["walletInformationSetting"]
         for row in [feedback, ai, lock, backups] { XCTAssertTrue(row.isHittable) }
-        XCTAssertTrue(app.staticTexts["Feedback"].exists)
-        XCTAssertTrue(app.staticTexts["Receipt reading"].exists)
+        XCTAssertTrue(app.staticTexts["Preferences"].exists)
+        XCTAssertFalse(app.staticTexts["Receipt reading"].exists)
         XCTAssertTrue(app.staticTexts["Privacy & data"].exists)
         XCTAssertFalse(paper.exists)
         XCTAssertFalse(wallet.exists)

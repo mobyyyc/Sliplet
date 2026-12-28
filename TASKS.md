@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 42 · Premium Polish
+
+- P42-01 through P42-07 · [Implementation and release checks](docs/PHASE42_PREMIUM_POLISH.md). Device profiling and publication remain separate.
+
 ## Phase 35 · Recognition
 
 - P35-10 · Validate merchant and item selections independently. Keep uncertain headings available for explicit review. See [recognition notes](docs/PHASE35_RECOGNITION.md).

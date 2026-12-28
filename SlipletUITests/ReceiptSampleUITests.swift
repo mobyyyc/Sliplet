@@ -4,6 +4,29 @@ import XCTest
 final class ReceiptSampleUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    #if DEBUG
+    func testFirstLaunchWithOpaqueWalletControlsAtMaximumTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--t05-synthetic-preview", "empty", "--t05-opaque",
+                               "--t05-contrast", "--t05-large-text", "--t05-reduce-motion"]
+        app.launch()
+        let capture = app.buttons["import"]
+        let wallets = app.buttons["browseTitle"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 20))
+        // The synthetic store may still be clearing a previous fixture at launch.
+        XCTAssertTrue(app.buttons["trySampleReceipt"].waitForExistence(timeout: 15))
+        XCTAssertTrue(capture.isHittable)
+        XCTAssertTrue(wallets.isHittable)
+        XCTAssertGreaterThanOrEqual(wallets.frame.height.rounded(), 44)
+        XCTAssertLessThanOrEqual(wallets.frame.maxY, capture.frame.minY)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "First launch with increased contrast and largest text"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.terminate()
+    }
+    #endif
+
     // Release verification runs on a fresh install. Debug uses the isolated preview store.
     func testFirstLaunchCanReadAndSaveTheBundledSample() throws {
         let app = XCUIApplication()

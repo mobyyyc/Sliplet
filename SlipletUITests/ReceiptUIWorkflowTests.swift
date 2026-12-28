@@ -326,15 +326,17 @@ import Vision
             app.launch()
             let button = app.buttons["import"]
             XCTAssertTrue(button.waitForExistence(timeout: 30))
+            // The synthetic store may still be clearing a previous fixture at launch.
+            XCTAssertTrue(app.buttons["trySampleReceipt"].waitForExistence(timeout: 15))
             XCTAssertEqual(button.frame.height, 64, accuracy: 1)
+            let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = "Empty-wallet-" + mode
+            attachment.lifetime = .keepAlways; add(attachment)
             let measured = try XCTUnwrap(pixelContrast(button.screenshot()))
             XCTAssertEqual(measured.foreground, mode == "dark" ? "#000000" : "#FFFFFF")
             XCTAssertGreaterThanOrEqual(measured.ratio, 7)
             let report: [String: Any] = ["mode": mode, "foreground": measured.foreground, "background": measured.background, "ratio": measured.ratio]
             let bytes = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
             print("T05_EMPTY_IMPORT_CONTRAST " + String(data: bytes, encoding: .utf8)!)
-            let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = "Empty-wallet-" + mode
-            attachment.lifetime = .keepAlways; add(attachment)
             app.terminate()
         }
     }

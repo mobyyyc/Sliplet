@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 42 · Premium Polish
+
+[Seven work areas and store draft](docs/PHASE42_PREMIUM_POLISH.md). Simplified settings, shared glyphs and loading states, original retry, adaptive first launch, solid wallet controls under high contrast and less work per swipe. The Release manifest includes app-only preferences.
+
+Across targeted Simulator runs, 12 unit and 10 distinct UI checks passed. Covered elastic scroll, pan reversal, preference persistence, settings, search recovery, original return, sample save and high-contrast small-screen controls. The empty-wallet contrast test now waits for the fictional wallet to finish resetting. The first capture button measured 21:1 in dark and light. Device feedback, sustained performance, failure injection and submission are pending.
+
 ## Phase 41 · Refund deletion
 
 Fixed a linked import conflict after permanent refund deletion. Manual return status and notes survive. Undoing a move to Recently Deleted preserves the original link. The development container still needs an eligible team.

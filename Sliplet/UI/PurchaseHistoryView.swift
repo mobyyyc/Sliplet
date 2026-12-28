@@ -379,6 +379,7 @@ struct PurchaseOriginalView: View {
     @Bindable var workspace: ReceiptWorkspace
     let receiptID: UUID
     @State private var image: ReceiptImage?
+    @State private var attempt = 0
     @State private var failed = false
     var body: some View {
         Group {
@@ -391,11 +392,13 @@ struct PurchaseOriginalView: View {
                                            lineIDs: [], zoomPrefix: "purchaseOriginal")
                 }
             } else if failed {
-                ContentUnavailableView("Original unavailable", systemImage: "doc.questionmark")
-            } else { ProgressView("Loading original") }
+                OriginalUnavailable { attempt += 1 }
+            } else { SlipLoading("Loading original") }
         }
         .navigationTitle("Original").navigationBarTitleDisplayMode(.inline)
-        .task(id: workspace.active && !workspace.privacyCovered ? workspace.sessionID : nil) {
+        .task(id: OriginalRequest(receipt: receiptID,
+                                   session: workspace.active && !workspace.privacyCovered ? workspace.sessionID : nil,
+                                   attempt: attempt)) {
             image = nil
             failed = false
             guard workspace.active, !workspace.privacyCovered else { return }

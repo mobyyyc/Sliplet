@@ -8,6 +8,7 @@ struct ReceiptSourceView: View {
     @Environment(\.dismiss) private var dismiss
     var searchRow: ReceiptBrowsingSnapshot.Row? = nil
     @State private var preview: ReceiptImage?
+    @State private var attempt = 0
     @State private var loadFailed = false
 
     var body: some View {
@@ -19,10 +20,9 @@ struct ReceiptSourceView: View {
                     if let preview {
                         ReceiptOriginalContent(image: preview, extraction: searchRow.record.original, lineIDs: searchRow.match?.sourceLineIDs ?? [])
                     } else if loadFailed {
-                        ContentUnavailableView("Original unavailable", systemImage: "doc.badge.ellipsis",
-                                               description: Text("Close this view and try opening the receipt again."))
+                        OriginalUnavailable { attempt += 1 }
                     } else {
-                        ProgressView("Loading original")
+                        SlipLoading("Loading original")
                     }
                 } else {
                     ReceiptOriginalContent(image: workspace.image, extraction: workspace.extraction, lineIDs: workspace.sourceLineIDs)
@@ -30,10 +30,38 @@ struct ReceiptSourceView: View {
             }.navigationTitle("Original").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("sourceDone") } }
         }.tint(.primary).accessibilityIdentifier("sourceScreen")
-        .task(id: searchRow?.id) {
-            guard let searchRow else { return }
-            do { preview = try await workspace.searchOriginal(for: searchRow.record) }
+        .task(id: OriginalRequest(receipt: searchRow?.record.id,
+                                   session: workspace.active && !workspace.privacyCovered ? workspace.sessionID : nil,
+                                   attempt: attempt)) {
+            preview = nil
+            loadFailed = false
+            guard let searchRow, workspace.active, !workspace.privacyCovered else { return }
+            do {
+                let original = try await workspace.searchOriginal(for: searchRow.record)
+                try Task.checkCancellation()
+                preview = original
+            }
             catch { if !Task.isCancelled { loadFailed = true } }
+        }
+    }
+}
+
+struct OriginalRequest: Equatable {
+    let receipt: UUID?
+    let session: UUID?
+    let attempt: Int
+}
+
+struct OriginalUnavailable: View {
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Original unavailable", systemImage: "doc.questionmark")
+        } description: {
+            Text("The original couldn’t be loaded. Your saved receipt hasn’t changed.")
+        } actions: {
+            Button("Try again", action: retry).buttonStyle(ReceiptSecondaryStyle())
         }
     }
 }

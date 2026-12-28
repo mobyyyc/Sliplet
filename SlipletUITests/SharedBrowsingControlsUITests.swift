@@ -446,7 +446,7 @@ import XCTest
         app.buttons["walletSettings"].tap()
         XCTAssertFalse(app.buttons["receiptDisplayMode"].exists)
         XCTAssertTrue(app.switches["hapticFeedbackSetting"].isHittable)
-        XCTAssertTrue(app.staticTexts["Feedback"].exists)
+        XCTAssertTrue(app.staticTexts["Preferences"].exists)
         for _ in 0..<6 {
             if app.buttons["walletInformationSetting"].isHittable { break }
             app.swipeUp()

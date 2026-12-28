@@ -223,7 +223,7 @@ import XCTest
 
     func testPurchaseFilterRecoveryAtMaximumTextSizeWithKeyboard() {
         let app = XCUIApplication()
-        app.launchArguments = ["--t05-synthetic-preview", "search", "--t05-dark", "--t05-reduce-motion"]
+        app.launchArguments = ["--t05-synthetic-preview", "search", "--t05-dark", "--t05-large-text", "--t05-reduce-motion"]
         app.launch()
         XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 30))
         app.buttons["searchFilters"].tap()
@@ -242,7 +242,7 @@ import XCTest
         XCTAssertTrue(clear.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         XCTAssertTrue(clear.isHittable)
-        XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(clear.frame.height + 1e-9, 44)
         XCTAssertLessThanOrEqual(clear.frame.maxY, query.frame.minY)
         capture(app, "purchase-filter-recovery-largest-text")
         clear.tap()

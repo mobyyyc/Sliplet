@@ -29,6 +29,19 @@ private struct WalletPageDots: UIViewRepresentable {
     }
 }
 
+private struct FirstCaptureStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(scheme == .dark ? Color.black : .white)
+            .frame(width: 64, height: 64)
+            .background(scheme == .dark ? Color.white : .black, in: .circle)
+            .contentShape(Circle())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 private struct WalletSwitcherLabel: View {
     let paging: ReceiptWalletPaging
     let wallets: [ReceiptWalletSummary]
@@ -37,26 +50,28 @@ private struct WalletSwitcherLabel: View {
     let feedbackEnabled: Bool
     @State private var lingering = false
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
         let moving = paging.tracking || paging.settling
         let dots = moving || lingering
         let page = wallets.firstIndex { $0.scope == paging.previewScope } ?? index
-        ZStack {
+        let solid = ReceiptAccessibility.reduceTransparency(opaque) || ReceiptAccessibility.contrast(contrast) == .increased
+        let label = ZStack {
             HStack(spacing: 4) {
                 Image(systemName: "wallet.bifold").imageScale(.small)
                 Text("Wallets")
             }
             .font(.caption.weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.76))
+            .foregroundStyle(.primary.opacity(solid ? 1 : 0.76))
             .fixedSize()
             .padding(.horizontal, 11)
             .opacity(dots ? 0 : 1)
             WalletPageDots(count: wallets.count, index: page)
                 // Follow the visible selection. Committing the same preview must not tick again.
                 .sensoryFeedback(trigger: wallets[page].scope) { _, _ in
-                    feedbackEnabled ? .selection : nil
+                    feedbackEnabled && moving ? .selection : nil
                 }
                 .scaleEffect(0.82)
                 .frame(height: 28)
@@ -64,7 +79,14 @@ private struct WalletSwitcherLabel: View {
                 .opacity(dots ? 1 : 0)
         }
         .frame(height: 28)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        Group {
+            if solid {
+                label.background(Color(uiColor: .secondarySystemBackground), in: .capsule)
+                    .overlay { Capsule().stroke(.primary.opacity(0.5), lineWidth: 1) }
+            } else {
+                label.glassEffect(.regular.interactive(), in: .capsule)
+            }
+        }
         .frame(minWidth: 90, minHeight: 44)
         .contentShape(Rectangle())
         .animation(reduced ? nil : .easeOut(duration: dots ? 0.09 : 0.2), value: dots)
@@ -649,7 +671,7 @@ struct ReceiptHome: View {
             if workspace.privacyCovered { ReceiptLockScreen() }
             else {
                 switch workspace.availability {
-                case .closed, .opening: ProgressView("Opening local wallet")
+                case .closed, .opening: SlipLoading("Opening local wallet")
                 case .failed(let message):
                     ContentUnavailableView {
                         Label("Wallet unavailable", systemImage: "lock.trianglebadge.exclamationmark")
@@ -1132,9 +1154,16 @@ struct ReceiptHome: View {
                         .accessibilityIdentifier(action.id)
                     }
                 }
-                Button { openCamera(replacing: false) } label: {
+                let capture = Button { openCamera(replacing: false) } label: {
                     Image(systemName: "plus").font(.title.weight(.bold))
-                }.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
+                }
+                Group {
+                    if workspace.canTrySampleReceipt {
+                        capture.buttonStyle(FirstCaptureStyle())
+                    } else {
+                        capture.buttonStyle(ReceiptSecondaryStyle(circular: true, diameter: 64))
+                    }
+                }
                     .accessibilityLabel("Import receipt")
                     .accessibilityHint("Opens the camera with options for Photos and Files.")
                     .accessibilityIdentifier("import")
@@ -1281,7 +1310,7 @@ struct ReceiptHome: View {
                     if screenFlow == .review { ReceiptReviewView(workspace: workspace, editing: $editing) }
                     else if shortcutDetail { receiptSearchDetail }
                     else if workspace.openedFromSavedDraftShortcut && workspace.saving {
-                        ProgressView("Opening draft")
+                        SlipLoading("Opening draft")
                             .padding(16).background(.regularMaterial, in: .rect(cornerRadius: 16))
                     }
                 }

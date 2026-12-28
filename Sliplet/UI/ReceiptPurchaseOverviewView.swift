@@ -112,7 +112,7 @@ struct ReceiptPurchaseOverviewView: View {
                 if navigation.index.loadedRevision == revision, let overview = navigation.index.overview {
                     summary(overview)
                 } else {
-                    ProgressView("Preparing purchase overview")
+                    SlipLoading("Preparing purchase overview")
                 }
             }
             .navigationTitle("Purchase overview")
@@ -128,7 +128,7 @@ struct ReceiptPurchaseOverviewView: View {
                 if navigation.index.loadedRevision == revision, let overview = navigation.index.overview {
                     drillDown(destination, overview: overview)
                 } else {
-                    ProgressView("Loading receipts")
+                    SlipLoading("Loading receipts")
                         .navigationTitle(destination.title)
                 }
             }
@@ -301,7 +301,8 @@ struct ReceiptPurchaseOverviewView: View {
                              title: String, period: Bool, amount: String? = nil) -> some View {
         ScrollView {
             if entries.isEmpty {
-                ContentUnavailableView("No receipts here", systemImage: "doc.text")
+                ContentUnavailableView("No receipts here", systemImage: "doc.text",
+                                       description: Text("Go back to choose a different period or store."))
             } else {
                 VStack(alignment: .leading, spacing: 5) {
                     if period {
