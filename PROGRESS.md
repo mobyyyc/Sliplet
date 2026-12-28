@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 41 · Refund deletion
+
+Fixed a linked import conflict after permanent refund deletion. Manual return status and notes survive. Undoing a move to Recently Deleted preserves the original link. The development container still needs an eligible team.
+
 ## Phase 41 · Sync follow-up
 
 [Offline recovery and restart checks](docs/PHASE41_DATA_SAFETY.md#follow-up-after-phase-40) passed, including item warranties and linked refunds. 110 tests passed, one physical-device check skipped. The default signed build succeeded. Development CloudKit provisioning failed on Personal Team. No live sync, installation or cloud upload.

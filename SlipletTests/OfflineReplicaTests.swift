@@ -536,6 +536,43 @@ import zlib
         XCTAssertEqual(local?.original, original)
     }
 
+    func testDeletedRefundDoesNotBlockItemUpdatesOnExistingAndFreshPeers() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), b = try open(folder(), 2), fresh = try open(folder(), 3)
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        let fixture = SplitFixture.record(amounts: [500])
+        let purchase = try await a.create(extraction: fixture.original, originalImage: SyntheticFixture.imageData(),
+            mediaType: "image/png", correction: fixture.current.fields, review: .sourceReviewed)
+        let credit = SplitFixture.record(amounts: [-100])
+        let image = try XCTUnwrap(Bundle.main.url(forResource: "sample-receipt", withExtension: "png"))
+        let refund = try await a.create(extraction: credit.original, originalImage: Data(contentsOf: image),
+            mediaType: "image/png", correction: credit.current.fields, review: .sourceReviewed)
+        _ = try await a.saveRefundLink(refund: refund, change: .link(to: purchase), permit: ReceiptOperationPermit())
+        let line = purchase.current.fields.items[0].id
+        let care = ReceiptItemCare(lineID: line, status: .partial, note: "Fixture return",
+                                   refundID: refund.id, refundAssetID: refund.asset.id)
+        _ = try await a.setItemCare(receipt: purchase, value: care)
+        try await zone.send(a)
+        let first = try await zone.publishLinks(a)
+        try await zone.fetch(b)
+        try await zone.fetchLinks(b)
+        try await a.delete(id: refund.id)
+        _ = try await a.setNote(id: purchase.id, expectedNote: nil, note: "After deletion")
+        try await zone.send(a)
+        _ = try await zone.publishLinks(a, replacing: first)
+        for peer in [b, fresh] {
+            try await zone.fetch(peer)
+            try await zone.fetchLinks(peer)
+            let records = try await peer.receipts()
+            XCTAssertEqual(records.map(\.id), [purchase.id])
+            XCTAssertEqual(records.first?.note, "After deletion")
+            XCTAssertEqual(records.first?.care(for: line)?.status, .partial)
+            XCTAssertEqual(records.first?.care(for: line)?.note, care.note)
+            XCTAssertNil(records.first?.care(for: line)?.refundID)
+            XCTAssertNil(records.first?.care(for: line)?.refundAssetID)
+        }
+    }
+
     func testLinkedDataIsAtomicAndSchedulesStayLocal() async throws {
         let zone = try OfflineZone(directory: folder())
         let a = try open(folder(), 1), b = try open(folder(), 2)

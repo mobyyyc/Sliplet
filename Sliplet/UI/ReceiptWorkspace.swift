@@ -1884,12 +1884,33 @@ final class ReceiptWorkspace {
         reconcileReturnNotifications()
     }
 
+    private func refreshRefundOwners(_ removed: Set<UUID>, store: ReceiptStore) async throws {
+        guard !removed.isEmpty else { return }
+        let session = sessionID
+        let owners = receipts.filter { record in
+            record.organization?.itemCare?.contains { $0.refundID.map(removed.contains) == true } == true
+        }
+        for owner in owners {
+            let current = try await store.receipt(id: owner.id)
+            guard isCurrent(session) else { throw CancellationError() }
+            if let current, current != owner, let index = receipts.firstIndex(of: owner) {
+                receipts[index] = current
+                if selected?.id == current.id { selected = current }
+            }
+        }
+    }
+
     func refreshTrash() async {
         guard active, !privacyCovered, !saving, let store else { return }
         let session = sessionID
         let entries = try? await store.recentlyDeleted(permit: permit)
         guard isCurrent(session), !saving else { return }
-        if let entries { recentlyDeleted = entries; trashError = nil }
+        if let entries {
+            let expired = Set(recentlyDeleted.map(\.id)).subtracting(entries.map(\.id))
+            recentlyDeleted = entries
+            trashError = nil
+            try? await refreshRefundOwners(expired, store: store)
+        }
         else { trashError = "Couldn’t load Recently Deleted." }
     }
 
@@ -1904,7 +1925,9 @@ final class ReceiptWorkspace {
             committed = true
             guard isCurrent(session) else { return }
             recentlyDeleted.removeAll { $0.token == entry.token }
-            if action == .restore {
+            if action == .erase {
+                try await refreshRefundOwners([entry.id], store: store)
+            } else {
                 let wallets = try await store.walletCollections()
                 let reminders = try await store.returnReminders()
                 let records = try await store.receipts()
@@ -1915,7 +1938,7 @@ final class ReceiptWorkspace {
             }
         } catch {
             guard isCurrent(session) else { return }
-            trashError = committed ? "Receipt restored. Reopen Sliplet to refresh the wallet." : Self.storageMessage(error)
+            trashError = committed ? "Recently Deleted changed. Reopen Sliplet to refresh the wallet." : Self.storageMessage(error)
         }
     }
 
@@ -2081,6 +2104,10 @@ final class ReceiptWorkspace {
         let updated = try await store.saveRefundLink(refund: refund, change: change, permit: lease)
         try lease.check()
         guard isCurrent(session) else { throw CancellationError() }
+        if case .unlink = change {
+            try await refreshRefundOwners([refund.id], store: store)
+            guard isCurrent(session) else { throw CancellationError() }
+        }
         receipts = receipts.map { $0.id == updated.id ? updated : $0 }
         if selected.id == updated.id { self.selected = updated }
     }

@@ -665,6 +665,23 @@ actor ReceiptStore {
         }
     }
 
+    // Keep the manual return facts. Only remove the exact document reference,
+    // and only on unlink or final erasure so trash recovery remains reversible.
+    private func detachItemRefund(_ refund: ReceiptRecord) throws {
+        guard let link = refund.refundLink,
+              let purchase = try load(link.purchaseID, includingDeleted: true), link.matches(purchase),
+              var organization = purchase.organization, var items = organization.itemCare else { return }
+        var changed = false
+        for i in items.indices where items[i].matches(refund) {
+            items[i].refundID = nil
+            items[i].refundAssetID = nil
+            changed = true
+        }
+        guard changed else { return }
+        organization.itemCare = items
+        _ = try writeReceiptOrganization(organization, for: purchase)
+    }
+
     func saveRefundLink(refund expected: ReceiptRecord, change: ReceiptRefundChange,
                         permit: ReceiptOperationPermit) throws -> ReceiptRecord {
         try database.transaction(permit: permit) {
@@ -692,6 +709,7 @@ actor ReceiptStore {
                 }
                 refund.refundLink = ReceiptRefundLink(purchase: current)
             case .unlink:
+                try detachItemRefund(refund)
                 refund.refundLink = nil
             case .treatAsPurchase:
                 guard refund.refundLink == nil, refund.positiveRefundConfirmed == true else {
@@ -1024,6 +1042,7 @@ actor ReceiptStore {
     }
 
     private func eraseTrashed(_ id: UUID) throws {
+        if let record = try load(id, includingDeleted: true) { try detachItemRefund(record) }
         #if DEBUG
         try markReplicaDeletion(id)
         #endif
@@ -1088,6 +1107,7 @@ actor ReceiptStore {
             #if DEBUG
             try markReplicaDeletion(id)
             #endif
+            if let record = try load(id, includingDeleted: true) { try detachItemRefund(record) }
             _ = try database.run("DELETE FROM receipts WHERE id = ?", [.text(id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.savedEditPrefix + id.uuidString)])
             try database.run("DELETE FROM metadata WHERE name = ?", [.text(Self.returnReminderPrefix + id.uuidString)])
