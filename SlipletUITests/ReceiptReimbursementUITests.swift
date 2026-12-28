@@ -37,6 +37,7 @@ import XCTest
             app.swipeUp()
         }
         XCTAssertTrue(export.isHittable)
+        XCTAssertEqual(export.label, "Export ZIP")
         export.tap()
 
         let save = app.buttons["saveReimbursementZIP"]
@@ -89,6 +90,7 @@ import XCTest
         XCTAssertTrue(app.navigationBars["2 selected"].exists)
         XCTAssertTrue(export.isEnabled)
         capture(app, "Selected receipts export action")
+        XCTAssertEqual(export.label, "Export ZIP")
         export.tap()
 
         let close = app.buttons["closeSelectedReimbursement"]

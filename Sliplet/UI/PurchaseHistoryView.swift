@@ -380,19 +380,15 @@ struct PurchaseOriginalView: View {
     let receiptID: UUID
     @State private var image: ReceiptImage?
     @State private var failed = false
-    @State private var zoomTarget = UUID()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Group {
             if !workspace.active || workspace.privacyCovered {
                 ContentUnavailableView("Original locked", systemImage: "lock")
-            } else if let pdf = image?.pdfBytes {
-                ReceiptOriginalPDF(bytes: pdf)
             } else if let image {
-                VStack {
-                    ZoomReceiptImage(bytes: image.bytes, boxes: [], reduceMotion: reduceMotion,
-                                     zoomTarget: zoomTarget, rasterID: "purchaseOriginalRaster")
-                    ReceiptSourceZoomControls(target: zoomTarget, prefix: "purchaseOriginal").padding()
+                VStack(spacing: 0) {
+                    ReceiptOriginalContent(image: image,
+                                           extraction: workspace.receipts.first { $0.id == receiptID }?.original,
+                                           lineIDs: [], zoomPrefix: "purchaseOriginal")
                 }
             } else if failed {
                 ContentUnavailableView("Original unavailable", systemImage: "doc.questionmark")

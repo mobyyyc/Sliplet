@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P40-01 · Sharing and original receipt entry points
+
+[Audit and decisions](docs/PHASE40_PROOF.md). Original now shares image, PDF and printed-text controls across detail, search and history. Digital receipt identifies the rendered PNG preview. Both reimbursement routes use Export ZIP. 11 unit tests and six simulator UI tests passed with fictional records, covering original PDF, history and search return, system share preview, tag and selection ZIP exports. No device test. P40-02 awaits approval.
+
 ## Phase 39 · Faster capture and review
 
 [P39-01 through P39-08](docs/PHASE39_CAPTURE.md) implemented. One authenticated control and shortcut open the camera. Optional continuous capture, a linked original beside the keyboard and Next draft preserve the existing review steps. 73 unit tests, 13 distinct UI tests and unsigned iPhone Release build passed. System invocation and camera hardware pending device verification.

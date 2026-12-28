@@ -87,6 +87,21 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 - P39-07 · Continuous saved-draft review.
 - P39-08 · Simulator regression, privacy and Release packaging.
 
+## Phase 40 · Proof of purchase
+
+[Audit and planned work](docs/PHASE40_PROOF.md).
+
+- P40-01 · Audit and unify original, share and export entry points (simulator complete).
+- P40-02 · Share original photos, original PDFs and digital receipts.
+- P40-03 · Single receipt PDF with long receipt pagination.
+- P40-04 · Multi-receipt PDF alongside ZIP and CSV.
+- P40-05 · Preview and permanently mask sensitive areas on exported copies.
+- P40-06 · Per-item warranties, notes and optional reminders.
+- P40-07 · Item returns, partial returns and linked refunds.
+- P40-08 · Upcoming returns and warranty deadlines in Wallets.
+- P40-09 · Encrypted backup and restore for new records.
+- P40-10 · Performance, privacy, accessibility and edge-case acceptance.
+
 ## Phase 36 · Product experience
 
 - P36-01 · Complete. Interruptible wallet paging, reversal and velocity-aware settling.

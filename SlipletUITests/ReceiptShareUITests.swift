@@ -49,7 +49,7 @@ import XCTest
         app.launch()
         let share = app.buttons["openReceiptShare"]
         XCTAssertTrue(share.waitForExistence(timeout: 20)); share.tap()
-        XCTAssertTrue(app.navigationBars["Share receipt"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Digital receipt"].waitForExistence(timeout: 10))
         let preview = app.images["receiptShareImage"]
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
         XCTAssertEqual(preview.label, "Receipt image preview")

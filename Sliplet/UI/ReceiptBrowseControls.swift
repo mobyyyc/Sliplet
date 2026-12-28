@@ -270,7 +270,7 @@ struct ReceiptBrowseFiltersView: View {
                         NavigationLink {
                             ReceiptReimbursementView(workspace: workspace, report: reimbursement(for: tag))
                         } label: {
-                            Label("Export reimbursement package", systemImage: "doc.zipper")
+                            ReceiptExportLabel()
                         }.accessibilityIdentifier("openReimbursementExport")
                     }
                 }

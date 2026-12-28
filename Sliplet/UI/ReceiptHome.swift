@@ -758,10 +758,9 @@ struct ReceiptHome: View {
                 .accessibilityIdentifier("organizeSearchSelection")
             }
         } primary: {
-            Button("Export", systemImage: "square.and.arrow.up", action: previewSelectedReimbursement)
+            Button(action: previewSelectedReimbursement) { ReceiptExportLabel() }
                 .buttonStyle(ReceiptProminentStyle())
                 .disabled(selectionUnavailable)
-                .accessibilityLabel("Export reimbursement package")
                 .accessibilityIdentifier("exportSearchSelection")
         }
     }

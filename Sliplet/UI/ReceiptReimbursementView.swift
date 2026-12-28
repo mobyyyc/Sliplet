@@ -1,5 +1,12 @@
 import SwiftUI
 
+struct ReceiptExportLabel: View {
+    var body: some View {
+        Label("Export ZIP", systemImage: "doc.zipper")
+            .accessibilityHint("Preview the expense report and original receipts before saving.")
+    }
+}
+
 struct ReceiptReimbursementView: View {
     @Bindable var workspace: ReceiptWorkspace
     let report: ReceiptReimbursement
@@ -36,7 +43,7 @@ struct ReceiptReimbursementView: View {
                     } header: {
                         Text("Package")
                     } footer: {
-                        Text("The ZIP includes Expenses.csv and the original receipt files. Anyone with the ZIP can open them.")
+                        Text("Includes Expenses.csv and the original receipts. Anyone with the ZIP can open these files.")
                     }
                     Section("Receipts") {
                         ForEach(report.rows) { row in

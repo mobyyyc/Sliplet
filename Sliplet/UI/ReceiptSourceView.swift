@@ -5,11 +5,7 @@ import PDFKit
 
 struct ReceiptSourceView: View {
     @Bindable var workspace: ReceiptWorkspace
-    @State private var mode = 0
-    @State private var zoomTarget = UUID()
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemReduceMotion) }
     var searchRow: ReceiptBrowsingSnapshot.Row? = nil
     @State private var preview: ReceiptImage?
     @State private var loadFailed = false
@@ -21,7 +17,7 @@ struct ReceiptSourceView: View {
                     ContentUnavailableView("Original locked", systemImage: "lock")
                 } else if let searchRow {
                     if let preview {
-                        evidence(image: preview, extraction: searchRow.record.original, lineIDs: searchRow.match?.sourceLineIDs ?? [])
+                        ReceiptOriginalContent(image: preview, extraction: searchRow.record.original, lineIDs: searchRow.match?.sourceLineIDs ?? [])
                     } else if loadFailed {
                         ContentUnavailableView("Original unavailable", systemImage: "doc.badge.ellipsis",
                                                description: Text("Close this view and try opening the receipt again."))
@@ -29,9 +25,9 @@ struct ReceiptSourceView: View {
                         ProgressView("Loading original")
                     }
                 } else {
-                    evidence(image: workspace.image, extraction: workspace.extraction, lineIDs: workspace.sourceLineIDs)
+                    ReceiptOriginalContent(image: workspace.image, extraction: workspace.extraction, lineIDs: workspace.sourceLineIDs)
                 }
-            }.navigationTitle("Original evidence").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("Original").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("sourceDone") } }
         }.tint(.primary).accessibilityIdentifier("sourceScreen")
         .task(id: searchRow?.id) {
@@ -40,8 +36,20 @@ struct ReceiptSourceView: View {
             catch { if !Task.isCancelled { loadFailed = true } }
         }
     }
+}
 
-    @ViewBuilder private func evidence(image: ReceiptImage?, extraction: ReceiptExtraction?, lineIDs: [UUID]) -> some View {
+/// Each route owns its loading and navigation. The original and OCR controls stay identical.
+struct ReceiptOriginalContent: View {
+    let image: ReceiptImage?
+    let extraction: ReceiptExtraction?
+    let lineIDs: [UUID]
+    var zoomPrefix = "source"
+    @State private var mode = 0
+    @State private var zoomTarget = UUID()
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { ReceiptAccessibility.reduceMotion(systemReduceMotion) }
+
+    var body: some View {
         Picker("Evidence", selection: $mode) {
             Text(image?.pdfBytes == nil ? "Original image" : "Original PDF").tag(0)
             Text("Printed text").tag(1)
@@ -49,11 +57,14 @@ struct ReceiptSourceView: View {
         if mode == 0, let pdf = image?.pdfBytes {
             ReceiptOriginalPDF(bytes: pdf)
         } else if mode == 0, let image = image {
-            ZoomReceiptImage(bytes: image.bytes, boxes: (extraction?.rawOCR ?? []).filter { lineIDs.contains($0.id) }.compactMap(\.boundingBox), reduceMotion: reduceMotion, zoomTarget: zoomTarget, rasterID: "sourceRaster")
+            let boxes = (extraction?.rawOCR ?? []).filter { lineIDs.contains($0.id) }.compactMap(\.boundingBox)
+            ZoomReceiptImage(bytes: image.bytes, boxes: boxes, reduceMotion: reduceMotion,
+                             zoomTarget: zoomTarget, rasterID: zoomPrefix + "Raster")
                 .accessibilityIdentifier("sourceImage")
-            Label("Pinch or double-tap to zoom. Highlights mark the selected line.", systemImage: "magnifyingglass")
+            Label(boxes.isEmpty ? "Pinch or double-tap to zoom." : "Pinch or double-tap to zoom. Highlights mark the selected line.",
+                  systemImage: "magnifyingglass")
                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.vertical, 12)
-            ReceiptSourceZoomControls(target: zoomTarget, prefix: "source").padding(.bottom)
+            ReceiptSourceZoomControls(target: zoomTarget, prefix: zoomPrefix).padding(.bottom)
         } else {
             List {
                 Section { Text("Text read from the original may contain errors or omissions. Check against the image.").font(.footnote) }

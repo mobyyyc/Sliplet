@@ -117,7 +117,7 @@ struct ReceiptShareButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button("Share receipt image", systemImage: "square.and.arrow.up", action: action)
+        Button("Share digital receipt", systemImage: "square.and.arrow.up", action: action)
             .labelStyle(.iconOnly)
             .accessibilityIdentifier(identifier)
     }
@@ -227,7 +227,7 @@ struct ReceiptShareView: View {
                           message: Text("Try again, or use Share to save the image elsewhere."))
                 }
             }
-            .navigationTitle("Share receipt")
+            .navigationTitle("Digital receipt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -236,7 +236,7 @@ struct ReceiptShareView: View {
                 if available, let export, let preview {
                     ToolbarItem(placement: .confirmationAction) {
                         ShareLink(item: export, preview: SharePreview("Sliplet Receipt", image: preview)) {
-                            Label("Share image", systemImage: "square.and.arrow.up")
+                            Label("Share digital receipt image", systemImage: "square.and.arrow.up")
                         }
                         .labelStyle(.iconOnly)
                         .accessibilityIdentifier("shareReceiptImage")
