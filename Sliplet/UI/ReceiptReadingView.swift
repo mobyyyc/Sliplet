@@ -19,10 +19,13 @@ struct ReceiptReadingView: View {
             ScrollView {
                 layout {
                     if usingAI {
-                        ReceiptPrinter()
-                            .frame(width: typeSize.isAccessibilitySize ? 112 : 182,
-                                   height: typeSize.isAccessibilitySize ? 90 : 152)
-                            .accessibilityHidden(true)
+                        // Prioritize the status above Stop reading on short screens.
+                        if !typeSize.isAccessibilitySize || geometry.size.height >= 680 {
+                            ReceiptPrinter()
+                                .frame(width: typeSize.isAccessibilitySize ? 112 : 182,
+                                       height: typeSize.isAccessibilitySize ? 90 : 152)
+                                .accessibilityHidden(true)
+                        }
                     } else {
                         ProgressView().controlSize(.large).accessibilityHidden(true)
                     }

@@ -323,6 +323,101 @@ import XCTest
         try await task.value
     }
 
+    // Reproducible P38-11 simulator workload. Fixture creation and image I/O are outside the timer.
+    func testLocalOrganizationAcceptanceAcrossRanges() async throws {
+        let today = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-10T12:00:00Z"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        func receipt(day: Int, marker: UInt8, store: String, name: String? = nil, code: String? = nil) throws -> ReceiptRecord {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: -day, to: today))
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            let printed = try ReceiptDate(year: XCTUnwrap(parts.year), month: XCTUnwrap(parts.month), day: XCTUnwrap(parts.day))
+            let original = SearchFixture.extraction(merchant: store, date: printed)
+            var fields = original.fields
+            if let name {
+                fields.items = [fields.items[0]]
+                fields.items[0].description = name
+                fields.items[0].sku = code
+                fields.total = fields.items[0].amount
+            }
+            return ReceiptRecord(id: UUID(), createdAt: date, updatedAt: date, original: original,
+                asset: .init(id: UUID(), mediaType: "image/png", byteCount: 1, sha256: Data(repeating: marker, count: 32)),
+                revisions: [.init(id: UUID(), createdAt: date, fields: fields, review: .sourceReviewed)])
+        }
+        func residentKiB() throws -> UInt64 {
+            var info = mach_task_basic_info()
+            var size = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) {
+                    task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &size)
+                }
+            }
+            guard result == KERN_SUCCESS else { throw NSError(domain: NSMachErrorDomain, code: Int(result)) }
+            return UInt64(info.resident_size) / 1024
+        }
+        let records = try (0..<190).map { try receipt(day: $0, marker: UInt8($0), store: "Fictional \($0 % 3)") }
+        let lookup = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        for (period, days) in [(PurchaseOrganizationPreview.Period.week, 7), (.month, 30), (.halfYear, 183)] {
+            let window = PurchaseOrganizationPreview.Window(period, now: today, timeZone: .gmt)
+            var hits = 0, misses = 0, falseHits = 0
+            for fixture in cases {
+                let left = try receipt(day: 0, marker: 0, store: "A", name: fixture.left, code: fixture.codes.0)
+                let right = try receipt(day: days - 1, marker: 1, store: fixture.crossStore ? "B" : "A",
+                                        name: fixture.right, code: fixture.codes.1)
+                let input = [left, right]
+                let preview = PurchaseOrganizationPreview(records: input, window: window, includeUndated: false)
+                XCTAssertEqual(preview.eligibleReceipts, 2)
+                let pairs = try PurchaseShortlist(records: input, eligible: preview.lines).pairs
+                let proposals = PurchaseGroupDraft.proposals(pairs, records: [left.id: left, right.id: right],
+                                                            local: .init(), cloud: .init())
+                XCTAssertTrue(proposals.compactMap(\.choice).isEmpty)
+                if fixture.same {
+                    if proposals.isEmpty { misses += 1 } else { hits += 1 }
+                } else if !proposals.isEmpty { falseHits += 1 }
+            }
+            XCTAssertEqual([hits, misses, falseHits], [11, 1, 0])
+            let preview = PurchaseOrganizationPreview(records: records, window: window, includeUndated: false)
+            XCTAssertEqual(preview.eligibleReceipts, days)
+            let run = PurchaseMatchingRun()
+            run.find(records: records, eligible: preview.lines)
+            run.cancel()
+            await Task.yield()
+            XCTAssertFalse(run.busy)
+            XCTAssertNil(run.candidates)
+            let worker = Task.detached {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return try PurchaseShortlist(records: records, eligible: preview.lines)
+            }
+            do { _ = try await worker.value; XCTFail("Cancelled work was published") }
+            catch is CancellationError {}
+            var samples = [Int](), rss = [UInt64](), growth = [UInt64]()
+            for _ in 0..<3 {
+                let initial = try residentKiB()
+                var peak = initial
+                let start = ProcessInfo.processInfo.systemUptime
+                let slice = PurchaseOrganizationPreview(records: records, window: window, includeUndated: false)
+                run.find(records: records, eligible: slice.lines)
+                while run.busy {
+                    guard ProcessInfo.processInfo.systemUptime - start < 10 else { run.cancel(); return XCTFail("Timed out") }
+                    peak = max(peak, try residentKiB())
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+                let pairs = try XCTUnwrap(run.candidates)
+                let proposals = PurchaseGroupDraft.proposals(pairs, records: lookup, local: .init(), cloud: .init())
+                samples.append(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
+                peak = max(peak, try residentKiB())
+                rss.append(peak)
+                growth.append(peak - initial)
+                XCTAssertEqual(proposals.count, 3)
+                XCTAssertTrue(proposals.allSatisfy { $0.rows.count == days && $0.choice == nil })
+                XCTAssertEqual(Set(proposals.flatMap { $0.rows.map(\.id) }).count, days * 3)
+                XCTAssertTrue(run.local.decisions.isEmpty && run.remote.decisions.isEmpty)
+            }
+            XCTAssertTrue(records.allSatisfy { $0.purchaseLinks == nil && $0.original.fields == $0.current.fields })
+            print("P38-11 days=\(days) hits=\(hits) misses=\(misses) false=\(falseHits) ms=\(samples) processKiB=\(rss) growthKiB=\(growth)")
+        }
+    }
+
     func testOrganizationModelProbe() async throws {
         guard ProcessInfo.processInfo.environment["SLIPLET_MATCH_PROBE"] == "1" else {
             throw XCTSkip("Opt-in fictional Foundation Models comparison")

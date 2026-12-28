@@ -60,7 +60,7 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 
 ## Phase 38 · Everyday receipts and product history
 
-[Product plan](docs/PHASE38_RECEIPTS.md). Keep the existing import flow. P38-11 awaits approval.
+[Product plan](docs/PHASE38_RECEIPTS.md). Keep the existing import flow. Simulator acceptance complete. Device and volunteer checks pending.
 
 - P38-01 · [Simulator baseline and import regression checks complete](docs/P38_01_BASELINE.md).
 - P38-02 · One place for unfinished work (simulator complete)
@@ -72,7 +72,7 @@ P35-35 deferred until new purchases are available. Further OCR tuning is paused.
 - P38-08 · Review groups and undo (simulator complete)
 - P38-09 · History and compact summaries (simulator complete)
 - P38-10 · Backup and cross-device continuity (simulator complete, offline only)
-- P38-11 · Acceptance and repeat use
+- P38-11 · [Acceptance and repeat use](docs/P38_11_ACCEPTANCE.md) (simulator complete)
 
 ## Phase 36 · Product experience
 

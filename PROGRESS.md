@@ -2,6 +2,10 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-11 · Acceptance and repeat use
+
+[Acceptance report](docs/P38_11_ACCEPTANCE.md). 134 selected unit tests and 12 distinct UI tests passed across simulator runs, including both SE reading checks after removing the decorative printer on short layouts at accessibility text sizes. Four taps to save a draft and one to open an original from search. Each range found 11 of 12 known positive pairs with no false suggestions across five negatives. No device, spoken VoiceOver, volunteer or retention claims.
+
 ## P38-10 · Backup and cross-device continuity
 
 Versioned membership, pair exclusions and undo provenance now round-trip through encrypted backup. Added scoped purchase decisions to the DEBUG offline replica, with transaction checks for stale replay, concurrent changes, invalid memberships and retired receipts. Live iCloud remains off.

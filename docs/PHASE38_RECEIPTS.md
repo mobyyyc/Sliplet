@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 through P38-10 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-11 complete on simulator. Device and volunteer checks remain open. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -97,3 +97,5 @@ Implemented locally and in the DEBUG offline replica simulation. Live iCloud and
 ## P38-11 · Acceptance and repeat use
 
 Compare with P38-01 using five first-time volunteers when available. Proposed targets are four unaided successes in five for save and retrieval, no additional import steps, one tap from result to original and zero false saved confirmations. Measure second-day saves and successful later retrieval over 14 days with opt-in feedback, accounting for opportunities. No tracking SDK. Test VoiceOver, larger text, small screens, reduced motion and interrupted animations. Report suggestion precision, missed matches, false merges, processing time, memory and cancellation for each range. Require zero overwritten original fields, unintended merges, duplicate entries or lost exclusions. Keep real-world accuracy and retention unclaimed until measured.
+
+[Simulator results and pending volunteer protocol](P38_11_ACCEPTANCE.md). Both SE reading tests passed after the layout fix.
