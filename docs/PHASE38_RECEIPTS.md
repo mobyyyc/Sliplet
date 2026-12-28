@@ -1,6 +1,6 @@
 # Phase 38 · Everyday receipts and product history
 
-P38-01 through P38-09 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
+P38-01 through P38-10 complete on simulator. Remaining work is planned. Preserve the current import workflow. This supersedes the earlier save-before-review proposal and the Smart Shopping expansion. Keep the paper wallet and annual archive. No new home tab, tutorial carousel, points or automatic reminders. The two goals are to make everyday actions easier to understand and to connect the same product across receipts when the user asks.
 
 Treat different phones as a separate continuity requirement. The product history must already work on a single phone. Test cross-device behavior with fictional offline replicas before any live rollout.
 
@@ -86,7 +86,13 @@ After confirmation, every member opens the same History, preserving the original
 
 ## P38-10 · Backup and cross-device continuity
 
-Version group membership, explicit exclusions and undo provenance. Test encrypted export and independent restore, older archives without groups, partial restores, deleted receipts and changed lines. Keep missing references unresolved. Phase 41 does not currently transport purchase decisions. Extend its offline replica simulation to cover both existing mirrored links and new groups, with explicit account scope, membership validation, concurrent merge versus split, deletion markers and idempotent replay. Do not transfer credentials, original AI prompts or raw responses. Real iCloud remains blocked by Phase 41 gates. No live phone-to-phone promise.
+Implemented locally and in the DEBUG offline replica simulation. Live iCloud and physical device sync remain blocked by Phase 41 gates.
+
+- New edits write PurchaseLinks v2 inside the existing encrypted receipt. Version 1 remains readable. Removed pair and group IDs are retained per receipt. Undo marks the version reversed without saving an extra copy of the original. The in-session Undo button does not transfer to another device. Older app builds may reject v2 records.
+- Encrypted backup preserves the original receipt evidence and confirmed decisions. Additive restore keeps local edits. Missing peers, exclusions and changed revisions do not create confirmed History entries. A backup taken before a deletion still represents its original point in time on an empty, unenrolled device.
+- The simulated linked snapshot binds to the enrolled scope and requires matching receipt anchors, mirrored decisions, valid evidence and an agreed base. Conflicts stop the transaction for review. Replaying an identical snapshot is harmless. Receipt retirement and membership removals prevent stale link replay.
+- The linked payload contains decisions and references only for matching. No matching prompts, credentials or provider responses are included. The simulated receipt stream also omits stored cloud recognition response bodies while preserving originals locally.
+- 70 simulator tests passed using fictional data. The separate large-library and large-archive stress tests and the optional Foundation Models probe were excluded.
 
 ## P38-11 · Acceptance and repeat use
 

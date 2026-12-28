@@ -206,7 +206,12 @@ import XCTest
                                             eligible: rows).pairs.isEmpty)
         let undo = try XCTUnwrap(change.undo(after: after))
         let restored = try await store.applyPurchaseGroups(undo)
-        XCTAssertTrue(restored.values.allSatisfy { $0.purchaseLinks == nil })
+        for record in restored.values {
+            let links = try XCTUnwrap(record.purchaseLinks)
+            XCTAssertTrue(links.activeIDs.isEmpty)
+            XCTAssertEqual(links.undoOf, after[record.id]?.purchaseLinks?.id)
+            XCTAssertEqual(links.retired, after[record.id]?.purchaseLinks?.activeIDs)
+        }
         let chain = try (0...1).map { index in
             try XCTUnwrap(PurchaseShortlist(records: Array(records[index...index+1]), eligible: rows).pairs.first)
         }

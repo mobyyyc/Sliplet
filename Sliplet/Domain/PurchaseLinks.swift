@@ -46,13 +46,33 @@ struct PurchaseLinks: Codable, Equatable, Sendable {
     var id = UUID()
     var decisions: [PurchaseLinkDecision] = []
     var memberships: [PurchaseMembership]?
+    // Version 1 had no retirement information. A removal is local to this receipt,
+    // so separating one member never dissolves the group for the remaining members.
+    var retired: Set<UUID>?
+    var undoOf: UUID?
+
+    var activeIDs: Set<UUID> {
+        Set(decisions.map(\.id)).union((memberships ?? []).map(\.id))
+    }
+
+    mutating func advance(from old: Self?, undo: Bool = false) {
+        version = 2
+        id = UUID()
+        undoOf = undo ? old?.id : nil
+        let removed = (old?.activeIDs ?? []).subtracting(activeIDs)
+        let markers = (old?.retired ?? []).union(removed)
+        retired = markers.isEmpty ? nil : markers
+    }
 
     func groups(for evidence: PurchaseEvidence) -> Set<UUID> {
         Set((memberships ?? []).compactMap { $0.member == evidence ? $0.id : nil })
     }
 
     func validate(owner: ReceiptRecord) throws {
-        guard version == 1, decisions.count <= 1_000,
+        guard version == 2 || (version == 1 && retired == nil && undoOf == nil),
+              undoOf != id, (retired ?? []).isDisjoint(with: activeIDs),
+              activeIDs.count == decisions.count + (memberships?.count ?? 0),
+              decisions.count <= 1_000,
               Set(decisions.map(\.id)).count == decisions.count else {
             throw ReceiptValidationError.invalidEvidence
         }

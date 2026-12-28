@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## P38-10 · Backup and cross-device continuity
+
+Versioned membership, pair exclusions and undo provenance now round-trip through encrypted backup. Added scoped purchase decisions to the DEBUG offline replica, with transaction checks for stale replay, concurrent changes, invalid memberships and retired receipts. Live iCloud remains off.
+
+70 selected simulator tests passed across backup, recovery, purchase links and offline replicas. No live account, physical device or large-volume run. P38-11 awaits approval.
+
 ## P38-09 · History and compact summaries
 
 History includes confirmed group members across stores, keeps suggestions out of counts and shows recent verified price pairs. Manual search and correction work independently of AI. Original receipt links remain available.

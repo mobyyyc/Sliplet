@@ -302,6 +302,127 @@ import zlib
         XCTAssertEqual(zone.events.count, 1)
     }
 
+    func testPurchaseGroupsScopedReplayConflictAndUndo() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), b = try open(folder(), 2), c = try open(folder(), 3)
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        var records = [ReceiptRecord]()
+        for i in 0..<3 {
+            let (image, original, draft) = SyntheticSearchPreview.fixture(i, organized: true)
+            records.append(try await a.create(extraction: original, originalImage: image, mediaType: "image/png",
+                                              correction: draft.fields, review: .sourceReviewed))
+        }
+        let items = records.map { PurchaseEvidence(record: $0, lineID: $0.current.fields.items[0].id) }
+        let other = records.prefix(2).map { PurchaseEvidence(record: $0, lineID: $0.current.fields.items[1].id) }
+        let group = PurchaseGroupChoice(id: UUID(), members: items, verdict: .sameProduct)
+        let blocked = PurchaseGroupChoice(id: UUID(), members: other, verdict: .differentProduct)
+        let change = PurchaseGroupChange(choices: [group, blocked],
+            records: Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) }))
+        let after = try await a.applyPurchaseGroups(change)
+        let undo = try XCTUnwrap(change.undo(after: after))
+        let first = records[0].id, second = records[1].id
+        try await zone.send(a)
+        let generation = try await zone.publishLinks(a)
+        let published = try await a.replicaLinks(scope: zone.scope)
+        try await zone.fetch(b, limit: 1)
+        do { try await zone.fetchLinks(b); XCTFail() } catch ReceiptStoreError.editConflict {}
+        try await zone.fetch(b)
+        var malformed = published
+        malformed.scope = UUID().uuidString
+        do { try await b.applyLinks(scope: zone.scope, incoming: malformed, base: .init()); XCTFail() }
+        catch ReceiptStoreError.authenticationFailed {}
+        malformed = published
+        malformed.details[first]?.purchases?.decisions = []
+        do { try await b.applyLinks(scope: zone.scope, incoming: malformed, base: .init()); XCTFail() }
+        catch ReceiptStoreError.editConflict {}
+        malformed = published
+        malformed.details[first]?.purchases?.memberships = [.init(id: UUID(), member: items[0])]
+        do { try await b.applyLinks(scope: zone.scope, incoming: malformed, base: .init()); XCTFail() }
+        catch ReceiptStoreError.editConflict {}
+        let untouched = try await b.replicaLinks(scope: zone.scope)
+        XCTAssertTrue(untouched.details.isEmpty)
+        try await zone.fetchLinks(b)
+        try await zone.fetchLinks(b)
+        let replay = try await b.replicaLinks(scope: zone.scope)
+        XCTAssertEqual(replay, published)
+        try await zone.fetch(c)
+        try await zone.fetchLinks(c)
+        let split = try await b.savePurchaseLink(first: items[0], second: items[1],
+            expectedFirstLinks: after[first]?.purchaseLinks?.id, expectedSecondLinks: after[second]?.purchaseLinks?.id,
+            verdict: .differentProduct, separateSecond: true)
+        XCTAssertTrue(split[1].purchaseLinks?.retired?.contains(group.id) == true)
+        _ = try await a.applyPurchaseGroups(undo)
+        _ = try await zone.publishLinks(a, replacing: generation)
+        do { try await zone.fetchLinks(b, base: published); XCTFail() } catch ReceiptStoreError.editConflict {}
+        let retained = try await b.receipt(id: second)
+        XCTAssertEqual(retained?.purchaseLinks, split[1].purchaseLinks)
+        try await zone.fetchLinks(c, base: published)
+        try await zone.fetchLinks(c, base: published)
+        let cleared = try await c.replicaLinks(scope: zone.scope)
+        XCTAssertEqual(cleared.details[first]?.purchases?.retired, [group.id, blocked.id])
+        XCTAssertEqual(cleared.details[first]?.purchases?.undoOf, after[first]?.purchaseLinks?.id)
+        do { try await c.applyLinks(scope: zone.scope, incoming: published, base: cleared); XCTFail() }
+        catch ReceiptStoreError.editConflict {}
+    }
+
+    func testRetiredPurchaseCannotRejoinGroupOnReplayOrFreshDevice() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let source = try open(folder(), 1), peer = try open(folder(), 2), fresh = try open(folder(), 3)
+        _ = try await source.startOfflineReplica(scope: zone.scope)
+        var records = [ReceiptRecord]()
+        for index in 0..<2 {
+            let (image, extraction, draft) = SyntheticSearchPreview.fixture(index, organized: true)
+            records.append(try await source.create(extraction: extraction, originalImage: image, mediaType: "image/png",
+                                                   correction: draft.fields, review: .sourceReviewed))
+        }
+        let items = records.map { PurchaseEvidence(record: $0, lineID: $0.current.fields.items[0].id) }
+        let group = PurchaseGroupChoice(id: UUID(), members: items, verdict: .sameProduct)
+        let saved = try await source.applyPurchaseGroups(.init(choices: [group],
+            records: Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })))
+        let left = records[0].id, right = records[1].id
+        _ = try await source.savePurchaseLink(first: items[0], second: items[1],
+            expectedFirstLinks: saved[left]?.purchaseLinks?.id, expectedSecondLinks: saved[right]?.purchaseLinks?.id,
+            verdict: .sameProduct)
+        try await zone.send(source)
+        let generation = try await zone.publishLinks(source)
+        try await zone.fetch(peer)
+        try await zone.fetchLinks(peer)
+        let before = try await peer.replicaLinks(scope: zone.scope)
+        XCTAssertEqual(before.details[left]?.purchases?.decisions.first?.verdict, .sameProduct)
+        try await source.delete(id: right)
+        try await zone.send(source)
+        _ = try await zone.publishLinks(source, replacing: generation)
+        try await zone.fetch(peer)
+        try await zone.fetchLinks(peer, base: before)
+        try await zone.fetch(fresh)
+        try await zone.fetchLinks(fresh)
+        for client in [peer, fresh] {
+            let remaining = try await client.receipts()
+            XCTAssertEqual(remaining.map(\.id), [left])
+            XCTAssertTrue(PurchaseHistoryEntry.entries(for: items[0].endpoint, in: remaining).isEmpty)
+            let current = try await client.replicaLinks(scope: zone.scope)
+            do { try await client.applyLinks(scope: zone.scope, incoming: before, base: current); XCTFail() }
+            catch ReceiptStoreError.editConflict {}
+        }
+    }
+
+    func testReplicaDoesNotSendCloudResponseOrReplaceLocalOriginal() async throws {
+        let zone = try OfflineZone(directory: folder())
+        let a = try open(folder(), 1), b = try open(folder(), 2)
+        _ = try await a.startOfflineReplica(scope: zone.scope)
+        let fixture = SplitFixture.record(amounts: [100])
+        let original = ReceiptExtraction(capturedAt: Date(), recognizer: "Fictional", recognizerVersion: "1",
+            parser: ReceiptModelPayload.jsonParser, parserVersion: "1", rawOCR: [],
+            rawParserOutput: Data("fictional-private-response".utf8), fields: fixture.current.fields, issues: [])
+        let source = try await a.create(extraction: original, originalImage: SyntheticFixture.imageData(), mediaType: "image/png")
+        try await zone.send(a)
+        try await zone.fetch(b)
+        let copy = try await b.receipt(id: source.id)
+        XCTAssertEqual(copy?.original.rawParserOutput, Data())
+        let local = try await a.receipt(id: source.id)
+        XCTAssertEqual(local?.original, original)
+    }
+
     func testLinkedDataIsAtomicAndSchedulesStayLocal() async throws {
         let zone = try OfflineZone(directory: folder())
         let a = try open(folder(), 1), b = try open(folder(), 2)

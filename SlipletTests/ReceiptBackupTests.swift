@@ -63,6 +63,57 @@ import CryptoKit
         do { _ = try await prepare(url, password: override); XCTFail("Invalid archive accepted") }
         catch { if let expected { XCTAssertEqual(error as? ReceiptBackupError, expected) } }
     }
+    func testGroupBackupIndependentPartialAndLegacyRestore() async throws {
+        let source = try store(), fresh = try store(key: 2), partial = try store(key: 3)
+        var records = [ReceiptRecord](), images = [Data]()
+        for index in 0..<3 {
+            let (image, extraction, draft) = SyntheticSearchPreview.fixture(index, organized: true)
+            images.append(image)
+            records.append(try await source.create(extraction: extraction, originalImage: image,
+                mediaType: "image/png", correction: draft.fields, review: .sourceReviewed))
+        }
+        func restore(_ url: URL, into target: ReceiptStore) async throws {
+            let staged = try await prepare(url)
+            let preview = try await target.previewBackup(staged, permit: ReceiptOperationPermit())
+            _ = try await target.mergeBackup(staged, expected: preview, permit: ReceiptOperationPermit())
+        }
+        let first = records[0], second = records[1]
+        let rows = records.map { PurchaseEvidence(record: $0, lineID: $0.current.fields.items[0].id) }
+        let group = PurchaseGroupChoice(id: UUID(), members: rows, verdict: .sameProduct)
+        let excluded = PurchaseGroupChoice(id: UUID(), members: records.prefix(2).map {
+            PurchaseEvidence(record: $0, lineID: $0.current.fields.items[1].id)
+        }, verdict: .differentProduct)
+        let change = PurchaseGroupChange(choices: [group, excluded],
+            records: Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) }))
+        let saved = try await source.applyPurchaseGroups(change)
+        let archive = try await backup(source)
+        try await restore(archive, into: fresh)
+        let copies = try await fresh.receipts()
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: copies.map { ($0.id, $0) }), saved)
+        let one = try XCTUnwrap(saved[first.id])
+        try await restore(customArchive(records: [(one, images[0])]), into: partial)
+        let isolated = try await partial.receipts()
+        XCTAssertTrue(PurchaseHistoryEntry.entries(for: rows[0].endpoint, in: isolated).isEmpty)
+        var legacy = second
+        legacy.purchaseLinks = PurchaseLinks(version: 1)
+        try await restore(customArchive(records: [(legacy, images[1])]), into: partial)
+        var fields = second.current.fields
+        fields.items[0].description = "Fictional corrected variant"
+        let edited = try await partial.revise(id: second.id, expectedRevision: second.current.id, fields: fields)
+        try await restore(archive, into: partial)
+        let mixed = try await partial.receipts()
+        XCTAssertEqual(mixed.first { $0.id == second.id }, edited)
+        let entries = PurchaseHistoryEntry.entries(for: rows[0].endpoint, in: mixed)
+        XCTAssertEqual(entries.map(\.id), [rows[2].endpoint])
+        let undone = try await source.applyPurchaseGroups(XCTUnwrap(change.undo(after: saved)))
+        let cleared = try store(key: 4)
+        try await restore(backup(source), into: cleared)
+        try await restore(archive, into: cleared)
+        let afterReplay = try await cleared.receipts()
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: afterReplay.map { ($0.id, $0) }), undone)
+        XCTAssertEqual(undone[first.id]?.purchaseLinks?.retired, [group.id, excluded.id])
+    }
+
     func testCrossKeyRoundTripPreservesOriginalRevisionsGuidanceOrganizationAndExactSplit() async throws {
         let source = try store(), destination = try store(key: 0x72)
         let destinationDirectory = await destination.directory

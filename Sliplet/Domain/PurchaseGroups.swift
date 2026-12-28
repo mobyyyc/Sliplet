@@ -39,9 +39,9 @@ struct PurchaseGroupChange: Sendable {
                   old.refundLink == record.refundLink, old.positiveRefundConfirmed == record.positiveRefundConfirmed,
                   old.organization == record.organization else { throw ReceiptStoreError.editConflict }
             if let restore {
-                result[id]?.purchaseLinks = restore[id]?.purchaseLinks
-                // A new token prevents an earlier editor from committing against restored links.
-                result[id]?.purchaseLinks?.id = UUID()
+                var links = restore[id]?.purchaseLinks ?? PurchaseLinks()
+                links.advance(from: record.purchaseLinks, undo: true)
+                result[id]?.purchaseLinks = links
             }
         }
         if restore != nil { return result }
@@ -83,7 +83,6 @@ struct PurchaseGroupChange: Sendable {
             for member in members {
                 let key = member.endpoint.receiptID
                 var links = result[key]?.purchaseLinks ?? PurchaseLinks()
-                links.id = UUID()
                 if choice.verdict == .sameProduct {
                     if links.memberships == nil { links.memberships = [] }
                     links.memberships?.append(.init(id: choice.id, member: member))
@@ -91,6 +90,7 @@ struct PurchaseGroupChange: Sendable {
                     links.decisions.append(.init(id: choice.id, first: members[0], second: members[1],
                                                  verdict: .differentProduct, pack: .unknown))
                 }
+                links.advance(from: current[key]?.purchaseLinks)
                 result[key]?.purchaseLinks = links
             }
         }

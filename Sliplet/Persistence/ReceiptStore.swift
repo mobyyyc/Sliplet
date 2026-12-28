@@ -764,7 +764,8 @@ actor ReceiptStore {
                 left.decisions.append(decision)
                 right.decisions.append(decision)
             }
-            left.id = UUID(); right.id = UUID()
+            left.advance(from: a.purchaseLinks)
+            right.advance(from: b.purchaseLinks)
             a.purchaseLinks = left; b.purchaseLinks = right
             if let priceEvidence {
                 _ = try PurchasePriceComparison.compare(a, line: first.endpoint.lineID,
@@ -1578,6 +1579,17 @@ extension ReceiptStore {
         return position
     }
 
+    // Cloud recognition response bodies stay on the originating device.
+    private func replicaOriginal(_ original: ReceiptExtraction) -> ReceiptExtraction {
+        guard [ReceiptModelPayload.jsonParser, ReceiptModelPayload.geminiParser].contains(original.parser) else {
+            return original
+        }
+        return ReceiptExtraction(capturedAt: original.capturedAt, recognizer: original.recognizer,
+            recognizerVersion: original.recognizerVersion, parser: original.parser, parserVersion: original.parserVersion,
+            rawOCR: original.rawOCR, rawParserOutput: Data(), fields: original.fields, issues: original.issues,
+            readingEvidence: original.readingEvidence)
+    }
+
     func nextReplicaChange(scope: String) throws -> ReceiptRecord? {
         try database.transaction {
             _ = try replicaPosition(scope)
@@ -1589,7 +1601,7 @@ extension ReceiptStore {
             guard case .text(let raw) = row[0], let id = UUID(uuidString: raw),
                   let record = try load(id) else { throw ReceiptStoreError.corruptStore }
             return ReceiptRecord(id: id, createdAt: record.createdAt, updatedAt: record.updatedAt,
-                                 original: record.original, asset: record.asset, revisions: record.revisions)
+                                 original: replicaOriginal(record.original), asset: record.asset, revisions: record.revisions)
         }
     }
 
@@ -1606,7 +1618,8 @@ extension ReceiptStore {
         try database.transaction {
             let previous = try replicaPosition(scope)
             guard position > previous else { return }
-            guard position == previous + 1, record.organization == nil, record.splitPlan == nil,
+            guard position == previous + 1, replicaOriginal(record.original) == record.original,
+                  record.organization == nil, record.splitPlan == nil,
                   record.purchaseLinks == nil, record.refundLink == nil, record.positiveRefundConfirmed == nil
             else { throw ReceiptStoreError.editConflict }
             try Self.validateBackupEntry(record, bytes: bytes)
@@ -1617,15 +1630,15 @@ extension ReceiptStore {
                 }
             } else if let local {
                 try Self.verifyAsset(local, db: database, cipher: cipher)
-                guard local.asset == record.asset, local.original == record.original, local.createdAt == record.createdAt
+                guard local.asset == record.asset, replicaOriginal(local.original) == record.original, local.createdAt == record.createdAt
                 else { throw ReceiptStoreError.editConflict }
                 if !local.revisions.starts(with: record.revisions) {
                     if try load(record.id) != nil, record.revisions.starts(with: local.revisions),
-                       local.splitPlan == nil, local.purchaseLinks == nil, local.refundLink == nil,
+                       local.splitPlan == nil, local.purchaseLinks?.activeIDs.isEmpty != false, local.refundLink == nil,
                        local.positiveRefundConfirmed == nil, try savedEdit(for: record.id) == nil,
                        try !needsReview(record.id) {
-                        var merged = record
-                        merged.organization = local.organization
+                        let merged = ReceiptRecord(id: record.id, createdAt: record.createdAt, updatedAt: record.updatedAt,
+                            original: local.original, asset: record.asset, revisions: record.revisions, organization: local.organization, purchaseLinks: local.purchaseLinks)
                         try database.run("UPDATE receipts SET payload=?, updated_at=? WHERE id=?",
                             [.blob(try encode(merged)), .integer(try Self.milliseconds(merged.updatedAt)), .text(merged.id.uuidString)])
                     } else {
@@ -1646,6 +1659,8 @@ extension ReceiptStore {
     struct ReplicaRemoval: Codable, Sendable, Equatable {
         let id, asset: UUID
         let history: [UUID]
+        var purchaseVersion: UUID?
+        var groups: Set<UUID>?
 
         func covers(_ record: ReceiptRecord) -> Bool {
             id == record.id && asset == record.asset.id && history.starts(with: record.revisions.map(\.id))
@@ -1706,7 +1721,9 @@ extension ReceiptStore {
 
     private func markReplicaDeletion(_ id: UUID) throws {
         guard try hasReplica(), try deletion(id) == nil, let record = try load(id, includingDeleted: true) else { return }
-        try retire(.init(id: id, asset: record.asset.id, history: record.revisions.map(\.id)), pending: true)
+        try retire(.init(id: id, asset: record.asset.id, history: record.revisions.map(\.id),
+                         purchaseVersion: record.purchaseLinks?.id,
+                         groups: record.purchaseLinks?.memberships.map { Set($0.map(\.id)) }), pending: true)
     }
 
     func pendingRemovals(scope: String) throws -> [ReplicaRemoval] {
@@ -1729,7 +1746,7 @@ extension ReceiptStore {
             }
             try retire(marker, pending: false)
             guard let local = try load(id, includingDeleted: true) else { return }
-            if try !marker.covers(local) || savedEdit(for: id) != nil || needsReview(id) {
+            if try !marker.covers(local) || local.purchaseLinks?.id != marker.purchaseVersion || savedEdit(for: id) != nil || needsReview(id) {
                 try saveReview(.init(local: local, incoming: nil, removed: marker), position: 0)
             } else if try load(id) != nil {
                 _ = try trashInsideTransaction([local], now: .now, permit: ReceiptOperationPermit())
@@ -1750,15 +1767,17 @@ extension ReceiptStore {
             var confirmed: Bool?
             var deadline: ReceiptDate?
             var handled: Date?
+            var purchases: PurchaseLinks?
         }
+        var scope: String?
         var anchors: [UUID: Anchor] = [:]
         var details: [UUID: Details] = [:]
         var wallets: [ReceiptWalletCollection] = []
         var shopping = ShoppingList()
     }
 
-    private func linkedSnapshot() throws -> ReplicaLinks {
-        var result = ReplicaLinks()
+    private func linkedSnapshot(scope: String) throws -> ReplicaLinks {
+        var result = ReplicaLinks(scope: scope)
         result.wallets = try walletCollections()
         result.shopping = try shoppingList()
         let reminders = try returnReminders()
@@ -1768,7 +1787,7 @@ extension ReceiptStore {
             else { throw ReceiptStoreError.editConflict }
             result.anchors[id] = .init(asset: record.asset.id, revision: record.current.id, digest: record.asset.sha256)
             let detail = ReplicaLinks.Details(split: record.splitPlan, refund: record.refundLink,
-                confirmed: record.positiveRefundConfirmed, deadline: reminders[id]?.returnBy, handled: reminders[id]?.handledAt)
+                confirmed: record.positiveRefundConfirmed, deadline: reminders[id]?.returnBy, handled: reminders[id]?.handledAt, purchases: record.purchaseLinks)
             if detail != .init() { result.details[id] = detail }
         }
         return result
@@ -1777,19 +1796,93 @@ extension ReceiptStore {
     func replicaLinks(scope: String) throws -> ReplicaLinks {
         try database.transaction {
             _ = try replicaPosition(scope)
-            return try linkedSnapshot()
+            return try linkedSnapshot(scope: scope)
+        }
+    }
+
+    // Validate the whole graph before replacing even one encrypted receipt.
+    private func validatePurchaseReplica(_ incoming: ReplicaLinks, replacing local: ReplicaLinks) throws {
+        var groups: [UUID: Set<Data>] = [:]
+        var pairIDs: [UUID: PurchaseLinkDecision] = [:]
+        var retired = Set<UUID>()
+        for id in Set(local.details.keys).union(incoming.details.keys) {
+            let previous = local.details[id]?.purchases
+            let next = incoming.details[id]?.purchases
+            if let previous, previous != next {
+                guard let next, next.version == 2, next.id != previous.id else { throw ReceiptStoreError.editConflict }
+                let active = next.activeIDs
+                let decisions = Dictionary(next.decisions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let members = Dictionary((next.memberships ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                guard (previous.retired ?? []).isSubset(of: next.retired ?? []),
+                      previous.activeIDs.subtracting(active).isSubset(of: next.retired ?? []),
+                      previous.decisions.allSatisfy({ !active.contains($0.id) || decisions[$0.id] == $0 }),
+                      (previous.memberships ?? []).allSatisfy({ !active.contains($0.id) || members[$0.id] == $0 })
+                else { throw ReceiptStoreError.editConflict }
+            }
+            guard let links = next else { continue }
+            guard let owner = try load(id) else { throw ReceiptStoreError.editConflict }
+            try links.validate(owner: owner)
+            retired.formUnion(links.retired ?? [])
+            for membership in links.memberships ?? [] {
+                let member = membership.member
+                guard member.matches(owner),
+                      incoming.details[id]?.refund == nil, incoming.details[id]?.confirmed != true,
+                      let item = owner.current.fields.items.first(where: { $0.id == member.endpoint.lineID }),
+                      (item.amount?.minorUnits ?? 0) > 0, !item.sourceLineIDs.isEmpty,
+                      Set(item.sourceLineIDs).isSubset(of: Set(owner.original.rawOCR.map(\.id))),
+                      groups[membership.id, default: []].insert(member.assetHash).inserted else {
+                    throw ReceiptStoreError.editConflict
+                }
+            }
+            for decision in links.decisions {
+                let peer = decision.first.endpoint.receiptID == id ? decision.second : decision.first
+                let otherID = peer.endpoint.receiptID
+                if let marker = try deletion(otherID), marker.history.contains(peer.revisionID) { continue }
+                guard let mirror = incoming.details[otherID]?.purchases, mirror.decisions.contains(decision),
+                      let peerAnchor = incoming.anchors[otherID], peerAnchor.digest == peer.assetHash,
+                      pairIDs[decision.id] == nil || pairIDs[decision.id] == decision else {
+                    throw ReceiptStoreError.editConflict
+                }
+                pairIDs[decision.id] = decision
+                if decision.verdict == .differentProduct {
+                    let source = decision.first.endpoint.receiptID == id ? decision.first : decision.second
+                    // Exclusions survive revisions. Check endpoint identity, even on old evidence.
+                    let ownGroups = (links.memberships ?? []).filter { $0.member.endpoint == source.endpoint }
+                    let peerGroups = (mirror.memberships ?? []).filter { $0.member.endpoint == peer.endpoint }
+                    guard Set(ownGroups.map(\.id)).isDisjoint(with: peerGroups.map(\.id)) else {
+                        throw ReceiptStoreError.editConflict
+                    }
+                }
+            }
+        }
+        guard Set(groups.keys).isDisjoint(with: pairIDs.keys) else { throw ReceiptStoreError.editConflict }
+        let singletons = Set(groups.compactMap { $0.value.count == 1 ? $0.key : nil })
+        if !singletons.isSubset(of: retired) {
+            for row in try database.run("SELECT id FROM replica_removed") {
+                guard case .text(let raw) = row[0], let id = UUID(uuidString: raw) else { throw ReceiptStoreError.corruptStore }
+                retired.formUnion(try deletion(id)?.groups ?? [])
+            }
+            guard singletons.isSubset(of: retired) else { throw ReceiptStoreError.editConflict }
         }
     }
 
     func applyLinks(scope: String, incoming: ReplicaLinks, base: ReplicaLinks) throws {
         try database.transaction {
             _ = try replicaPosition(scope)
-            let local = try linkedSnapshot()
+            let local = try linkedSnapshot(scope: scope)
+            guard incoming.scope == scope, base == ReplicaLinks() || base.scope == scope else {
+                throw ReceiptStoreError.authenticationFailed
+            }
             if local == incoming { return }
-            guard local.anchors == incoming.anchors, local.details == base.details,
+            var agreed = base.details
+            for id in base.details.keys where local.anchors[id] == nil {
+                if try deletion(id) != nil { agreed.removeValue(forKey: id) }
+            }
+            guard local.anchors == incoming.anchors, local.details == agreed,
                   local.wallets == base.wallets, local.shopping == base.shopping,
                   incoming.shopping.isValid, Set(incoming.details.keys).isSubset(of: local.anchors.keys)
             else { throw ReceiptStoreError.editConflict }
+            try validatePurchaseReplica(incoming, replacing: local)
             var checked = [ReceiptWalletCollection]()
             for wallet in incoming.wallets {
                 let exclusions = wallet.excludedReceipts ?? []
@@ -1810,6 +1903,7 @@ extension ReceiptStore {
             for id in Set(local.details.keys).union(incoming.details.keys) {
                 guard var record = try load(id) else { throw ReceiptStoreError.editConflict }
                 let detail = incoming.details[id] ?? .init()
+                record.purchaseLinks = detail.purchases
                 record.splitPlan = detail.split
                 record.refundLink = detail.refund
                 record.positiveRefundConfirmed = detail.confirmed
