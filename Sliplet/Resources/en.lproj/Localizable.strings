@@ -256,11 +256,11 @@
 "Copy" = "Copy";
 "Could not save aggregate debug results." = "Could not save aggregate debug results.";
 "Couldn’t add files" = "Couldn’t add files";
+"Couldn’t delete receipts" = "Couldn’t delete receipts";
 "Couldn’t delete wallet" = "Couldn’t delete wallet";
 "Couldn’t discard this waiting receipt. Try again." = "Couldn’t discard this waiting receipt. Try again.";
 "Couldn’t link refund" = "Couldn’t link refund";
 "Couldn’t load Recently Deleted." = "Couldn’t load Recently Deleted.";
-"Couldn’t move receipts" = "Couldn’t move receipts";
 "Couldn’t open draft" = "Couldn’t open draft";
 "Couldn’t open the editing copy. Reopen this receipt to try again." = "Couldn’t open the editing copy. Reopen this receipt to try again.";
 "Couldn’t open the new photo. Your unfinished import is still here." = "Couldn’t open the new photo. Your unfinished import is still here.";
@@ -297,12 +297,14 @@
 "Deadlines" = "Deadlines";
 "Decision" = "Decision";
 "Delete" = "Delete";
+"Delete %lld receipts?" = "Delete %lld receipts?";
 "Delete permanently" = "Delete permanently";
 "Delete receipt" = "Delete receipt";
 "Delete receipt?" = "Delete receipt?";
 "Delete selected cover" = "Delete selected cover";
 "Delete wallet" = "Delete wallet";
 "Delete wallet?" = "Delete wallet?";
+"Deleted receipts and their originals stay in Recently Deleted for 30 days. This won’t free up space immediately." = "Deleted receipts and their originals stay in Recently Deleted for 30 days. This won’t free up space immediately.";
 "Deposit" = "Deposit";
 "Deselect all" = "Deselect all";
 "Details" = "Details";
@@ -505,9 +507,7 @@
 "Month" = "Month";
 "More options" = "More options";
 "Move" = "Move";
-"Move %lld to Recently Deleted?" = "Move %lld to Recently Deleted?";
 "Move to Recently Deleted" = "Move to Recently Deleted";
-"Move to Recently Deleted (%lld)" = "Move to Recently Deleted (%lld)";
 "Move to Recently Deleted?" = "Move to Recently Deleted?";
 "Moved to Recently Deleted" = "Moved to Recently Deleted";
 "Moved to Recently Deleted for 30 days." = "Moved to Recently Deleted for 30 days.";
@@ -543,7 +543,7 @@
 "No receipts here" = "No receipts here";
 "No receipts match" = "No receipts match";
 "No receipts to review" = "No receipts to review";
-"No receipts were moved. Reopen Storage and try again." = "No receipts were moved. Reopen Storage and try again.";
+"No receipts were deleted. Reopen Storage and try again." = "No receipts were deleted. Reopen Storage and try again.";
 "No recently deleted receipts" = "No recently deleted receipts";
 "No recognized text. Compare against the original image." = "No recognized text. Compare against the original image.";
 "No refunds linked" = "No refunds linked";
@@ -756,7 +756,6 @@
 "Recognition data saved. Keep its password separately." = "Recognition data saved. Keep its password separately.";
 "Recognized lines" = "Recognized lines";
 "Recorded total" = "Recorded total";
-"Recover these receipts and originals for 30 days in Settings. This won’t free space immediately." = "Recover these receipts and originals for 30 days in Settings. This won’t free space immediately.";
 "Refresh" = "Refresh";
 "Refresh models" = "Refresh models";
 "Refund" = "Refund";

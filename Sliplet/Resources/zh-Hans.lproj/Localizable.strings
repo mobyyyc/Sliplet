@@ -256,11 +256,11 @@
 "Copy" = "复制";
 "Could not save aggregate debug results." = "无法保存调试汇总结果。";
 "Couldn’t add files" = "无法添加文件";
+"Couldn’t delete receipts" = "无法删除收据";
 "Couldn’t delete wallet" = "无法删除钱包";
 "Couldn’t discard this waiting receipt. Try again." = "无法丢弃这张待处理收据。请重试。";
 "Couldn’t link refund" = "无法关联退款";
 "Couldn’t load Recently Deleted." = "无法载入“最近删除”。";
-"Couldn’t move receipts" = "无法移动收据";
 "Couldn’t open draft" = "无法打开草稿";
 "Couldn’t open the editing copy. Reopen this receipt to try again." = "无法打开编辑副本。请重新打开这张收据再试。";
 "Couldn’t open the new photo. Your unfinished import is still here." = "无法打开新照片。未完成的导入仍保留。";
@@ -297,12 +297,14 @@
 "Deadlines" = "截止日期";
 "Decision" = "决定";
 "Delete" = "删除";
+"Delete %lld receipts?" = "删除 %lld 张收据？";
 "Delete permanently" = "永久删除";
 "Delete receipt" = "删除收据";
 "Delete receipt?" = "删除收据？";
 "Delete selected cover" = "删除选中的遮挡";
 "Delete wallet" = "删除钱包";
 "Delete wallet?" = "删除钱包？";
+"Deleted receipts and their originals stay in Recently Deleted for 30 days. This won’t free up space immediately." = "删除后，收据和原件会在“最近删除”中保留 30 天，期间可以恢复。此操作不会立即释放空间。";
 "Deposit" = "押金";
 "Deselect all" = "取消全选";
 "Details" = "详情";
@@ -505,9 +507,7 @@
 "Month" = "月份";
 "More options" = "更多选项";
 "Move" = "移动";
-"Move %lld to Recently Deleted?" = "将 %lld 项移到“最近删除”？";
 "Move to Recently Deleted" = "移到最近删除";
-"Move to Recently Deleted (%lld)" = "移到最近删除（%lld）";
 "Move to Recently Deleted?" = "移到最近删除？";
 "Moved to Recently Deleted" = "已移到最近删除";
 "Moved to Recently Deleted for 30 days." = "已移至“最近删除”，保留 30 天。";
@@ -543,7 +543,7 @@
 "No receipts here" = "这里还没有收据";
 "No receipts match" = "没有匹配的收据";
 "No receipts to review" = "没有待审核的收据";
-"No receipts were moved. Reopen Storage and try again." = "未移动任何收据。请重新打开“存储空间”后重试。";
+"No receipts were deleted. Reopen Storage and try again." = "未删除任何收据。请重新打开“储存空间”后重试。";
 "No recently deleted receipts" = "没有最近删除的收据";
 "No recognized text. Compare against the original image." = "未识别到文字。请对照原图。";
 "No refunds linked" = "尚未关联退款";
@@ -756,7 +756,6 @@
 "Recognition data saved. Keep its password separately." = "识别数据已保存。请单独保管密码。";
 "Recognized lines" = "已识别行";
 "Recorded total" = "已记录的总额";
-"Recover these receipts and originals for 30 days in Settings. This won’t free space immediately." = "30 天内可在设置中恢复收据和原件。此操作不会立即释放空间。";
 "Refresh" = "刷新";
 "Refresh models" = "刷新模型";
 "Refund" = "退款";

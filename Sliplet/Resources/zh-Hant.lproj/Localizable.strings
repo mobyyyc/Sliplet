@@ -256,11 +256,11 @@
 "Copy" = "複製";
 "Could not save aggregate debug results." = "無法儲存調試匯總結果。";
 "Couldn’t add files" = "無法加入檔案";
+"Couldn’t delete receipts" = "無法刪除收據";
 "Couldn’t delete wallet" = "無法刪除錢包";
 "Couldn’t discard this waiting receipt. Try again." = "無法丟棄這張待處理收據。請重試。";
 "Couldn’t link refund" = "無法關聯退款";
 "Couldn’t load Recently Deleted." = "無法載入“最近刪除”。";
-"Couldn’t move receipts" = "無法移動收據";
 "Couldn’t open draft" = "無法打開草稿";
 "Couldn’t open the editing copy. Reopen this receipt to try again." = "無法打開編輯副本。請重新打開這張收據再試。";
 "Couldn’t open the new photo. Your unfinished import is still here." = "無法打開新照片。未完成的匯入仍保留。";
@@ -297,12 +297,14 @@
 "Deadlines" = "截止日期";
 "Decision" = "決定";
 "Delete" = "刪除";
+"Delete %lld receipts?" = "刪除 %lld 張收據？";
 "Delete permanently" = "永久刪除";
 "Delete receipt" = "刪除收據";
 "Delete receipt?" = "刪除收據？";
 "Delete selected cover" = "刪除選中的遮擋";
 "Delete wallet" = "刪除錢包";
 "Delete wallet?" = "刪除錢包？";
+"Deleted receipts and their originals stay in Recently Deleted for 30 days. This won’t free up space immediately." = "刪除後，收據和原件會在「最近刪除」中保留 30 天，期間可以復原。此操作不會立即釋放空間。";
 "Deposit" = "押金";
 "Deselect all" = "取消全選";
 "Details" = "詳情";
@@ -505,9 +507,7 @@
 "Month" = "月份";
 "More options" = "更多選項";
 "Move" = "移動";
-"Move %lld to Recently Deleted?" = "將 %lld 項移到“最近刪除”？";
 "Move to Recently Deleted" = "移到最近刪除";
-"Move to Recently Deleted (%lld)" = "移到最近刪除（%lld）";
 "Move to Recently Deleted?" = "移到最近刪除？";
 "Moved to Recently Deleted" = "已移到最近刪除";
 "Moved to Recently Deleted for 30 days." = "已移至“最近刪除”，保留 30 天。";
@@ -543,7 +543,7 @@
 "No receipts here" = "這裡還沒有收據";
 "No receipts match" = "沒有匹配的收據";
 "No receipts to review" = "沒有待審核的收據";
-"No receipts were moved. Reopen Storage and try again." = "未移動任何收據。請重新打開“儲存空間”後重試。";
+"No receipts were deleted. Reopen Storage and try again." = "未刪除任何收據。請重新開啟「儲存空間」後再試。";
 "No recently deleted receipts" = "沒有最近刪除的收據";
 "No recognized text. Compare against the original image." = "未辨識到文字。請對照原圖。";
 "No refunds linked" = "尚未關聯退款";
@@ -756,7 +756,6 @@
 "Recognition data saved. Keep its password separately." = "辨識資料已儲存。請單獨保管密碼。";
 "Recognized lines" = "已辨識行";
 "Recorded total" = "已記錄的總額";
-"Recover these receipts and originals for 30 days in Settings. This won’t free space immediately." = "30 天內可在設定中恢復收據和原件。此操作不會立即釋放空間。";
 "Refresh" = "刷新";
 "Refresh models" = "刷新模型";
 "Refund" = "退款";

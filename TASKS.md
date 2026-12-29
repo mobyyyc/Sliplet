@@ -4,6 +4,8 @@
 
 ## Phase 43 · Everyday Refinement
 
+Storage follow-up complete. Use a short Delete action and a count-aware confirmation explaining Recently Deleted.
+
 [Completed on Simulator · scope, measurements and device checks](docs/PHASE43_EVERYDAY_REFINEMENT.md)
 
 - P43-01 · Consistent operation feedback and undo.

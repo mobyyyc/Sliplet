@@ -4,6 +4,8 @@
 
 ## Phase 43 · Everyday Refinement
 
+Storage selection now uses the shared glass capsule and action bar. The confirmation explains 30-day retention and delayed storage recovery. Reviewed before/after Simulator screenshots and passed the storage UI test for no selection, one and two receipts, cancellation, deletion and opening the remaining receipt.
+
 Wallet paging follow-up. The indicator and selection feedback now follow the visible midpoint during dragging and settling. A three percentage point return margin prevents chatter. Three Simulator tests cover the boundary, release, cancellation, interruption, reversal, edge resistance and Reduce Motion. Physical haptic timing remains unverified.
 
 [Implementation and verification](docs/PHASE43_EVERYDAY_REFINEMENT.md). Added a single cold-launch paper rise, revised release motion and tested two populated wallets. Added contextual undo, keyboard traversal, accessible amount layouts, camera interruption handling and English, Simplified Chinese and Traditional Chinese resources. Reused sorted search results for the wallet and exercised up to 10,000 fictional records.

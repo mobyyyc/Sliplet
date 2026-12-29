@@ -25,13 +25,29 @@ import XCTest
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
         XCTAssertEqual(rows.count, 3)
         app.buttons["Select"].tap()
+        let delete = app.buttons["storageTrashSelection"]
+        XCTAssertFalse(delete.isEnabled)
         rows.element(boundBy: 0).tap()
+        XCTAssertEqual(delete.label, "Delete")
+        XCTAssertGreaterThanOrEqual(delete.frame.height.rounded(), 44)
+        delete.tap()
+        XCTAssertTrue(app.alerts["Delete receipt?"].waitForExistence(timeout: 4))
+        app.alerts.buttons["Cancel"].tap()
         rows.element(boundBy: 1).tap()
-        app.buttons["storageTrashSelection"].tap()
+        let selection = XCTAttachment(screenshot: app.screenshot())
+        selection.name = "Storage selection"
+        selection.lifetime = .keepAlways
+        add(selection)
+        delete.tap()
         app.alerts.buttons["Cancel"].tap()
         XCTAssertEqual(rows.count, 3)
-        app.buttons["storageTrashSelection"].tap()
-        app.alerts.buttons["Move"].tap()
+        delete.tap()
+        XCTAssertTrue(app.alerts["Delete 2 receipts?"].waitForExistence(timeout: 4))
+        let dialog = XCTAttachment(screenshot: app.screenshot())
+        dialog.name = "Storage delete confirmation"
+        dialog.lifetime = .keepAlways
+        add(dialog)
+        app.alerts.buttons["Delete"].tap()
         XCTAssertTrue(app.buttons["Select"].waitForExistence(timeout: 8))
         XCTAssertEqual(rows.count, 1)
         rows.firstMatch.tap()

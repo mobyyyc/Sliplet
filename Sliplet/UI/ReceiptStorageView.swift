@@ -187,22 +187,29 @@ private struct LargestReceiptsView: View {
                     .disabled(ordered.isEmpty)
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaBar(edge: .bottom) {
             if selecting {
-                Button("Move to Recently Deleted (\(selected.count))", role: .destructive) {
+                Button(role: .destructive) {
                     pending = ordered.filter { selected.contains($0.id) }
-                }.buttonStyle(.borderedProminent).tint(.red).disabled(selected.isEmpty)
-                    .padding().accessibilityIdentifier("storageTrashSelection")
+                } label: {
+                    Text("Delete").fontWeight(.semibold).padding(.horizontal, 14)
+                }
+                .buttonStyle(ReceiptSecondaryStyle())
+                .tint(.red)
+                .disabled(selected.isEmpty || workspace.saving)
+                .accessibilityIdentifier("storageTrashSelection")
+                .modifier(ReceiptActionBarLayout())
             }
         }
-        .alert("Move \(pending.count) to Recently Deleted?", isPresented: Binding(
+        .alert(pending.count == 1 ? "Delete receipt?" : "Delete \(pending.count) receipts?", isPresented: Binding(
             get: { !pending.isEmpty }, set: { if !$0 { pending = [] } }
         ), presenting: pending) { records in
-            Button("Move", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 Task {
                     do {
                         try await workspace.trashFromStorage(records)
-                        ordered.removeAll { selected.contains($0.id) }
+                        let deleted = Set(records.map(\.id))
+                        ordered.removeAll { deleted.contains($0.id) }
                         selected.removeAll()
                         selecting = false
                     } catch { failed = true }
@@ -210,10 +217,10 @@ private struct LargestReceiptsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("Recover these receipts and originals for 30 days in Settings. This won’t free space immediately.")
+            Text("Deleted receipts and their originals stay in Recently Deleted for 30 days. This won’t free up space immediately.")
         }
-        .alert("Couldn’t move receipts", isPresented: $failed) {
+        .alert("Couldn’t delete receipts", isPresented: $failed) {
             Button("OK", role: .cancel) {}
-        } message: { Text("No receipts were moved. Reopen Storage and try again.") }
+        } message: { Text("No receipts were deleted. Reopen Storage and try again.") }
     }
 }
