@@ -178,7 +178,7 @@ struct ReceiptReviewView: View {
         if target == .currency, let details = pending.first(where: { $0.id == "receipt" }) { return details }
         if let line = requiredLine(for: target) { return .forLine(line) }
         if target == .subtotal || target == .total {
-            let title = target == .subtotal ? "Check the subtotal" : "Check the total"
+            let title = target == .subtotal ? String(localized: "Check the subtotal") : String(localized: "Check the total")
             return ReceiptReviewGuidance(id: "summary", title: title,
                 message: "Compare the printed amounts with the original receipt.",
                 target: target == .subtotal ? .subtotal : .total, sourceLineIDs: [], requiresCorrection: true)
@@ -610,7 +610,7 @@ struct ReceiptPaper: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     reviewRow(.receipt, identifier: "reviewPaperMerchant") {
-                        Text(fields.merchant ?? "Merchant missing")
+                        Text(fields.merchant ?? String(localized: "Merchant missing"))
                             .font(.title2.bold())
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("receiptPaperMerchant")
@@ -671,7 +671,7 @@ struct ReceiptPaper: View {
             Divider()
             VStack(alignment: .leading, spacing: rowSpacing) {
                 reviewRow(.subtotal, identifier: "reviewPaperSubtotal") {
-                    amountRow("Subtotal", fields.subtotal, raw: input?.subtotalNotPrinted == true ? "Not printed" : input?.subtotal)
+                    amountRow(String(localized: "Subtotal"), fields.subtotal, raw: input?.subtotalNotPrinted == true ? String(localized: "Not printed") : input?.subtotal)
                         .fontWeight(.semibold)
                         .frame(minHeight: minimumRowHeight)
                 }
@@ -683,7 +683,7 @@ struct ReceiptPaper: View {
             .font(.subheadline)
             SlipPerforation()
             reviewRow(.total, identifier: "reviewPaperTotal") {
-                amountRow("Total", fields.total, raw: input?.total)
+                amountRow(String(localized: "Total"), fields.total, raw: input?.total)
                     .font(.title2.bold()).accessibilityIdentifier("receiptPaperTotal")
             }
         }
@@ -745,13 +745,20 @@ struct ReceiptPaper: View {
         return VStack(alignment: .leading, spacing: detailSpacing) {
             editableRow(item.id) {
                 VStack(alignment: .leading, spacing: detailSpacing) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+                    layout {
                         Text(item.paperName)
                             .fontWeight(.medium)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(minWidth: 48, maxWidth: .infinity, alignment: .leading)
-                        if isTaxed { taxBadge.fixedSize() }
-                        itemPrice(item.amount, lineID: item.id).fontWeight(.medium)
+                        HStack(spacing: 6) {
+                            if typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                            if isTaxed { taxBadge.fixedSize() }
+                            itemPrice(item.amount, lineID: item.id).fontWeight(.medium)
+                        }
+                        .layoutPriority(1)
                     }
                     if !details.isEmpty {
                         Text(details.replacingOccurrences(of: "Quantity ", with: "Qty ", options: .anchored))
@@ -814,14 +821,14 @@ struct ReceiptPaper: View {
     }
     private func adjustmentTitle(_ adjustment: ReceiptAdjustment) -> String {
         switch adjustment.kind {
-        case .tax: return "Tax"
-        case .tip: return "Tip"
-        case .deposit: return "Deposit"
+        case .tax: return String(localized: "Tax")
+        case .tip: return String(localized: "Tip")
+        case .deposit: return String(localized: "Deposit")
         case .discount:
             let label = adjustment.label ?? ""
             let loyalty = label.range(of: #"\b(?:loyalty|members?|membership|rewards?|points)\b"#,
                                       options: [.regularExpression, .caseInsensitive]) != nil
-            return loyalty ? "Loyalty discount" : "Discount"
+            return loyalty ? String(localized: "Loyalty discount") : String(localized: "Discount")
         case .other: return adjustment.label ?? "Other charge"
         }
     }
@@ -859,9 +866,11 @@ struct ReceiptPaper: View {
         }
     }
     private func amountRow(_ name: String, _ value: ReceiptMoney?, raw: String? = nil, secondary: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        return layout {
             Text(name)
-                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.72 : 1)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             ReceiptPaperAmount(text: money(value, raw: raw))

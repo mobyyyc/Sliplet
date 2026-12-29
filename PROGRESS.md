@@ -2,6 +2,12 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
+## Phase 43 · Everyday Refinement
+
+[Implementation and verification](docs/PHASE43_EVERYDAY_REFINEMENT.md). Added a single cold-launch paper rise, revised release motion and tested two populated wallets. Added contextual undo, keyboard traversal, accessible amount layouts, camera interruption handling and English, Simplified Chinese and Traditional Chinese resources. Reused sorted search results for the wallet and exercised up to 10,000 fictional records.
+
+27 targeted unit tests and 23 distinct UI tests passed across Simulator runs. Unsigned Release build passed. Physical frame pacing, haptics, camera hardware and human language review remain separate checks.
+
 ## Phase 42 · Premium Polish
 
 [Seven work areas and store draft](docs/PHASE42_PREMIUM_POLISH.md). Simplified settings, shared glyphs and loading states, original retry, adaptive first launch, solid wallet controls under high contrast and less work per swipe. The Release manifest includes app-only preferences.

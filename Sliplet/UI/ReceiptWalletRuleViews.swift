@@ -50,15 +50,15 @@ struct ReceiptWalletRuleDraft: Equatable {
 
     var validation: String? {
         if dateMode == .range && ReceiptBrowsingFilter.key(start) > ReceiptBrowsingFilter.key(end) {
-            return "The end date must follow the start date."
+            return String(localized: "The end date must follow the start date.")
         }
         return rule?.isValid == false ? "Choose valid conditions for this wallet." : nil
     }
 
     var summary: String {
-        guard let rule else { return "Off" }
+        guard let rule else { return String(localized: "Off") }
         let count = (merchants.isEmpty ? 0 : 1) + (tags.isEmpty ? 0 : 1) + (rule.purchaseDate == nil ? 0 : 1)
-        return count == 1 ? "1 condition" : "\(count) conditions"
+        return count == 1 ? String(localized: "1 condition") : String(localized: "\(count) conditions")
     }
 }
 

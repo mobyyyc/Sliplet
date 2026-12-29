@@ -633,9 +633,11 @@ final class ReceiptWalletPaging {
             self.from = paging.dragX
             self.to = to
             let distance = to - from
-            duration = min(0.29, max(0.13, 0.14 + 0.15 * abs(distance) / paging.width - abs(velocity) / 24000))
-            // Monotone Hermite easing, with the release velocity capped to prevent overshoot.
-            slope = min(3, max(0, velocity * duration / distance))
+            let fraction = min(1, abs(distance) / max(1, paging.width))
+            let towardTarget = max(0, velocity * (distance < 0 ? -1 : 1))
+            duration = min(0.34, max(0.12, 0.09 + 0.25 * sqrt(fraction) - towardTarget / 20000))
+            // A held drag should settle promptly, without the old second acceleration.
+            slope = min(3, max(1.65, towardTarget * duration / abs(distance)))
             let link = CADisplayLink(target: self, selector: #selector(tick))
             self.link = link
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -650,7 +652,9 @@ final class ReceiptWalletPaging {
             if t >= 1 {
                 paging.finish(destination, workspace: workspace)
             } else {
-                paging.dragX = from + (to - from) * (t * t * (3 - 2 * t) + slope * t * (1 - t) * (1 - t))
+                let remaining = 1 - t
+                let progress = 1 - remaining * remaining * (1 + (2 - slope) * t)
+                paging.dragX = from + (to - from) * progress
             }
         }
     }

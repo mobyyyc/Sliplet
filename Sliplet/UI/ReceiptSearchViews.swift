@@ -403,7 +403,7 @@ struct ReceiptSearchResultsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("View original")
-                .accessibilityHint(row.record.current.fields.merchant ?? "Receipt")
+                .accessibilityHint(row.record.current.fields.merchant ?? String(localized: "Receipt"))
                 .accessibilityIdentifier("viewOriginal-" + row.identifier)
             }
         }
@@ -438,7 +438,7 @@ private struct SearchResultLabel: View {
         let fields = record.current.fields
         let item = itemMatch?.itemID.flatMap { id in fields.items.first { $0.id == id } }
         let amount = itemMatch == nil ? fields.total : item?.amount
-        let merchantName = fields.merchant ?? "Merchant missing"
+        let merchantName = fields.merchant ?? String(localized: "Merchant missing")
 
         VStack(alignment: .leading, spacing: 6) {
             if let amount {

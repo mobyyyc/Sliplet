@@ -2,7 +2,9 @@
 
 > Historical evaluation tools, phase reports, and screenshots are available in Git at revision `e3c90e1`.
 
-## Phase 43 · Everyday Refinement (planned)
+## Phase 43 · Everyday Refinement
+
+[Completed on Simulator · scope, measurements and device checks](docs/PHASE43_EVERYDAY_REFINEMENT.md)
 
 - P43-01 · Consistent operation feedback and undo.
 - P43-02 · Transition continuity. Include the two motion passes below.

@@ -41,14 +41,14 @@ struct ReceiptWalletLayout {
                 offset += Self.pitch
                 if entries[index].month != entries[index - 1].month {
                     let key = entries[start].month
-                    sections.append(Section(id: key ?? "undated", title: key.map(ReceiptBrowsingPeriod.title) ?? "Date unavailable", indices: start..<index))
+                    sections.append(Section(id: key ?? "undated", title: key.map(ReceiptBrowsingPeriod.title) ?? String(localized: "Date unavailable"), indices: start..<index))
                     start = index; offset += Self.monthGap
                 }
             }
             offsets.append(offset); sectionIndices.append(sections.count)
         }
         if let last = entries.last {
-            sections.append(Section(id: last.month ?? "undated", title: last.month.map(ReceiptBrowsingPeriod.title) ?? "Date unavailable", indices: start..<entries.count))
+            sections.append(Section(id: last.month ?? "undated", title: last.month.map(ReceiptBrowsingPeriod.title) ?? String(localized: "Date unavailable"), indices: start..<entries.count))
         }
         self.offsets = offsets; self.sections = sections; self.sectionIndices = sectionIndices
     }

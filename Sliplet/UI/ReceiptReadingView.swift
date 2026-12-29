@@ -80,9 +80,9 @@ struct ReceiptReadingView: View {
     }
 
     private var title: String {
-        if savingPhoto { return "Saving new photo" }
-        if openingPhoto { return "Opening photo" }
-        return usingAI ? "Reading your receipt" : "Reading receipt"
+        if savingPhoto { return String(localized: "Saving new photo") }
+        if openingPhoto { return String(localized: "Opening photo") }
+        return usingAI ? String(localized: "Reading your receipt") : String(localized: "Reading receipt")
     }
 }
 

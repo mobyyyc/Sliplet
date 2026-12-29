@@ -5,6 +5,23 @@ final class ReceiptSampleUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     #if DEBUG
+    func testChineseWalletAndSettings() {
+        for (language, sample, settings) in [("zh-Hans", "试用示例收据", "设置"), ("zh-Hant", "試用示例收據", "設定")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--t05-synthetic-preview", "empty", "-AppleLanguages", "(\(language))",
+                                   "-AppleLocale", language == "zh-Hans" ? "zh_CN" : "zh_TW"]
+            app.launch()
+            let example = app.buttons["trySampleReceipt"]
+            XCTAssertTrue(example.waitForExistence(timeout: 20))
+            capture(language + " wallet", in: app)
+            XCTAssertEqual(example.label, sample)
+            app.buttons["walletSettings"].tap()
+            XCTAssertTrue(app.navigationBars[settings].waitForExistence(timeout: 6))
+            capture(language + " settings", in: app)
+            app.terminate()
+        }
+    }
+
     func testFirstLaunchWithOpaqueWalletControlsAtMaximumTextSize() {
         let app = XCUIApplication()
         app.launchArguments = ["--t05-synthetic-preview", "empty", "--t05-opaque",
@@ -23,6 +40,9 @@ final class ReceiptSampleUITests: XCTestCase {
         shot.name = "First launch with increased contrast and largest text"
         shot.lifetime = .keepAlways
         add(shot)
+        let sample = app.buttons["trySampleReceipt"]
+        for _ in 0..<3 where !sample.isHittable { app.swipeUp() }
+        XCTAssertTrue(sample.isHittable)
         app.terminate()
     }
     #endif

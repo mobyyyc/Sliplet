@@ -65,7 +65,7 @@ struct ReceiptReimbursementView: View {
                                 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.merchant ?? "Merchant missing")
+                                    Text(row.merchant ?? String(localized: "Merchant missing"))
                                     Text(PurchasePresentation.date(row.date)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }

@@ -85,9 +85,9 @@ struct ReceiptBackupView: View {
     @State private var localMessage: String?
     private var passwordValid: Bool { password.count >= 12 && password.utf8.count <= 1_024 }
     private var passwordFeedback: String? {
-        if !password.isEmpty && password.count < 12 { return "Use at least 12 characters." }
-        if password.utf8.count > 1_024 { return "This password is too long. Use a shorter password." }
-        if mode.writesFile && !confirmation.isEmpty && password != confirmation { return "Passwords don’t match." }
+        if !password.isEmpty && password.count < 12 { return String(localized: "Use at least 12 characters.") }
+        if password.utf8.count > 1_024 { return String(localized: "This password is too long. Use a shorter password.") }
+        if mode.writesFile && !confirmation.isEmpty && password != confirmation { return String(localized: "Passwords don’t match.") }
         return nil
     }
     var body: some View {
@@ -257,11 +257,11 @@ struct ReceiptBackupView: View {
     }
     private func restoreTitle(_ preview: ReceiptBackupPreview) -> String {
         if let wallets = preview.wallets, wallets.added > 0 {
-            if preview.added > 0 || (preview.shopping?.added ?? 0) > 0 { return "Restore new data" }
+            if preview.added > 0 || (preview.shopping?.added ?? 0) > 0 { return String(localized: "Restore new data") }
             return "Add \(wallets.added) \(wallets.added == 1 ? "wallet" : "wallets")"
         }
         if let shopping = preview.shopping, shopping.added > 0 {
-            if preview.added > 0 { return "Add receipts and shopping items" }
+            if preview.added > 0 { return String(localized: "Add receipts and shopping items") }
             return "Add \(shopping.added) \(shopping.added == 1 ? "shopping item" : "shopping items")"
         }
         return "Add \(preview.added) \(preview.added == 1 ? "receipt" : "receipts")"

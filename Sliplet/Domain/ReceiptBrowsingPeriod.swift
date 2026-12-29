@@ -33,8 +33,8 @@ enum ReceiptBrowsingPeriod {
 
     static func title(_ key: String) -> String {
         switch key {
-        case "today": "Today"
-        case "latest": "Latest"
+        case "today": String(localized: "Today")
+        case "latest": String(localized: "Latest")
         default: ReceiptHistory.monthTitle(key)
         }
     }

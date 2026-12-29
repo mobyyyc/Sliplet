@@ -5,6 +5,83 @@ import UniformTypeIdentifiers
 @testable import Sliplet
 
 final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
+    @MainActor func testSyntheticLibraryReopenWithLazyOriginals() async throws {
+        let dir = directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let extraction = try ReceiptParser.extraction(OCRResult(lines: lines("SAMPLE STORE CAD\n2026-10-07\nMILK 1.00\nTOTAL 1.00"), revision: 3))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 12)).pngData { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 10, height: 12))
+        }
+        var previous = 0
+        for count in [100, 500, 2000, 10000] {
+            let store = try ReceiptStore(directory: dir, keyProvider: Key())
+            for _ in previous..<count {
+                _ = try await store.create(extraction: extraction, originalImage: image, mediaType: "image/png")
+            }
+            try await store.close()
+            previous = count
+            let workspace = ReceiptWorkspace(directory: dir, keyProvider: Key())
+            let start = CFAbsoluteTimeGetCurrent()
+            workspace.activate(protectedDataAvailable: true)
+            for _ in 0..<1500 where workspace.availability == .opening {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(workspace.availability, .ready)
+            XCTAssertEqual(workspace.receipts.count, count)
+            XCTAssertNil(workspace.image)
+            print("P43_REOPEN", count, Int((CFAbsoluteTimeGetCurrent() - start) * 1000))
+            let receipt = try XCTUnwrap(workspace.receipts.first)
+            workspace.open(receipt) {}
+            try await wait { workspace.image != nil }
+            workspace.backToWallet()
+            XCTAssertNil(workspace.image)
+            workspace.suspend()
+        }
+    }
+
+    @MainActor func testInterruptedShutterIsRetryableAndDoesNotDiscardCompletedPhotoState() {
+        let camera = ReceiptCameraModel()
+        camera.state = .capturing
+        camera.pause()
+        camera.resume()
+        guard case .failed = camera.state else { return XCTFail("Shutter must allow retry") }
+        camera.state = .captured
+        camera.pause()
+        XCTAssertEqual(camera.state, .captured)
+        camera.close()
+        camera.resume()
+        XCTAssertNil(camera.usePhoto())
+    }
+
+    @MainActor func testWalletFeedbackUndoUsesOnlyCurrentReceiptAndTrashToken() async throws {
+        let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
+        model.activate(protectedDataAvailable: true); try await wait { model.availability == .ready }
+        defer { model.suspend() }
+        model.startImport { try SyntheticFixture.imageData() }; try await wait { model.flow == .review }
+        model.draft = draft(); model.save(asDraft: false)
+        try await wait { model.flow == .detail && !model.saving }
+        let record = try XCTUnwrap(model.selected)
+        model.organize(record, action: .archive)
+        try await wait { !model.saving }
+        let archive = try XCTUnwrap(model.walletFeedback)
+        XCTAssertTrue(model.receipts[0].isArchived)
+        await model.respondToWalletFeedback(archive)
+        try await wait { !model.saving }
+        XCTAssertFalse(model.receipts[0].isArchived)
+        model.deleteReceipt(model.receipts[0])
+        try await wait { !model.saving }
+        let deletion = try XCTUnwrap(model.walletFeedback)
+        await model.respondToWalletFeedback(archive)
+        XCTAssertTrue(model.receipts.isEmpty)
+        await model.respondToWalletFeedback(deletion)
+        XCTAssertEqual(model.receipts.first?.id, record.id)
+        XCTAssertTrue(model.recentlyDeleted.isEmpty)
+        model.privacyCovered = true
+        XCTAssertNil(model.walletFeedback)
+    }
+
     @MainActor func testWalletPanCanChainAndReverseDuringFlight() async throws {
         let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
         let model = ReceiptWorkspace(directory: dir, keyProvider: Key())
@@ -69,6 +146,12 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         reduced(.ended, -30, -1500)
         XCTAssertEqual(model.walletScope, .favorites)
         XCTAssertFalse(paging.settling)
+        pan(.began, -100, -900)
+        XCTAssertEqual(paging.dragX, -15, accuracy: 0.1)
+        pan(.ended, -100, -900)
+        try await wait { !paging.settling }
+        XCTAssertEqual(model.walletScope, .favorites)
+        XCTAssertEqual(paging.dragX, 0)
         pan(.began, 130, 600)
         pan(.ended, 130, 600)
         model.privacyCovered = true

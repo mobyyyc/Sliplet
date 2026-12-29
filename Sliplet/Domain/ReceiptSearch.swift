@@ -88,6 +88,8 @@ struct ReceiptSearchIndex: Sendable {
     }
     private var documents: [Document] = []
     var count: Int { documents.count }
+    // Reuse the index's stable newest-first sort, including the index prepared off-main.
+    var orderedRecords: [ReceiptRecord] { documents.map(\.record) }
 
     #if DEBUG
     private(set) var lastRebuiltDocumentCount = 0

@@ -203,7 +203,7 @@ private extension PurchaseHistoryEntry {
     func comparisonBlocker(with current: Self) -> String? {
         if let decision = PurchaseLinkEngine.decision(current.record, line: current.line.id, record, line: line.id),
            decision.pack == .different || decision.verdict == .differentProduct {
-            return "These purchases are marked as different."
+            return String(localized: "These purchases are marked as different.")
         }
         return PurchasePriceComparison.priceBlocker(current.record, line: current.line, record, line: line)
     }
@@ -224,7 +224,7 @@ private struct PurchaseHistoryRow: View {
     var body: some View {
         let record = purchase.record
         let line = purchase.line
-        let merchant = record.current.fields.merchant ?? "Unknown merchant"
+        let merchant = record.current.fields.merchant ?? String(localized: "Unknown merchant")
         return PurchaseAmountColumns {
             VStack(alignment: .leading, spacing: 4) {
                 Text(merchant)
@@ -293,14 +293,14 @@ enum PurchasePresentation {
         guard let value,
               let date = ReceiptDateSelection.calendar().date(from: DateComponents(
                 year: value.year, month: value.month, day: value.day, hour: 12))
-        else { return "Date unavailable" }
+        else { return String(localized: "Date unavailable") }
         return date.formatted(.dateTime.year().month(.abbreviated).day().locale(locale))
     }
 
     static func recordedUnitPrice(_ line: ReceiptLine) -> String? {
         guard let value = line.unitPrice else { return nil }
         let unit = line.unit?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        return unit == nil ? "Unit price " + price(value) : price(value) + " / " + line.paperPriceUnit
+        return unit == nil ? String(localized: "Unit price ") + price(value) : price(value) + " / " + line.paperPriceUnit
     }
 
     static func price(_ value: ReceiptMoney) -> String {

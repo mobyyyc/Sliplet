@@ -154,7 +154,7 @@ private struct LargestReceiptsView: View {
                                     .accessibilityHidden(true)
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(record.current.fields.merchant ?? "Receipt").font(.headline)
+                                Text(record.current.fields.merchant ?? String(localized: "Receipt")).font(.headline)
                                 Text(PurchasePresentation.date(record.current.fields.purchaseDate))
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }

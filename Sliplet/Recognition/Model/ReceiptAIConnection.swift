@@ -12,16 +12,16 @@ enum ReceiptAIError: String, Error, Codable, Sendable, Equatable {
 
     var message: String {
         switch self {
-        case .invalidKey: "The key was rejected. Check or replace it in your provider’s console."
-        case .accessDenied: "This project cannot access the model. Check permissions and availability in your provider’s console."
-        case .modelUnavailable: "This model is unavailable for your account. Local recognition still works."
-        case .rateOrQuotaLimit: "A rate or allowance limit was reached. Check your provider’s console before trying again."
-        case .billingRequired: "The provider requires billing or an account change. Sliplet has not enabled billing."
-        case .offline: "No connection. Check your internet access and try again."
-        case .serviceUnavailable: "The provider could not complete the request. Try again later."
-        case .timedOut: "The connection test timed out. You can try again."
-        case .invalidResponse: "No complete reply to the test image. Check the model and API format."
-        case .secureStorage: "Secure key storage is unavailable. Unlock your device and try again."
+        case .invalidKey: String(localized: "The key was rejected. Check or replace it in your provider’s console.")
+        case .accessDenied: String(localized: "This project cannot access the model. Check permissions and availability in your provider’s console.")
+        case .modelUnavailable: String(localized: "This model is unavailable for your account. Local recognition still works.")
+        case .rateOrQuotaLimit: String(localized: "A rate or allowance limit was reached. Check your provider’s console before trying again.")
+        case .billingRequired: String(localized: "The provider requires billing or an account change. Sliplet has not enabled billing.")
+        case .offline: String(localized: "No connection. Check your internet access and try again.")
+        case .serviceUnavailable: String(localized: "The provider could not complete the request. Try again later.")
+        case .timedOut: String(localized: "The connection test timed out. You can try again.")
+        case .invalidResponse: String(localized: "No complete reply to the test image. Check the model and API format.")
+        case .secureStorage: String(localized: "Secure key storage is unavailable. Unlock your device and try again.")
         }
     }
 }
@@ -103,14 +103,14 @@ protocol ReceiptAIConnectionTesting: Sendable {
     var providerOverview: String {
         let sources = ReceiptCloudProvider.allCases
         let count = sources.count { !readyModels($0).isEmpty }
-        if count > 0 { return "\(count) ready" }
+        if count > 0 { return String(localized: "\(count) ready") }
         if checking { return settingsSummary }
         if case .failed = status { return settingsSummary }
         let configured = sources.compactMap(saved).filter { $0.credentialID != nil }
         if status == .unverified || configured.contains(where: { $0.lastFailure != nil || $0.checkedAt == nil }) {
-            return "Needs attention"
+            return String(localized: "Needs attention")
         }
-        return configured.isEmpty ? "Not connected" : "Off"
+        return configured.isEmpty ? String(localized: "Not connected") : String(localized: "Off")
     }
 
     func readyModels(_ source: ReceiptCloudProvider) -> [ReceiptAIModel] {
@@ -163,19 +163,19 @@ protocol ReceiptAIConnectionTesting: Sendable {
     var canUseAI: Bool { enabled && status == .verified }
     var settingsSummary: String {
         switch status {
-        case .disconnected: "Not connected"
-        case .checking: "Checking…"
-        case .unverified: "Model needs verification"
-        case .failed: "Needs attention"
-        case .verified: canUseAI ? "Ready" : "Off"
+        case .disconnected: String(localized: "Not connected")
+        case .checking: String(localized: "Checking…")
+        case .unverified: String(localized: "Model needs verification")
+        case .failed: String(localized: "Needs attention")
+        case .verified: canUseAI ? String(localized: "Ready") : String(localized: "Off")
         }
     }
     var statusText: String {
         switch status {
-        case .disconnected: "Not connected"
-        case .unverified: "Not verified"
-        case .checking: "Testing connection…"
-        case .verified: enabled ? "Ready · last check passed" : "Verified · AI disabled"
+        case .disconnected: String(localized: "Not connected")
+        case .unverified: String(localized: "Not verified")
+        case .checking: String(localized: "Testing connection…")
+        case .verified: enabled ? String(localized: "Ready · last check passed") : String(localized: "Verified · AI disabled")
         case .failed(let error): error.message
         }
     }

@@ -510,6 +510,12 @@ import Vision
         capture(app, "Elastic-stack-depth-return")
         app.terminate()
     }
+    // Each numbered fixture is unique. Vision can split the name after
+    // the separator, so use its visible ID and separately verify full AX text.
+    private func headingID(_ text: String) -> String {
+        guard let range = text.range(of: "^DEMO [0-9]{2}", options: .regularExpression) else { return text }
+        return String(text[range])
+    }
     private func visibleReceiptHeadings(_ app: XCUIApplication) throws -> [String] {
         let image = try XCTUnwrap(app.screenshot().image.cgImage)
         let request = VNRecognizeTextRequest()
@@ -518,13 +524,25 @@ import Vision
         try VNImageRequestHandler(cgImage: image).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
             .filter { $0.range(of: "^DEMO [0-9]{2}", options: .regularExpression) != nil || $0.contains("SYNTHETIC ") || $0.contains("saved") }
-            .map { $0.replacingOccurrences(of: #" *[•·] *"#, with: " · ", options: .regularExpression) }
+            .map { headingID($0) }
     }
     func testDetailContainsOnlySelectedPaperAcrossRepeatedReturns() throws {
         for mode in ["elastic", "many"] {
             let app = launch(mode)
             XCTAssertTrue(app.staticTexts[mode == "elastic" ? "13 saved" : "30 saved"].waitForExistence(timeout: 40))
-            let indices = mode == "elastic" ? [1, 4, 6, 4, 1] : [1, 4, 6]
+            // A fixed index can be concealed behind the pocket or virtualized.
+            let lip = app.otherElements["walletPocket"].frame.minY
+            let visible = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'receipt-'"))
+                .allElementsBoundByIndex.compactMap { paper -> Int? in
+                    let top = paper.frame.minY
+                    guard paper.isHittable, top > 120, top + paper.frame.height * 0.07 < lip else { return nil }
+                    return Int(paper.identifier.dropFirst("receipt-".count))
+                }.sorted()
+            XCTAssertGreaterThanOrEqual(visible.count, 3)
+            let far = try XCTUnwrap(visible.first)
+            let mid = visible[visible.count / 2]
+            let near = try XCTUnwrap(visible.last)
+            let indices = mode == "elastic" ? [far, mid, near, mid, far] : [far, mid, near]
             for (cycle, index) in indices.enumerated() {
                 let paper = app.buttons["receipt-\(index)"]
                 XCTAssertTrue(paper.exists)
@@ -533,12 +551,12 @@ import Vision
                 paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07)).tap()
                 XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 15))
                 XCTAssertTrue(app.staticTexts[merchant].exists, "The tapped paper must be selected")
-                XCTAssertEqual(try visibleReceiptHeadings(app), [merchant],
+                if cycle < 3 { capture(app, "Detail-heading-\(mode)-\(index)") }
+                XCTAssertEqual(try visibleReceiptHeadings(app), [headingID(merchant)],
                                "Rendered pixels must contain only the selected merchant; hidden AX alone is insufficient")
-                if cycle < 3 { capture(app, "Transition-\(mode)-detail-\(index)") }
                 if cycle == 1 {
                     app.swipeUp()
-                    XCTAssertTrue(try visibleReceiptHeadings(app).allSatisfy { $0 == merchant },
+                    XCTAssertTrue(try visibleReceiptHeadings(app).allSatisfy { $0 == headingID(merchant) },
                                   "Detail scrolling must not reveal any wallet previews")
                     capture(app, "Transition-\(mode)-scrolled")
                 }
@@ -560,7 +578,7 @@ import Vision
                 let merchant = String(newest.label.split(separator: ",")[0])
                 newest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07)).tap()
                 XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 15))
-                XCTAssertEqual(try visibleReceiptHeadings(app), [merchant])
+                XCTAssertEqual(try visibleReceiptHeadings(app), [headingID(merchant)])
                 capture(app, "Transition-many-newest-detail")
                 app.buttons["back"].tap()
                 XCTAssertTrue(newest.waitForExistence(timeout: 5))
@@ -712,6 +730,10 @@ import Vision
         action.tap(); app.buttons["Move to Recently Deleted"].tap()
         XCTAssertTrue(app.staticTexts["2 saved"].waitForExistence(timeout: 15))
         XCTAssertTrue(action.waitForNonExistence(timeout: 5))
+        let undo = app.buttons["walletFeedbackAction"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["3 saved"].waitForExistence(timeout: 10))
         app.terminate()
     }
 

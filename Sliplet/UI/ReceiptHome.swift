@@ -629,6 +629,14 @@ struct ReceiptHome: View {
         // Resolving the combined type crashed during startup on iOS 27.2.1.
         let chrome = AnyView(content.toolbar { screenToolbar(screenFlow, isSearchRoute: isSearchRoute) })
         return chrome
+        .overlay(alignment: .top) {
+            if screenFlow == .wallet, !workspace.privacyCovered, workspace.active,
+               isSearchRoute == workspace.searching, let feedback = workspace.walletFeedback {
+                WalletFeedbackBar(workspace: workspace, feedback: feedback)
+                    .id(feedback.id)
+                    .padding(.horizontal, 16).padding(.top, 6)
+            }
+        }
         .safeAreaBar(edge: .top, spacing: 0) {
             if let stage = importStage(for: screenFlow) {
                 ReceiptImportProgress(stage: stage)
@@ -734,8 +742,8 @@ struct ReceiptHome: View {
     }
 
     private var searchTitle: String {
-        guard let selection = selectedSearchReceipts else { return "Search" }
-        return selection.isEmpty ? "Select receipts" : "\(selection.count) selected"
+        guard let selection = selectedSearchReceipts else { return String(localized: "Search") }
+        return selection.isEmpty ? String(localized: "Select receipts") : String(localized: "\(selection.count) selected")
     }
 
     private func endReceiptSelection() {
@@ -1255,10 +1263,10 @@ struct ReceiptHome: View {
     private func title(for screenFlow: ReceiptWorkspace.Flow) -> String {
         switch screenFlow {
         case .wallet: ""
-        case .review: "Review receipt"
-        case .detail: workspace.saveConfirmationTitle ?? "Receipt"
-        case .failed: "Import needs attention"
-        case .loading, .preparingUpload, .reading: "Import receipt"
+        case .review: String(localized: "Review receipt")
+        case .detail: workspace.saveConfirmationTitle ?? String(localized: "Receipt")
+        case .failed: String(localized: "Import needs attention")
+        case .loading, .preparingUpload, .reading: String(localized: "Import receipt")
         }
     }
     @ViewBuilder private func flow(_ screenFlow: ReceiptWorkspace.Flow, isSearchRoute: Bool) -> some View {
@@ -1375,17 +1383,17 @@ struct ReceiptHome: View {
     }
 
     private var importRecoveryTitle: String {
-        guard workspace.image != nil else { return "Couldn’t open the photo" }
-        if workspace.image?.pdfBytes != nil { return "Continue with your PDF" }
-        guard workspace.aiUploadStarted else { return "Continue with your photo" }
+        guard workspace.image != nil else { return String(localized: "Couldn’t open the photo") }
+        if workspace.image?.pdfBytes != nil { return String(localized: "Continue with your PDF") }
+        guard workspace.aiUploadStarted else { return String(localized: "Continue with your photo") }
         switch workspace.lastAIReadFailure {
-        case .timedOut: return "AI reading timed out"
-        case .offline: return "You’re offline"
-        case .rateOrQuotaLimit: return "\(workspace.aiConnection.provider.name) usage limit reached"
+        case .timedOut: return String(localized: "AI reading timed out")
+        case .offline: return String(localized: "You’re offline")
+        case .rateOrQuotaLimit: return String(localized: "\(workspace.aiConnection.provider.name) usage limit reached")
         case .billingRequired, .accessDenied, .modelUnavailable, .invalidKey, .secureStorage:
-            return "Check the AI connection"
-        case .serviceUnavailable, .invalidResponse: return "AI couldn’t read this receipt"
-        case nil: return "Continue with your photo"
+            return String(localized: "Check the AI connection")
+        case .serviceUnavailable, .invalidResponse: return String(localized: "AI couldn’t read this receipt")
+        case nil: return String(localized: "Continue with your photo")
         }
     }
 
@@ -1546,7 +1554,8 @@ struct ReceiptHome: View {
                                        openOverview: showPurchaseOverview, openShoppingList: { showingShoppingList = true },
                                        editNote: { showingReceiptNote = true },
                                        editTags: { showingReceiptTags = true }, requestDelete: requestBrowseDeletion,
-                                       page: page, paging: walletPaging, adjacent: workspace.adjacentPapers[page.scope])
+                                       page: page, paging: walletPaging, adjacent: workspace.adjacentPapers[page.scope],
+                                       directLaunch: returnReminderRoute.pending != nil || captureRequest != nil || cameraSession != nil)
                         .environment(\.receiptWalletColor, page.color)
                         .environment(\.receiptPaperAppearance, page.paperAppearance)
                         .allowsHitTesting(current)
@@ -1656,5 +1665,43 @@ struct ReceiptSummary: View {
                 Label("Needs review", systemImage: "exclamationmark.circle").font(.caption.weight(.medium))
             }
         }.foregroundStyle(.primary).accessibilityElement(children: .combine)
+    }
+}
+
+private struct WalletFeedbackBar: View {
+    @Bindable var workspace: ReceiptWorkspace
+    let feedback: ReceiptWorkspace.WalletFeedback
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            Text(feedback.message).font(.subheadline.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+            if let action = feedback.action {
+                Button {
+                    Task { await workspace.respondToWalletFeedback(feedback) }
+                } label: {
+                    Group {
+                        if case .show = action { Text("View") } else { Text("Undo") }
+                    }
+                    .font(.body.bold()).frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("walletFeedbackAction")
+            }
+            Button { workspace.walletFeedback = nil } label: {
+                Image(systemName: "xmark").font(.footnote.bold()).frame(width: 44, height: 44)
+            }.accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, 16).padding(.trailing, 4)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+        .shadow(color: .black.opacity(0.14), radius: 8, y: 2)
+        .task(id: voiceOver) {
+            if voiceOver { AccessibilityNotification.Announcement(feedback.message).post(); return }
+            do { try await Task.sleep(for: .seconds(size.isAccessibilitySize ? 10 : 5)) } catch { return }
+            if workspace.walletFeedback?.id == feedback.id { workspace.walletFeedback = nil }
+        }
     }
 }

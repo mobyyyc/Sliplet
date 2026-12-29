@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "拍攝收據，以便在此設備上辨識和儲存。";
+"NSFaceIDUsageDescription" = "使用Face ID 解鎖 Sliplet 中的收據。";
+"NSPhotoLibraryAddUsageDescription" = "將你選擇的收據圖片儲存到相簿。";

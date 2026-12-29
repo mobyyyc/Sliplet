@@ -2,6 +2,54 @@ import XCTest
 @testable import Sliplet
 
 final class ReceiptWalletLayoutTests: XCTestCase {
+    private static func residentMB() -> UInt64 {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / 4)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? info.resident_size / 1048576 : 0
+    }
+
+    @MainActor func testSyntheticWalletScale() {
+        for count in [100, 500, 2000, 10000] {
+            autoreleasepool {
+                let base = SearchFixture.record()
+                let records = (0..<count).map { i in
+                    var fields = base.current.fields
+                    fields.merchant = "Sample store \(i % 41)"
+                    let time = base.createdAt.addingTimeInterval(Double(i))
+                    let hash = withUnsafeBytes(of: i.littleEndian) { Data($0) } + Data(repeating: 0, count: 24)
+                    return ReceiptRecord(id: UUID(), createdAt: time, updatedAt: time, original: base.original,
+                        asset: .init(id: UUID(), mediaType: "image/png", byteCount: 1, sha256: hash),
+                        revisions: [.init(id: UUID(), createdAt: time, fields: fields, review: .sourceReviewed)])
+                }
+                let workspace = ReceiptWorkspace()
+                let start = CFAbsoluteTimeGetCurrent()
+                workspace.receipts = records
+                let ready = CFAbsoluteTimeGetCurrent()
+                let results = workspace.searchIndex.results(query: "milk")
+                let searched = CFAbsoluteTimeGetCurrent()
+                let overview = ReceiptPurchaseOverview(records: records)
+                let indexed = CFAbsoluteTimeGetCurrent()
+                let layout = workspace.walletLayout
+                var peak = 0
+                for step in 0..<1000 {
+                    let top = CGFloat(step) * layout.lastOffset / 1000
+                    peak = max(peak, layout.visibleIndices(lower: top, upper: top + 900).count)
+                }
+                let end = CFAbsoluteTimeGetCurrent()
+                XCTAssertEqual(results.count, count)
+                XCTAssertEqual(layout.receiptIDs.count, count)
+                XCTAssertEqual(overview.years.first?.total, count)
+                XCTAssertLessThan(peak, 32)
+                print("P43_SCALE", count, [ready-start, searched-ready, indexed-searched, end-indexed].map { Int($0 * 1000) }, peak, Self.residentMB())
+            }
+        }
+    }
+
     func testMonthBoundariesAndMissingDatesKeepEveryIdentityInOrder() {
         let months: [String?] = [nil, nil, "2025-12", "2026-01", "2026-01", "2026-11"]
         let entries = months.map { (id: UUID(), month: $0) }

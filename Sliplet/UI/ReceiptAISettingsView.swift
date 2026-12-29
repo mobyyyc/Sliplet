@@ -345,7 +345,7 @@ struct ReceiptAISettingsView: View {
 
     private var feedback: String? {
         if enteringKey, let error = connection.replacementError {
-            return connection.hasKey ? error.message + " Your current key is still saved." : error.message
+            return connection.hasKey ? error.message + " " + String(localized: "Your current key is still saved.") : error.message
         }
         if case .failed(let error) = connection.status { return error.message }
         return connection.message
@@ -354,9 +354,9 @@ struct ReceiptAISettingsView: View {
     private var testDisclosure: String {
         if provider == .custom {
             let host = enteringKey ? proposed?.url.host : connection.endpoint?.url.host
-            return "Verification sends the API key and a small test image to \(host ?? "the selected server"). The model list is requested after verification. Only use a server you trust. API charges may apply."
+            return String(localized: "Verification sends the API key and a small test image to \(host ?? String(localized: "the selected server")). The model list is requested after verification. Only use a server you trust. API charges may apply.")
         }
-        return "Verification sends one small test image to \(provider.name) using your API allowance. The model list is requested after verification. API charges may apply. Your receipts stay on this device during the test."
+        return String(localized: "Verification sends one small test image to \(provider.name) using your API allowance. The model list is requested after verification. API charges may apply. Your receipts stay on this device during the test.")
     }
 
     private var statusIcon: String {

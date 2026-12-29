@@ -564,6 +564,11 @@ extension ReceiptUploadUITests {
         let quantity = app.textFields["focusedQuantity"]
         reveal(quantity, in: app)
         quantity.tap(); quantity.typeText("7")
+        let next = app.buttons["focusedKeyboardNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 4))
+        next.tap()
+        XCTAssertTrue(app.textFields["focusedUnit"].isHittable)
+        app.buttons["focusedKeyboardDone"].tap()
         app.buttons["cancelFocusedCorrection"].tap()
         XCTAssertEqual(reader.buttons[id].label, original)
         reader.buttons[id].tap()

@@ -8,22 +8,27 @@ import UIKit
 final class ReceiptWorkspace {
     enum Availability: Equatable { case closed, opening, ready, failed(String) }
     enum Flow: Equatable { case wallet, loading, preparingUpload, reading, review, detail, failed }
+    // Per process, deliberately survives lock/suspend and scene recreation.
+    @ObservationIgnored var firstWalletPresentation = true
     var availability: Availability = .closed
     var flow: Flow = .wallet {
-        didSet { if flow != .detail { saveConfirmationID = nil } }
+        didSet {
+            if flow != .detail { saveConfirmationID = nil }
+            if flow != .wallet { walletFeedback = nil }
+        }
     }
     var saveConfirmationID: UUID?
     var saveConfirmationTitle: String? {
         guard flow == .detail, !privacyCovered, let revision = selected?.current,
               revision.id == saveConfirmationID else { return nil }
-        return revision.review == .draft ? "Draft saved" : "Receipt saved"
+        return revision.review == .draft ? String(localized: "Draft saved") : String(localized: "Receipt saved")
     }
     private(set) var purchaseSnapshotVersion = 0
     var receipts: [ReceiptRecord] = [] { didSet {
         purchaseSnapshotVersion += 1
         if let preparedSearchIndex { searchIndex = preparedSearchIndex; self.preparedSearchIndex = nil }
         else { searchIndex.update(receipts) }
-        orderedReceipts = receipts.sorted(by: ReceiptHistory.newestFirst)
+        orderedReceipts = searchIndex.orderedRecords
         refreshWalletSummaries()
         refreshWalletPreviews()
         activeSavedDrafts = orderedReceipts.filter { !$0.isArchived && walletPreviews[$0.id]?.isComplete == false }
@@ -291,6 +296,43 @@ final class ReceiptWorkspace {
     var sourceVisible = false
     var sourceLineIDs: [UUID] = []
     var errorMessage: String?
+    struct WalletFeedback: Identifiable {
+        enum Action {
+            case restore(ReceiptStore.DeletedReceipt)
+            case archive(UUID, UUID, Bool)
+            case show(UUID)
+        }
+        let id = UUID()
+        let message: String
+        let action: Action?
+        init(_ message: String, _ action: Action? = nil) {
+            self.message = message
+            self.action = action
+        }
+    }
+
+    var walletFeedback: WalletFeedback?
+    func respondToWalletFeedback(_ feedback: WalletFeedback) async {
+        guard active, !privacyCovered, !saving, walletFeedback?.id == feedback.id else { return }
+        walletFeedback = nil
+        switch feedback.action {
+        case .restore(let entry):
+            guard recentlyDeleted.contains(where: { $0.token == entry.token }) else { return }
+            let session = sessionID
+            await changeTrash(entry, action: .restore)
+            guard isCurrent(session), !privacyCovered else { return }
+            walletFeedback = WalletFeedback(trashError ?? String(localized: "Receipt restored"))
+        case .archive(let id, let revision, let archived):
+            guard let record = receipts.first(where: { $0.id == id }),
+                  record.current.id == revision, record.isArchived == archived else { return }
+            organize(record, action: .archive, undoing: true)
+        case .show(let id):
+            guard flow == .wallet, !searching else { return }
+            selectWallet(.collection(id))
+        case nil: break
+        }
+    }
+
     var notice: String?
     private(set) var completionFeedback = 0
     var saving = false
@@ -319,7 +361,7 @@ final class ReceiptWorkspace {
     @ObservationIgnored private var backupExportDirectory: URL?
     var sessionID = UUID()
     var privacyCovered = false {
-        didSet { if privacyCovered { saveConfirmationID = nil } }
+        didSet { if privacyCovered { saveConfirmationID = nil; walletFeedback = nil } }
     }
     var collection = "All receipts" { didSet { if collection != oldValue { refreshBrowsing(resetAnchor: true) } } }
     var walletSettings = ReceiptWalletSettings()
@@ -385,7 +427,7 @@ final class ReceiptWorkspace {
                 let trash = try? await opened.recentlyDeleted(permit: lease)
                 guard self.isCurrent(session) else { return }
                 self.recentlyDeleted = trash ?? []
-                self.trashError = trash == nil ? "Couldn’t load Recently Deleted." : nil
+                self.trashError = trash == nil ? String(localized: "Couldn’t load Recently Deleted.") : nil
                 let records = try await opened.receipts()
                 let settings = try await opened.walletSettings()
                 let wallets = try await opened.walletCollections()
@@ -597,7 +639,7 @@ final class ReceiptWorkspace {
 
     var walletSummary: ReceiptWalletSummary {
         walletSummaries.first { $0.scope == walletScope } ??
-            ReceiptWalletSummary(scope: .all, title: "All Receipts", color: walletSettings.walletColor, receiptCount: 0)
+            ReceiptWalletSummary(scope: .all, title: String(localized: "All Receipts"), color: walletSettings.walletColor, receiptCount: 0)
     }
 
     private func refreshWalletSummaries() {
@@ -608,9 +650,9 @@ final class ReceiptWorkspace {
             return (wallet.id, Set(orderedReceipts.lazy.filter(includes).map(\.id)))
         })
         walletSummaries = [
-            ReceiptWalletSummary(scope: .all, title: "All Receipts", color: walletSettings.walletColor, receiptCount: live.count,
+            ReceiptWalletSummary(scope: .all, title: String(localized: "All Receipts"), color: walletSettings.walletColor, receiptCount: live.count,
                                  paperAppearance: walletSettings.allPaper ?? walletSettings.paperAppearance),
-            ReceiptWalletSummary(scope: .favorites, title: "Favorites", color: walletSettings.favoritesColor ?? .black,
+            ReceiptWalletSummary(scope: .favorites, title: String(localized: "Favorites"), color: walletSettings.favoritesColor ?? .black,
                                  receiptCount: orderedReceipts.count(where: { $0.isStarred }),
                                  paperAppearance: walletSettings.favoritesPaper ?? walletSettings.paperAppearance)
         ] + customWallets.map { wallet in
@@ -662,6 +704,11 @@ final class ReceiptWorkspace {
         guard isCurrent(session) else { throw CancellationError() }
         let previousMembership = activeWallet.map { members(of: $0) }
         customWallets = wallets
+        if case .assign(let ids, let changes) = change, !ids.isEmpty,
+           changes.values.filter({ $0 }).count == 1,
+           let target = changes.first(where: { $0.value })?.key, flow == .wallet, !searching {
+            walletFeedback = WalletFeedback(String(localized: "Wallet updated"), .show(target))
+        }
         refreshWalletSummaries()
         if case .collection(let id) = walletScope, activeWallet == nil {
             walletPositions.removeValue(forKey: .collection(id))
@@ -819,7 +866,7 @@ final class ReceiptWorkspace {
             sharedReceiptIDs.removeAll { $0 == id }
         } catch {
             guard isCurrent(session) else { return }
-            sharedReceiptError = "Couldn’t discard this waiting receipt. Try again."
+            sharedReceiptError = String(localized: "Couldn’t discard this waiting receipt. Try again.")
         }
         if isCurrent(session) { saving = false }
     }
@@ -869,7 +916,7 @@ final class ReceiptWorkspace {
             } catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false
-                self.sharedReceiptError = "Couldn’t save this photo. Please take it again."
+                self.sharedReceiptError = String(localized: "Couldn’t save this photo. Please take it again.")
             }
         }
     }
@@ -1049,7 +1096,7 @@ final class ReceiptWorkspace {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false
                 self.flow = .wallet
-                self.importCheckpointError = "Couldn’t save the new photo. Your unfinished import is still here."
+                self.importCheckpointError = String(localized: "Couldn’t save the new photo. Your unfinished import is still here.")
             }
         }
     }
@@ -1058,7 +1105,7 @@ final class ReceiptWorkspace {
         guard active, !privacyCovered else { return }
         if replacingPendingImport {
             guard flow == .wallet, hasPendingImport else { return }
-            importCheckpointError = "Couldn’t open the new photo. Your unfinished import is still here."
+            importCheckpointError = String(localized: "Couldn’t open the new photo. Your unfinished import is still here.")
         } else {
             errorMessage = ImportFailure.unavailableFile.message
             flow = .failed
@@ -1110,7 +1157,7 @@ final class ReceiptWorkspace {
                 self.hasPendingImport = true; self.importCheckpointError = nil
             } catch {
                 guard let self, self.isCurrent(session), self.pendingImportID == checkpoint.id else { return }
-                self.importCheckpointError = "Couldn’t save import progress. You can keep working while Sliplet is open."
+                self.importCheckpointError = String(localized: "Couldn’t save import progress. You can keep working while Sliplet is open.")
             }
         }
     }
@@ -1159,7 +1206,7 @@ final class ReceiptWorkspace {
             } catch {
                 guard let self, self.isCurrent(session), self.flow == .loading else { return }
                 self.flow = .wallet
-                self.importCheckpointError = "Couldn’t resume this import. Try again or discard it."
+                self.importCheckpointError = String(localized: "Couldn’t resume this import. Try again or discard it.")
             }
         }
     }
@@ -1186,7 +1233,7 @@ final class ReceiptWorkspace {
                 self.hasPendingImport = false; self.pendingImportID = nil; self.importCheckpointError = nil
                 self.saving = false; self.resetImport()
                 if let duplicate { self.open(duplicate) }
-                else { self.notice = "Unsaved receipt discarded." }
+                else { self.notice = String(localized: "Unsaved receipt discarded.") }
             } catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false
@@ -1261,7 +1308,7 @@ final class ReceiptWorkspace {
             checkpointImport()
             aiUploadStarted = true
             readModelImage(using: reader, credentialID: credential.id, model: model)
-        } catch { errorMessage = "AI is not ready. Check your connection in Settings or use on-device reading." }
+        } catch { errorMessage = String(localized: "AI is not ready. Check your connection in Settings or use on-device reading.") }
     }
     func stopReading() {
         guard active, flow == .reading else { return }
@@ -1286,7 +1333,7 @@ final class ReceiptWorkspace {
                 guard let self, self.isCurrent(session), self.flow == .reading else { return }
                 if let credentialID, self.aiConnection.activeModel != model ||
                     (try? self.aiConnection.uploadCredential().id) != credentialID {
-                    self.errorMessage = "The AI connection changed while reading. This result was not applied. Your original is preserved."
+                    self.errorMessage = String(localized: "The AI connection changed while reading. This result was not applied. Your original is preserved.")
                     self.flow = .failed; return
                 }
                 self.retryCovers = nil; self.extraction = reading.extraction; self.draft = reading.draft; self.flow = .review; self.checkpointImport()
@@ -1295,7 +1342,7 @@ final class ReceiptWorkspace {
                 // A transport can cancel independently of the user/task. Never leave
                 // the active import spinning, and never touch a newer/locked session.
                 guard !Task.isCancelled, let self, self.isCurrent(session), self.flow == .reading else { return }
-                self.errorMessage = "Reading was interrupted. The image may already have been received. Your original is preserved; no retry was sent."
+                self.errorMessage = String(localized: "Reading was interrupted. The image may already have been received. Your original is preserved; no retry was sent.")
                 self.flow = .failed
             }
             catch {
@@ -1384,7 +1431,7 @@ final class ReceiptWorkspace {
     func cancelImport() {
         guard !saving else { return }
         if pendingImportID != nil { discardPendingImport() }
-        else { resetImport(); notice = "Import canceled." }
+        else { resetImport(); notice = String(localized: "Import canceled.") }
     }
 
     private func resetImport(to nextFlow: Flow = .wallet) {
@@ -1477,7 +1524,7 @@ final class ReceiptWorkspace {
                     self.saving = false
                     guard Self.isActiveSavedDraft(current) else {
                         self.resetImport()
-                        self.savedDraftOpenError = "This receipt is no longer in your active drafts."
+                        self.savedDraftOpenError = String(localized: "This receipt is no longer in your active drafts.")
                         return
                     }
                     self.edit()
@@ -1550,7 +1597,7 @@ final class ReceiptWorkspace {
                 self.savedEdit = checkpoint
             } catch {
                 guard let self, self.isCurrent(session), self.savedEditID == editID else { return }
-                self.errorMessage = "Couldn’t preserve editing progress. You can still save your changes while Sliplet is open."
+                self.errorMessage = String(localized: "Couldn’t preserve editing progress. You can still save your changes while Sliplet is open.")
             }
         }
     }
@@ -1559,7 +1606,7 @@ final class ReceiptWorkspace {
         guard active, !privacyCovered, let input = savedReviewDraft, let selected,
               image != nil, !saving, !savedEditIsStale else { return }
         guard !savedEditReadFailed else {
-            errorMessage = "Couldn’t open the editing copy. Reopen this receipt to try again."
+            errorMessage = String(localized: "Couldn’t open the editing copy. Reopen this receipt to try again.")
             return
         }
         reviewBaseline = input
@@ -1676,7 +1723,7 @@ final class ReceiptWorkspace {
         let savedInput = draft
         let encodedInput: Data
         do { encodedInput = try JSONEncoder().encode(draft); try fields.validate() }
-        catch { errorMessage = "Check the entered values before saving."; return }
+        catch { errorMessage = String(localized: "Check the entered values before saving."); return }
         let importID = pendingImportID
         let importWallet = old == nil && !searching ? activeWallet?.id : nil
         if old == nil { checkpointImport() }
@@ -1744,7 +1791,7 @@ final class ReceiptWorkspace {
             catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false; self.errorMessage = self.selected?.current.id != old?.current.id && self.flow == .detail ? "Receipt saved, but the wallet could not refresh. Return to the wallet and reopen it." : Self.storageMessage(error)
-                if error as? ReceiptStoreError == .editConflict { self.errorMessage = "This receipt changed elsewhere. Return to the wallet and reopen it before editing again." }
+                if error as? ReceiptStoreError == .editConflict { self.errorMessage = String(localized: "This receipt changed elsewhere. Return to the wallet and reopen it before editing again.") }
             }
         }
     }
@@ -1911,7 +1958,7 @@ final class ReceiptWorkspace {
             trashError = nil
             try? await refreshRefundOwners(expired, store: store)
         }
-        else { trashError = "Couldn’t load Recently Deleted." }
+        else { trashError = String(localized: "Couldn’t load Recently Deleted.") }
     }
 
     func changeTrash(_ entry: ReceiptStore.DeletedReceipt, action: ReceiptStore.TrashAction) async {
@@ -1938,7 +1985,7 @@ final class ReceiptWorkspace {
             }
         } catch {
             guard isCurrent(session) else { return }
-            trashError = committed ? "Recently Deleted changed. Reopen Sliplet to refresh the wallet." : Self.storageMessage(error)
+            trashError = committed ? String(localized: "Recently Deleted changed. Reopen Sliplet to refresh the wallet.") : Self.storageMessage(error)
         }
     }
 
@@ -1965,20 +2012,22 @@ final class ReceiptWorkspace {
                 if self.returnReminders?.removeValue(forKey: selected.id) != nil || !selected.itemReminders.isEmpty {
                     self.reconcileReturnNotifications()
                 }
-                self.notice = "Moved to Recently Deleted for 30 days."
+                self.notice = String(localized: "Moved to Recently Deleted for 30 days.")
                 let records = try await self.refreshedList(store)
                 guard self.isCurrent(session) else { return }
                 self.saving = false; self.receipts = records
+                self.walletFeedback = WalletFeedback(String(localized: "Moved to Recently Deleted"), .restore(entry))
             } catch is CancellationError { }
             catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false
-                if committed { self.notice = "Receipt moved to Recently Deleted, but the wallet could not refresh. Reopen the wallet to try again." }
+                if committed { self.notice = String(localized: "Receipt moved to Recently Deleted, but the wallet could not refresh. Reopen the wallet to try again.") }
                 else { self.errorMessage = Self.storageMessage(error); if self.flow == .wallet { self.notice = self.errorMessage } }
+                if self.flow == .wallet, let notice = self.notice { self.walletFeedback = WalletFeedback(notice) }
             }
         }
     }
-    func organize(_ record: ReceiptRecord, action: ReceiptWalletAction) {
+    func organize(_ record: ReceiptRecord, action: ReceiptWalletAction, undoing: Bool = false) {
         guard active, !saving, let store, action == .archive || action == .star else { return }
         let session = sessionID, lease = permit
         saving = true
@@ -1990,10 +2039,15 @@ final class ReceiptWorkspace {
                 if let index = self.receipts.firstIndex(where: { $0.id == record.id }) { self.receipts[index] = updated }
                 if self.selected?.id == record.id { self.selected = updated }
                 self.saving = false
-                if action == .archive && self.flow == .detail { self.backToWallet() }
+                if action == .archive {
+                    if self.flow == .detail { self.backToWallet() }
+                    let message = updated.isArchived ? String(localized: "Receipt archived") : String(localized: "Receipt unarchived")
+                    self.walletFeedback = WalletFeedback(message, undoing ? nil : .archive(updated.id, updated.current.id, updated.isArchived))
+                }
             } catch {
                 guard let self, self.isCurrent(session) else { return }
                 self.saving = false; self.notice = Self.storageMessage(error)
+                self.walletFeedback = WalletFeedback(Self.storageMessage(error))
                 if self.flow == .detail { self.errorMessage = self.notice }
             }
         }
@@ -2249,22 +2303,22 @@ final class ReceiptWorkspace {
     func finishBackupExport(saved: Bool, mode: ReceiptBackupMode = .export) {
         if mode.isEvaluation {
             cancelBackup()
-            backupMessage = saved ? "Recognition data saved. Keep its password separately." : "Export cancelled."
+            backupMessage = saved ? String(localized: "Recognition data saved. Keep its password separately.") : String(localized: "Export cancelled.")
             return
         }
         let snapshot = pendingBackupSnapshot
         cancelBackup()
         guard saved, let snapshot, let store, active else {
-            backupMessage = "Export cancelled. No backup was saved by Sliplet."
+            backupMessage = String(localized: "Export cancelled. No backup was saved by Sliplet.")
             return
         }
         let session = sessionID, date = Date()
-        backupMessage = "Encrypted backup saved. Keep its password separately."
+        backupMessage = String(localized: "Encrypted backup saved. Keep its password separately.")
         Task { [weak self] in
             do { try await store.recordBackupExport(snapshot, at: date) }
             catch {
                 guard let self, self.isCurrent(session) else { return }
-                self.backupMessage = "Backup saved, but the export date could not be recorded."
+                self.backupMessage = String(localized: "Backup saved, but the export date could not be recorded.")
             }
             guard let self, self.isCurrent(session) else { return }
             await self.refreshBackupStatus()
@@ -2287,7 +2341,7 @@ final class ReceiptWorkspace {
                     let match = try await store.recordVerification(prepared, permit: lease)
                     guard let self, self.isCurrent(session), self.backupPermit === lease else { return }
                     let info = prepared.manifest
-                    self.backupMessage = "Backup verified. \(info.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(info.receiptCount) receipts. \(match) No data restored."
+                    self.backupMessage = String(localized: "Backup verified. \(info.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(info.receiptCount) receipts. \(match) No data restored.")
                     self.backupBusy = false
                     await self.refreshBackupStatus()
                     return
@@ -2333,14 +2387,14 @@ final class ReceiptWorkspace {
                     messages.append("Added \(wallets.added) custom \(wallets.added == 1 ? "wallet" : "wallets").")
                 }
                 if !result.returns.isEmpty {
-                    messages.append("Return dates restored. Notifications are off for restored returns.")
+                    messages.append(String(localized: "Return dates restored. Notifications are off for restored returns."))
                 }
                 self.backupMessage = messages.joined(separator: " ")
             } catch {
                 guard let self, self.isCurrent(session), self.backupPermit === lease else { return }
                 self.saving = false; self.backupBusy = false
                 self.preparedBackup = nil; self.backupPreview = nil
-                self.backupMessage = result == nil ? Self.backupErrorMessage(error) : "Backup restored. Reopen Sliplet to refresh the wallet."
+                self.backupMessage = result == nil ? Self.backupErrorMessage(error) : String(localized: "Backup restored. Reopen Sliplet to refresh the wallet.")
             }
         }
     }
@@ -2349,9 +2403,9 @@ final class ReceiptWorkspace {
         let failure = error as NSError
         if (failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileWriteOutOfSpace.rawValue)
             || (failure.domain == NSPOSIXErrorDomain && failure.code == Int(ENOSPC)) {
-            return "Not enough storage. Free space on this device for a temporary copy, then try again."
+            return String(localized: "Not enough storage. Free space on this device for a temporary copy, then try again.")
         }
-        return "Sliplet couldn’t finish the backup operation. Unlock your device, check available storage and try again."
+        return String(localized: "Sliplet couldn’t finish the backup operation. Unlock your device, check available storage and try again.")
     }
 
     func backToWallet() {
@@ -2363,18 +2417,18 @@ final class ReceiptWorkspace {
         }
     }
     static func storageMessage(_ error: Error) -> String {
-        guard let error = error as? ReceiptStoreError else { return "Local storage could not complete this action. Your stored data has not been reset. Try again after unlocking." }
+        guard let error = error as? ReceiptStoreError else { return String(localized: "Local storage could not complete this action. Your stored data has not been reset. Try again after unlocking.") }
         switch error {
         case .missingKey, .invalidKey, .authenticationFailed:
-            return "The local encryption key is missing or does not match. Existing receipts have not been reset. Keep the app and its data intact."
+            return String(localized: "The local encryption key is missing or does not match. Existing receipts have not been reset. Keep the app and its data intact.")
         case .corruptStore, .unsupportedSchema:
-            return "This local store cannot be read safely. Existing data has not been reset. Keep the app and its data intact."
+            return String(localized: "This local store cannot be read safely. Existing data has not been reset. Keep the app and its data intact.")
         case .keychain, .protectionUnavailable, .closed:
-            return "Local storage is unavailable. Unlock the device and try again. Existing data has not been reset."
-        case .sizeLimit: return "This receipt exceeds a local storage limit. Return to the wallet and try a new import. The existing receipt is unchanged."
-        case .editConflict: return "This receipt changed elsewhere. Reopen it before editing again."
-        case .notFound: return "This receipt is no longer available. Return to the wallet."
-        default: return "The local save did not complete. Check your receipt and try again."
+            return String(localized: "Local storage is unavailable. Unlock the device and try again. Existing data has not been reset.")
+        case .sizeLimit: return String(localized: "This receipt exceeds a local storage limit. Return to the wallet and try a new import. The existing receipt is unchanged.")
+        case .editConflict: return String(localized: "This receipt changed elsewhere. Reopen it before editing again.")
+        case .notFound: return String(localized: "This receipt is no longer available. Return to the wallet.")
+        default: return String(localized: "The local save did not complete. Check your receipt and try again.")
         }
     }
     #if DEBUG
@@ -2485,7 +2539,7 @@ final class ReceiptWorkspace {
                         index, organized: walletNavigation || SyntheticNativePreview.mode == "wallet-months")
                     let receipt = try await store.create(extraction: extraction, originalImage: bytes, mediaType: "image/png", correction: draft.fields,
                         review: draft.date.isEmpty ? .draft : .sourceReviewed, reviewInput: JSONEncoder().encode(draft), permit: permit)
-                    if walletNavigation && index.isMultiple(of: 9) {
+                    if (walletNavigation && index.isMultiple(of: 9)) || (ProcessInfo.processInfo.arguments.contains("--p43-populated") && index.isMultiple(of: 2)) {
                         _ = try await store.organize(id: receipt.id, expectedRevision: receipt.current.id, action: .star, permit: permit)
                     }
                 }

@@ -175,6 +175,13 @@ struct ReceiptWalletScene: View {
     var page: ReceiptWalletSummary?
     var paging: ReceiptWalletPaging?
     var adjacent: ReceiptWorkspace.WalletPapers?
+    var directLaunch = false
+    @State private var rising = false
+    private var launchCandidate: Bool {
+        workspace.firstWalletPresentation && adjacent == nil && page?.scope == workspace.walletScope &&
+        !directLaunch && !reduceMotion && !workspace.searching && workspace.flow == .wallet &&
+        workspace.walletFocus == nil && !workspace.privacyCovered && !records.isEmpty
+    }
     #if DEBUG
     @Environment(\.syntheticWalletPocket) private var syntheticWalletPocket
     #endif
@@ -538,6 +545,21 @@ struct ReceiptWalletScene: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .coordinateSpace(name: "walletScene")
+            .onAppear {
+                guard adjacent == nil, page?.scope == workspace.walletScope else { return }
+                rising = launchCandidate
+                workspace.firstWalletPresentation = false
+            }
+            .task(id: rising && positioned && stackSceneY != nil) {
+                guard rising, positioned, stackSceneY != nil else { return }
+                // Let the initial scroll-to-anchor transaction finish without a timer.
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                withAnimation(.timingCurve(0.16, 0.78, 0.25, 1, duration: 0.46)) { rising = false }
+            }
+            .onChange(of: records.isEmpty || reduceMotion || directLaunch || presented != nil) { _, skip in
+                if skip { rising = false }
+            }
             .task(id: artworkStyle) {
                 guard artworkStyle != paperArtwork?.style, !Task.isCancelled else { return }
                 paperArtwork = artworkStyle.flatMap(WalletPaperArtwork.init(style:))
@@ -599,7 +621,7 @@ struct ReceiptWalletScene: View {
         return workspace.walletScrollOffset
     }
 
-    private var emptyWalletTitle: String {
+    private var emptyWalletTitle: LocalizedStringKey {
         if workspace.hasBrowseFilters { return "No matching receipts" }
         if let page {
             switch page.scope {
@@ -767,6 +789,8 @@ struct ReceiptWalletScene: View {
 
     private func paperStack(in geometry: GeometryProxy, artwork: WalletPaperArtwork?) -> some View {
         let snapshot = records
+        let folded = rising || launchCandidate
+        let lip = geometry.size.height - walletHeight - 20 + pocketMotion
         let renderLayout = layout
         let isElastic = elastic
         let header = headingHeight
@@ -794,6 +818,8 @@ struct ReceiptWalletScene: View {
                             monthHeading(section, month: month, height: header).offset(y: -header)
                         }
                     }
+                    // Only animate the presentation offset. Scrolling and the pocket stay live.
+                    .offset(y: folded ? max(0, lip + header + 6 - paper.pose.frame.minY) : 0)
                     .offset(y: paper.pose.frame.minY - baseY)
             }
         }
@@ -1240,7 +1266,7 @@ private struct WalletCrown: View {
     }
 
     private var savedCount: some View {
-        Text(filtered ? "\(count) matching" : "\(count) saved")
+        Text(filtered ? String(localized: "\(count) matching") : String(localized: "\(count) saved"))
             .font(.subheadline).lineLimit(1).minimumScaleFactor(0.6)
     }
 
@@ -1658,7 +1684,7 @@ struct ReceiptWalletPreview: Equatable, Sendable {
     init(record: ReceiptRecord, locale: Locale = .current) {
         let fields = record.current.fields
         revisionID = record.current.id
-        merchant = fields.merchant ?? "Merchant missing"
+        merchant = fields.merchant ?? String(localized: "Merchant missing")
         total = fields.total.map { "\($0.currency.code) \(ExactInput.format($0.minorUnits, scale: $0.currency.minorUnitScale))" } ?? "Total missing"
         date = PurchasePresentation.date(fields.purchaseDate, locale: locale)
         isStarred = record.isStarred
@@ -1787,7 +1813,7 @@ struct RecentlyDeletedView: View {
                 Section {
                     ForEach(workspace.recentlyDeleted) { entry in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(entry.merchant ?? "Receipt").font(.headline)
+                            Text(entry.merchant ?? String(localized: "Receipt")).font(.headline)
                             Text([PurchasePresentation.date(entry.purchaseDate), entry.total.map(PurchasePresentation.price)]
                                 .compactMap { $0 }.joined(separator: " · "))
                             Text("Expires \(entry.expires.formatted(date: .abbreviated, time: .shortened))")
@@ -1820,7 +1846,7 @@ struct RecentlyDeletedView: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: { entry in
-            Text("This removes \(entry.merchant ?? "the receipt"), its original and all edits from Sliplet. This can’t be undone. Existing backups and external copies are unchanged.")
+            Text("This removes \(entry.merchant ?? String(localized: "the receipt")), its original and all edits from Sliplet. This can’t be undone. Existing backups and external copies are unchanged.")
         }
     }
 }

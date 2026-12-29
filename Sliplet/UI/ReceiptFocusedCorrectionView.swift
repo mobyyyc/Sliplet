@@ -49,6 +49,16 @@ struct ReceiptFocusedCorrectionView: View {
     }
 
     @FocusState private var editing: String?
+    private var nextField: String? {
+        switch editing {
+        case "subtotal": return "total"
+        case "lineName": return "lineAmount"
+        case "lineAmount": return input.lines.first(where: { $0.id == lineID })?.kind == "purchase" ? "quantity" : nil
+        case "quantity": return "unit"
+        case "unit": return "unitPrice"
+        default: return nil
+        }
+    }
     private let baseline: ReceiptReviewDraft
     private let resolvingMerchant: Bool
     private let suggestedHeadingID: UUID?
@@ -160,7 +170,7 @@ struct ReceiptFocusedCorrectionView: View {
                         if !merchantHeadings.isEmpty { merchantHeadingChoices }
                     case .date:
                         Section {
-                            Text(input.date.isEmpty ? "Date not confirmed" : "Current: " + input.date)
+                            Text(input.date.isEmpty ? String(localized: "Date not confirmed") : String(localized: "Current: \(input.date)"))
                             DatePicker("Printed purchase date", selection: $purchaseDate, displayedComponents: .date)
                                 .environment(\.calendar, ReceiptDateSelection.calendar())
                             Button("Use selected date") { input.date = ReceiptDateSelection.text(purchaseDate) }.accessibilityIdentifier("focusedUseDate")
@@ -239,6 +249,8 @@ struct ReceiptFocusedCorrectionView: View {
             }.scrollDismissesKeyboard(.interactively).scrollEdgeEffectStyle(.soft, for: .vertical)
                 .contentMargins(.bottom, 28, for: .scrollContent)
                 .accessibilityIdentifier("focusedCorrectionForm")
+                .submitLabel(nextField == nil ? .done : .next)
+                .onSubmit { editing = nextField }
                 .navigationTitle(resolvingMerchant ? "Merchant" : detailLine == nil ? check.title : (editingSavedLine ? "Edit line" : "Line details"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -258,7 +270,20 @@ struct ReceiptFocusedCorrectionView: View {
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if editing != nil {
-                        HStack { keyboardEvidence; Button("Done") { editing = nil }.buttonStyle(ReceiptSecondaryStyle()).accessibilityIdentifier("focusedKeyboardDone") }
+                        HStack {
+                            keyboardEvidence
+                            if let nextField {
+                                Button { editing = nextField } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .accessibilityLabel("Next field")
+                                .accessibilityIdentifier("focusedKeyboardNext")
+                                .buttonStyle(ReceiptSecondaryStyle(circular: true))
+                            }
+                            Button("Done") { editing = nil }
+                                .buttonStyle(ReceiptSecondaryStyle())
+                                .accessibilityIdentifier("focusedKeyboardDone")
+                        }
                             .modifier(ReceiptActionBarLayout())
                     }
                 }

@@ -115,7 +115,7 @@ private struct PurchaseGroupCard: View {
                 .foregroundStyle(included ? Color.accentColor : .secondary)
             VStack(alignment: .leading, spacing: 4) {
                 Text(line.description ?? line.paperName).font(.body.weight(.medium))
-                Text((record.current.fields.merchant ?? "Unknown store") + " · " +
+                Text((record.current.fields.merchant ?? String(localized: "Unknown store")) + " · " +
                      PurchasePresentation.date(record.current.fields.purchaseDate))
                 let details = [line.sku, line.quantity.map { ExactInput.format($0.coefficient, scale: $0.scale) },
                                line.unit, PurchasePresentation.recordedUnitPrice(line)].compactMap { $0 }

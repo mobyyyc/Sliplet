@@ -11,7 +11,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     private let queue = DispatchQueue(label: "Sliplet.receipt-camera", qos: .userInitiated)
     private let output = AVCapturePhotoOutput()
     private var configured = false
-    private var takingPhoto = false
+    private var inFlightID: Int64?
     private var processedPhoto: Data?
     private var callback: (@MainActor @Sendable (Event) -> Void)?
     private var observers: [NSObjectProtocol] = []
@@ -22,8 +22,8 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
             do {
                 if !configured { try configure() }
                 if !session.isRunning { session.startRunning() }
-                emit(session.isRunning ? .live : .failed("The camera couldn’t start. Try again."))
-            } catch { emit(.failed("The camera couldn’t start. Try again.")) }
+                emit(session.isRunning ? .live : .failed(String(localized: "The camera couldn’t start. Try again.")))
+            } catch { emit(.failed(String(localized: "The camera couldn’t start. Try again."))) }
         }
     }
     private func configure() throws {
@@ -52,39 +52,56 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
             observers.append(NotificationCenter.default.addObserver(forName: name, object: session, queue: nil) { [weak self] _ in
                 guard let self else { return }
                 self.queue.async {
+                    self.inFlightID = nil
+                    self.processedPhoto = nil
                     if self.session.isRunning { self.session.stopRunning() }
-                    self.emit(.failed("Camera interrupted. Try again when the camera is available."))
+                    self.emit(.failed(String(localized: "Camera interrupted. Try again when the camera is available.")))
                 }
             })
         }
     }
-    func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
+    func stop() {
+        queue.async { [self] in
+            callback = nil
+            inFlightID = nil
+            processedPhoto = nil
+            if session.isRunning { session.stopRunning() }
+        }
+    }
     func capture(angle: CGFloat) {
         queue.async { [self] in
-            guard session.isRunning, !takingPhoto else { emit(.failed("The camera isn’t ready. Try again.")); return }
+            guard session.isRunning, inFlightID == nil else { emit(.failed(String(localized: "The camera isn’t ready. Try again."))); return }
             guard let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(angle) else {
-                emit(.failed("Camera orientation isn’t ready. Try again.")); return
+                emit(.failed(String(localized: "Camera orientation isn’t ready. Try again."))); return
             }
             connection.videoRotationAngle = angle
-            takingPhoto = true; processedPhoto = nil
+            processedPhoto = nil
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             settings.maxPhotoDimensions = output.maxPhotoDimensions
             settings.photoQualityPrioritization = .balanced
             settings.flashMode = .off
+            inFlightID = settings.uniqueID
             output.capturePhoto(with: settings, delegate: self)
         }
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         let data = error == nil ? photo.fileDataRepresentation() : nil
-        queue.async { [self] in processedPhoto = data }
+        let id = photo.resolvedSettings.uniqueID
+        queue.async { [self] in
+            guard inFlightID == id else { return }
+            processedPhoto = data
+        }
     }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
         // A second shutter press is safe only once AVFoundation finishes the first request.
+        let id = resolvedSettings.uniqueID
+        let success = error == nil
         queue.async { [self] in
-            takingPhoto = false
+            guard inFlightID == id else { return }
+            inFlightID = nil
             defer { processedPhoto = nil }
-            if let processedPhoto { emit(.photo(processedPhoto)) }
-            else { emit(.failed("The photo couldn’t be captured. Try again.")) }
+            if success, let processedPhoto { emit(.photo(processedPhoto)) }
+            else { emit(.failed(String(localized: "The photo couldn’t be captured. Try again."))) }
         }
     }
     private func emit(_ event: Event) {
@@ -100,6 +117,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     @ObservationIgnored weak var previewLayer: AVCaptureVideoPreviewLayer?
     @ObservationIgnored let driver = ReceiptCameraDriver()
     @ObservationIgnored private var bytes: Data?
+    @ObservationIgnored private var runID = UUID()
     @ObservationIgnored private var ended = false
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var captureStarted: ReceiptImportTiming.Start = nil
@@ -116,6 +134,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     }
     func prepare() {
         guard !ended else { return }
+        runID = UUID()
         preparing?.cancel(); state = .starting
         #if DEBUG
         if let fixture {
@@ -140,13 +159,13 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
             case .authorized: self.run()
             case .denied: self.state = .denied
             case .restricted: self.state = .restricted
-            default: self.state = .failed("Camera access couldn’t be checked. Try again.")
+            default: self.state = .failed(String(localized: "Camera access couldn’t be checked. Try again."))
             }
         }
     }
     private func run() {
-        driver.start { [weak self] event in
-            guard let self, !self.ended else { return }
+        driver.start { [weak self, runID] event in
+            guard let self, self.runID == runID, !self.ended else { return }
             switch event {
             case .live: if self.state == .starting || self.state == .live { self.state = .live }
             case .photo(let data): self.receivePhoto(data)
@@ -161,7 +180,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         state = .capturing
         #if DEBUG
         if fixture != nil {
-            if fixture == "failure" { state = .failed("The photo couldn’t be captured. Try again.") }
+            if fixture == "failure" { state = .failed(String(localized: "The photo couldn’t be captured. Try again.")) }
             else {
                 receivePhoto(SyntheticNativePreview.demoFixture(index: fixtureIndex).0)
                 if fixture == "series" { fixtureIndex = (fixtureIndex + 1) % 10 }
@@ -172,7 +191,7 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         // A downward-facing camera can report a different gravity-based capture angle
         // from the visible guide. Freeze the actual viewfinder orientation at shutter time.
         guard let connection = previewLayer?.connection else {
-            state = .failed("The camera preview isn’t ready. Try again."); return
+            state = .failed(String(localized: "The camera preview isn’t ready. Try again.")); return
         }
         driver.capture(angle: connection.videoRotationAngle)
     }
@@ -192,7 +211,12 @@ final class ReceiptCameraDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         return bytes
     }
     func pause() {
+        runID = UUID()
         if state == .starting { preparing?.cancel() }
+        if state == .capturing {
+            captureStarted = nil
+            state = .failed(String(localized: "Camera interrupted. Try again when the camera is available."))
+        }
         driver.stop()
     }
     func resume() {
@@ -518,24 +542,24 @@ struct ReceiptCameraView: View {
     }
     private var fallbackTitle: String {
         switch model.state {
-        case .denied: "Allow camera access"
-        case .restricted: "Camera access is restricted"
-        case .unavailable: "No camera available"
-        default: "Camera needs attention"
+        case .denied: String(localized: "Allow camera access")
+        case .restricted: String(localized: "Camera access is restricted")
+        case .unavailable: String(localized: "No camera available")
+        default: String(localized: "Camera needs attention")
         }
     }
     private var fallbackMessage: String {
         switch model.state {
-        case .denied: "Enable Camera for Sliplet in Settings, or import a receipt from Photos or Files."
-        case .restricted: "Camera access is restricted on this device. You can still import from Photos or Files."
+        case .denied: String(localized: "Enable Camera for Sliplet in Settings, or import a receipt from Photos or Files.")
+        case .restricted: String(localized: "Camera access is restricted on this device. You can still import from Photos or Files.")
         case .unavailable:
             #if targetEnvironment(simulator)
-            "Simulator has no camera. Import a receipt from Photos or Files, or take a photo on your iPhone."
+            String(localized: "Simulator has no camera. Import a receipt from Photos or Files, or take a photo on your iPhone.")
             #else
-            "A rear camera isn’t available on this device. You can still import from Photos or Files."
+            String(localized: "A rear camera isn’t available on this device. You can still import from Photos or Files.")
             #endif
         case .failed(let message): message
-        default: "Choose a receipt image from Photos or Files."
+        default: String(localized: "Choose a receipt image from Photos or Files.")
         }
     }
     private func finish(_ result: ReceiptCameraResult) {
