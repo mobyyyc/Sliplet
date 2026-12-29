@@ -94,7 +94,7 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         paging.width = 400
         let pan = paging.gesture(workspace: model, reduceMotion: false).handle
         pan(.began, -8, -400)
-        XCTAssertEqual(paging.previewScope, .favorites)
+        XCTAssertEqual(paging.previewScope, .all)
         pan(.changed, -180, -700)
         pan(.ended, -180, -700)
         XCTAssertTrue(paging.settling)
@@ -102,8 +102,9 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         pan(.began, -10, -800)
         XCTAssertEqual(model.walletScope, .favorites)
         XCTAssertEqual(paging.dragX, 210, accuracy: 0.1)
-        XCTAssertEqual(paging.previewScope, .collection(id))
+        XCTAssertEqual(paging.previewScope, .all)
         pan(.changed, -280, -900)
+        XCTAssertEqual(paging.previewScope, .favorites)
         pan(.ended, -280, -900)
         try await wait { !paging.settling }
         XCTAssertEqual(model.walletScope, .collection(id))
@@ -114,12 +115,42 @@ final class ReceiptWorkflowTests: XCTestCase, @unchecked Sendable {
         pan(.ended, 260, 400)
         pan(.began, -8, -100)
         XCTAssertEqual(paging.dragX, -148, accuracy: 0.1)
-        XCTAssertEqual(paging.previewScope, .collection(id))
+        XCTAssertEqual(paging.previewScope, .favorites)
         pan(.changed, -140, -500)
+        XCTAssertEqual(paging.previewScope, .collection(id))
         pan(.ended, -140, -500)
         try await wait { !paging.settling }
         XCTAssertEqual(model.walletScope, .collection(id))
         XCTAssertNil(paging.previewScope)
+    }
+
+    @MainActor func testWalletIndicatorFollowsVisibleMidpointAndRelease() async throws {
+        let model = ReceiptWorkspace(directory: directory(), keyProvider: Key())
+        model.active = true
+        model.receipts = []
+        let paging = ReceiptWalletPaging()
+        paging.width = 400
+        let pan = paging.gesture(workspace: model, reduceMotion: false).handle
+        pan(.began, -3, -100)
+        pan(.changed, -199, -100)
+        XCTAssertEqual(paging.previewScope, .all)
+        pan(.changed, -201, -100)
+        XCTAssertEqual(paging.previewScope, .favorites)
+        pan(.changed, -197, 10)
+        XCTAssertEqual(paging.previewScope, .favorites)
+        pan(.changed, -180, 100)
+        XCTAssertEqual(paging.previewScope, .all)
+        pan(.ended, -180, -500)
+        XCTAssertEqual(paging.previewScope, .all)
+        try await wait { !paging.settling }
+        XCTAssertEqual(model.walletScope, .favorites)
+        pan(.began, 5, 100)
+        pan(.changed, 205, 100)
+        XCTAssertEqual(paging.previewScope, .all)
+        pan(.cancelled, 205, 0)
+        XCTAssertEqual(paging.previewScope, .all)
+        try await wait { !paging.settling }
+        XCTAssertEqual(model.walletScope, .favorites)
     }
 
     @MainActor func testWalletPanEdgeCancellationAndReducedMotion() async throws {

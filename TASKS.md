@@ -22,6 +22,8 @@ On the first unlocked, populated wallet presentation of a cold launch, reveal th
 
 ### P43-02B · Horizontal switching
 
+Follow-up implemented. Switch the selected dot and its haptic at 50% visible travel, including after release. Switch back below 47% to avoid repeated ticks at the midpoint. Keep the existing release decision.
+
 First reproduce horizontal wallet paging with populated receipt stacks. Independently check any single-paper gestures and detail returns. Preserve direct tracking under the finger. P36 added interruptible velocity-based settling and P42 reduced redundant work. Neither establishes that the reported hitch is fixed. Compare finger release and frame intervals separately before tuning deceleration. Check whether the last animated frame matches the committed layout, including restored offsets, shadows, page dots and a single synchronized tick. Exercise slow drags, flicks, interrupted reversals, cancellation and both edges. Compare before/after recordings and frame times on the same fixtures. Physical 120 Hz and haptic checks require later device approval.
 
 ## Phase 42 · Premium Polish

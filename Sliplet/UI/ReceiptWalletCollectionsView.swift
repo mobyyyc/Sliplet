@@ -654,9 +654,21 @@ final class ReceiptWalletPaging {
             } else {
                 let remaining = 1 - t
                 let progress = 1 - remaining * remaining * (1 + (2 - slope) * t)
-                paging.dragX = from + (to - from) * progress
+                paging.move(to: from + (to - from) * progress, workspace: workspace)
             }
         }
+    }
+
+    // Use the visible offset even when a second gesture has rebased the track.
+    // A small dead band keeps a resting thumb from repeatedly ticking at halfway.
+    private func move(to offset: CGFloat, workspace: ReceiptWorkspace) {
+        if dragX != offset { dragX = offset }
+        let current = workspace.walletScope
+        let threshold = previewScope != nil && previewScope != current ? 0.47 : 0.5
+        let page = abs(offset) >= width * threshold
+            ? neighbor(workspace, direction: offset < 0 ? 1 : -1)?.scope ?? current
+            : current
+        if previewScope != page { previewScope = page }
     }
 
     func reset() {
@@ -708,15 +720,13 @@ final class ReceiptWalletPaging {
             let next = self.neighbor(workspace, direction: direction)
             switch phase {
             case .began, .changed:
-                let preview = next?.scope ?? workspace.walletScope
-                if self.previewScope != preview { self.previewScope = preview }
                 let x = min(self.width, max(-self.width, self.originX + translation))
                 // Apply resistance only beyond an actual edge, never to the
                 // remaining travel of a wallet already moving toward that edge.
                 let travel = x < 0 ? 1 : -1
                 let beyondEdge = travel == direction ? next == nil : self.neighbor(workspace, direction: travel) == nil
                 let offset = reduceMotion ? 0 : (beyondEdge ? x * 0.15 : x)
-                if self.dragX != offset { self.dragX = offset }
+                self.move(to: offset, workspace: workspace)
             case .ended, .cancelled, .failed:
                 self.tracking = false
                 let projected = translation + velocity * 0.14
@@ -724,7 +734,6 @@ final class ReceiptWalletPaging {
                     (abs(translation) >= self.width * 0.23 || (abs(translation) > 21 && abs(projected) >= self.width * 0.40))
                 let destination = commit ? next?.scope : nil
                 let target = destination == nil ? 0 : -CGFloat(direction) * self.width
-                self.previewScope = destination
                 guard !reduceMotion, abs(target - self.dragX) > 0.5 else {
                     self.finish(destination, workspace: workspace)
                     return

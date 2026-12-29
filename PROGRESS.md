@@ -4,6 +4,8 @@
 
 ## Phase 43 · Everyday Refinement
 
+Wallet paging follow-up. The indicator and selection feedback now follow the visible midpoint during dragging and settling. A three percentage point return margin prevents chatter. Three Simulator tests cover the boundary, release, cancellation, interruption, reversal, edge resistance and Reduce Motion. Physical haptic timing remains unverified.
+
 [Implementation and verification](docs/PHASE43_EVERYDAY_REFINEMENT.md). Added a single cold-launch paper rise, revised release motion and tested two populated wallets. Added contextual undo, keyboard traversal, accessible amount layouts, camera interruption handling and English, Simplified Chinese and Traditional Chinese resources. Reused sorted search results for the wallet and exercised up to 10,000 fictional records.
 
 27 targeted unit tests and 23 distinct UI tests passed across Simulator runs. Unsigned Release build passed. Physical frame pacing, haptics, camera hardware and human language review remain separate checks.

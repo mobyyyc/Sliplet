@@ -71,7 +71,7 @@ private struct WalletSwitcherLabel: View {
             WalletPageDots(count: wallets.count, index: page)
                 // Follow the visible selection. Committing the same preview must not tick again.
                 .sensoryFeedback(trigger: wallets[page].scope) { _, _ in
-                    feedbackEnabled && moving ? .selection : nil
+                    feedbackEnabled && (moving || (reduced && lingering)) ? .selection : nil
                 }
                 .scaleEffect(0.82)
                 .frame(height: 28)
